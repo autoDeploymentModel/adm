@@ -9,9 +9,21 @@ import { log } from "./log.js";
 import { appendDecisionCard, appendDecisionResult, buildDecisionRawBlock, decisionFromPart, decisionReplayFromText, getActiveDecisionMode, hasDecisionSyntax, parseDecisionResult, stripDecisionControlText, stripDecisionRequestText } from "./decision_mode.js";
 
 // 工具卡状态后缀：结果出错时不再显示「已完成」——否则摘要写着完成、正文却是红色报错。
-function toolStatusSuffix(finished, failed) {
+// must_read / stale_read 是读守卫的「需重试」信号（结果里已经带上了修复所需内容），
+// 与真正的失败分开显示，避免用户把一次正常重试当成故障。
+function toolRetryHint(resultData) {
+  var text = resultData && resultData.content ? String(resultData.content) : "";
+  return text.indexOf("must_read:") === 0 || text.indexOf("stale_read:") === 0;
+}
+
+function toolStatusColor(retryable) {
+  return retryable ? "#f0a020" : "#ff6b6b";
+}
+
+function toolStatusSuffix(finished, failed, retryable) {
   if (!finished) return _t(" (执行中)");
-  return failed ? _t(" (失败)") : _t(" (已完成)");
+  if (!failed) return _t(" (已完成)");
+  return retryable ? _t(" (需重试)") : _t(" (失败)");
 }
 
 // ===== 渲染调度（rAF 合并）=====
@@ -762,7 +774,8 @@ function alignMessagesInContainer(container, items, allowDecision, decisionCardK
   });
 
   // 跨消息合并同步：结果在后续消息到达时，其 tool_call 所在消息可能 sig 未变被跳过，
-  // 此处统一把结果区补进/更新/移除对应的 tool_call 折叠块（含出错摘要标红）
+  // 此处统一把结果区补进/更新/移除对应的 tool_call 折叠块；摘要文本与颜色也按结果重算，
+  // 否则「需重试 / 失败」在结果晚到的实时视图里不生效（整轮重建后才对）
   container.querySelectorAll("details.msg-tool-call[data-call-id]").forEach(function(det) {
     var rp = callResultMap[det.getAttribute("data-call-id")] || null;
     var sec = det.querySelector(":scope > .msg-tool-result-content");
@@ -771,10 +784,16 @@ function alignMessagesInContainer(container, items, allowDecision, decisionCardK
       var rTxt = rp.data.content || rp.data.data || "";
       if (!sec) det.appendChild(buildToolResultSection(rp.data));
       else if (sec.textContent !== rTxt) sec.textContent = rTxt;
-      if (summary && rp.data.is_error) summary.style.color = "#ff6b6b";
+      if (summary) {
+        var failed = !!rp.data.is_error;
+        var retryable = failed && toolRetryHint(rp.data);
+        summary.textContent = "🔧 " + (det.getAttribute("data-tool-name") || "tool") + toolStatusSuffix(true, failed, retryable);
+        if (failed) summary.style.color = toolStatusColor(retryable);
+      }
     } else {
       if (sec) sec.remove();
-      if (summary && summary.style && summary.style.color === "rgb(255, 107, 107)") summary.style.color = "";
+      // 颜色复位需同时覆盖红色失败与「需重试」橙色（内联样式读回为 rgb 形式）
+      if (summary && (summary.style.color === "rgb(255, 107, 107)" || summary.style.color === "rgb(240, 160, 32)")) summary.style.color = "";
     }
   });
 }
@@ -943,8 +962,9 @@ function updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKe
         if (ts) {
           var rp = map[String(d.id)] || null;
           var failed = !!(rp && rp.data && rp.data.is_error);
-          ts.textContent = "🔧 " + (d.name || "tool") + toolStatusSuffix(d.finished !== false, failed);
-          if (failed) ts.style.color = "#ff6b6b";
+          var retryable = failed && toolRetryHint(rp.data);
+          ts.textContent = "🔧 " + (d.name || "tool") + toolStatusSuffix(d.finished !== false, failed, retryable);
+          if (failed) ts.style.color = toolStatusColor(retryable);
         }
         // 输入区按 class 查找（后面可能还有合并的结果区，不能用 lastElementChild）
         var ti = pe.querySelector(":scope > .msg-tool-input");
@@ -1142,13 +1162,15 @@ function buildPartElement(part, partIdx, role, msgKey, msgEl, thinkingOpen, resu
       toolDetails.className = "msg-tool-call";
       toolDetails.setAttribute("data-key", partKey);
       if (partData.id) toolDetails.setAttribute("data-call-id", String(partData.id)); // 跨消息配对合并结果用
+      toolDetails.setAttribute("data-tool-name", partData.name || "tool"); // 跨消息同步重算摘要后缀用
       var toolSummary = document.createElement("summary");
       var finished = partData.finished !== false;
       var failed = !!(resultPart && resultPart.data && resultPart.data.is_error);
-      toolSummary.textContent = "🔧 " + (partData.name || "tool") + toolStatusSuffix(finished, failed);
+      var retryable = failed && toolRetryHint(resultPart.data);
+      toolSummary.textContent = "🔧 " + (partData.name || "tool") + toolStatusSuffix(finished, failed, retryable);
       toolSummary.style.cssText = "cursor:pointer;font-size:12px;color:var(--c-text-3);";
-      // 结果已合并：出错时摘要标红提示，展开即见红色错误输出
-      if (failed) toolSummary.style.color = "#ff6b6b";
+      // 结果已合并：出错时摘要标红提示，展开即见红色错误输出；读守卫的「需重试」用橙色区分
+      if (failed) toolSummary.style.color = toolStatusColor(retryable);
       toolDetails.appendChild(toolSummary);
       var toolInput = document.createElement("div");
       toolInput.className = "msg-tool-input";
