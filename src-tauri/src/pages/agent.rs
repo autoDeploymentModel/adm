@@ -2726,11 +2726,6 @@ pub fn is_debug_logging_enabled() -> bool {
     LOG_ENABLED.load(Ordering::Relaxed)
 }
 
-/// JSONL 日志路径；不再创建或删除旧文本日志。
-fn api_debug_log_path(_app: &tauri::AppHandle) -> Option<PathBuf> {
-    Some(crate::common::logging::path())
-}
-
 fn enable_api_debug_log(_app: &tauri::AppHandle) -> Option<PathBuf> {
     LOG_ENABLED.store(true, Ordering::Relaxed);
     crate::common::logging::set_level(crate::common::logging::Level::Debug);
@@ -3357,26 +3352,167 @@ pub async fn export_diagnostics(app: tauri::AppHandle, out: String, include_sens
     Ok(out_path.to_string_lossy().to_string())
 }
 
-/// 在系统文件管理器中打开调试日志所在位置（app 数据目录）。
-/// 日志文件已存在时定位并高亮该文件；尚未生成时（未开过调试）
-/// 打开其所在目录。
-#[tauri::command]
-pub async fn open_debug_log_dir(app: tauri::AppHandle) -> Result<(), AppError> {
+/// 桌面端 JSONL 日志文件（adm-desktop.jsonl）。
+fn desktop_log_path() -> PathBuf {
+    crate::common::logging::path()
+}
+
+/// 服务端 JSONL 日志目录的**回退值**（实际优先用运行中 server 自报的 `log_file`，
+/// 见 `live_server_log_path`）。与 Go 侧 `config.GlobalLogDir()` 一致：
+/// Windows `%LOCALAPPDATA%\admAgent\log`，macOS/Linux `~/.cache/admAgent`。
+/// `ADMAGENT_LOG_DIR` 空值与 Go 的 `os.Getenv(...) != ""` 一样视为未设置，
+/// 否则会得到相对路径、指向桌面进程 CWD 而不是真实日志目录。
+fn server_log_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("ADMAGENT_LOG_DIR").filter(|v| !v.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")));
+        base.join("admAgent").join("log")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        dirs::home_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".cache")
+            .join("admAgent")
+    }
+}
+
+fn server_log_path() -> PathBuf {
+    server_log_dir().join("admAgent.jsonl")
+}
+
+/// 解析 `/v1/health` 响应里的 `log_file`。只接受绝对路径 + 规范文件名，
+/// 与 `POST /v1/log/source` 的防御对齐，避免把清空操作作用到非日志文件上。
+fn parse_health_log_file(bytes: &[u8]) -> Option<PathBuf> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let path = PathBuf::from(value.get("log_file")?.as_str()?);
+    if !path.is_absolute() || path.file_name().and_then(|n| n.to_str()) != Some("admAgent.jsonl") {
+        return None;
+    }
+    Some(path)
+}
+
+/// 运行中 server 自报的权威日志文件。`GET /v1/health` 对本地请求返回
+/// `log_file`（服务端 `admlog.LogPath()` 实测值）。桌面端可能复用外部启动的
+/// server（如 TUI 在带 `ADMAGENT_LOG_DIR` 的 shell 里起的），本地环境看不到
+/// 它的覆盖变量；只按本地路径推算会打开空目录、清空时静默漏掉真实日志。
+/// 不可达 / 旧 server 无该字段 / 返回路径不像日志文件时返回 None，调用方回退。
+async fn live_server_log_path() -> Option<PathBuf> {
+    let client = agent_local_client()?;
+    let (status, bytes) = tokio::time::timeout(
+        Duration::from_secs(2),
+        agent_http::send(&client, "GET", "/v1/health", None),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if !(200..300).contains(&status) {
+        return None;
+    }
+    parse_health_log_file(&bytes)
+}
+
+/// 在系统文件管理器中定位日志文件；文件尚未生成时打开其所在目录。
+fn reveal_log_file(app: &tauri::AppHandle, file: &std::path::Path) -> Result<(), AppError> {
     use tauri_plugin_opener::OpenerExt;
-    let path = api_debug_log_path(&app).ok_or("无法确定调试日志路径")?;
-    if path.exists() {
-        // 文件存在：在文件管理器中定位并高亮
+    if file.exists() {
+        // 文件存在：定位并高亮
         app.opener()
-            .reveal_item_in_dir(&path)
+            .reveal_item_in_dir(file)
             .map_err(|e| format!("打开日志目录失败: {}", e))?;
     } else {
-        // 文件不存在（未开过调试）：打开所在目录
-        let dir = path.parent().ok_or("无法确定日志目录")?;
+        // 文件不存在（从未开过该端日志）：打开所在目录
+        let dir = file.parent().ok_or("无法确定日志目录")?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("创建日志目录失败: {}", e))?;
         app.opener()
             .open_path(dir.to_string_lossy().to_string(), None::<&str>)
-            .map_err(|e| format!("打开目录失败: {}", e))?;
+            .map_err(|e| format!("打开日志目录失败: {}", e))?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn open_desktop_log_dir(app: tauri::AppHandle) -> Result<(), AppError> {
+    reveal_log_file(&app, &desktop_log_path())
+}
+
+#[tauri::command]
+pub async fn open_server_log_dir(app: tauri::AppHandle) -> Result<(), AppError> {
+    let file = live_server_log_path().await.unwrap_or_else(server_log_path);
+    reveal_log_file(&app, &file)
+}
+
+/// 清空桌面端 + 服务端的 JSONL 日志：主文件截断、`.1..4` 轮转备份删除。
+/// 主文件用截断而非删除：Windows 上删除挂起期间同名文件无法重建，截断对
+/// 已开着的 append 句柄无影响（两端 writer 都是 O_APPEND 语义）。`.lock`
+/// 保留——那是跨进程锁文件，不承载日志内容。
+///
+/// 服务端同时清「运行中 server 自报的 log_file」与本地回退路径：前者保证
+/// 复用外部 server 时真的清掉，后者清掉历史版本/默认目录里残留的旧日志。
+#[tauri::command]
+pub async fn clear_all_logs() -> Result<(), AppError> {
+    let _ = crate::common::logging::flush();
+    let mut targets = vec![desktop_log_path(), server_log_path()];
+    if let Some(live) = live_server_log_path().await {
+        if !targets.contains(&live) {
+            targets.push(live);
+        }
+    }
+    let mut errors = Vec::new();
+    for file in targets {
+        if file.exists() {
+            if let Err(err) = std::fs::OpenOptions::new().write(true).truncate(true).open(&file) {
+                errors.push(format!("{}: {}", file.display(), err));
+            }
+        }
+        for i in 1..=4 {
+            let mut name = file.as_os_str().to_os_string();
+            name.push(format!(".{i}"));
+            let backup = PathBuf::from(name);
+            match std::fs::remove_file(&backup) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => errors.push(format!("{}: {}", backup.display(), err)),
+            }
+        }
+    }
+    if !errors.is_empty() {
+        bail!("部分日志清空失败: {}", errors.join("; "));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod log_path_tests {
+    use super::parse_health_log_file;
+
+    fn health_with(path: &str) -> Vec<u8> {
+        serde_json::json!({ "log_file": path }).to_string().into_bytes()
+    }
+
+    #[test]
+    fn health_log_file_accepts_absolute_canonical_path() {
+        let path = std::env::temp_dir().join("admAgent.jsonl");
+        let parsed = parse_health_log_file(&health_with(&path.to_string_lossy())).expect("应解析出日志路径");
+        assert_eq!(parsed, path);
+    }
+
+    #[test]
+    fn health_log_file_rejects_unusable_values() {
+        assert!(parse_health_log_file(b"").is_none());
+        assert!(parse_health_log_file(b"not json").is_none());
+        assert!(parse_health_log_file(br#"{"boot":"x"}"#).is_none());
+        let relative = health_with("admAgent.jsonl");
+        assert!(parse_health_log_file(&relative).is_none());
+        let other = std::env::temp_dir().join("other.jsonl");
+        let other = health_with(&other.to_string_lossy());
+        assert!(parse_health_log_file(&other).is_none());
+    }
 }
 
 /// 读取粘贴/拖入的文件内容，供前端作为附件发送（图片走浏览器剪贴板直读，

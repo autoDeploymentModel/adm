@@ -12,6 +12,7 @@
 - sidecar spawn 只注入 `ADM_DESKTOP_LOG`，不覆盖 `ADMAGENT_LOG_DIR`；stdout/stderr 每行转 `raw.line`。复用 server 时 best-effort 调 `POST /v1/log/source`，旧 server 自动降级。
 - 死亡判定必须区分：owned child 的 `try_wait` 实际退出才写 `desktop.server.died evidence=child_exit`；网络失败只写 `desktop.server.unreachable`，共享 server 无 child 时保持 unknown；正常 stop 写 `desktop.server.stop`，不得写 died。
 - HTTP 代理记录 method/path hash/bytes/status/dur_ms 与 `x-adm-req-id`，不记录请求/响应正文。SSE 记录 conn/attach 对应桌面 connect/disconnect/reconnect 与原因。
+- Agent 设置里的日志操作走 `pages/agent.rs` 的 `open_desktop_log_dir` / `open_server_log_dir` / `clear_all_logs`：桌面目录取 `logging::path()` 的父目录；服务端优先用本地 `GET /v1/health` 的 `log_file`（`live_server_log_path`，校验绝对路径 + `admAgent.jsonl` 文件名），不可达才回退与 Go `config.GlobalLogDir()` 一致的本地推算（Win `%LOCALAPPDATA%\admAgent\log`，macOS/Linux `~/.cache/admAgent`，`ADMAGENT_LOG_DIR` 覆盖且空值视为未设置）——只按本地环境推算会在复用外部启动的 server 时打开空目录、清空时漏掉真实日志。清空 = 对两侧主文件截断 + `.1..4` 轮转备份删除（`.lock` 与目录保留），且同时覆盖 health 自报路径与回退路径。主文件不删除是为了避开 Windows 删除挂起期间同名文件无法重建；两端 writer 都是 append 语义，截断后直接续写。
 
 ## 模块与关键命令
 

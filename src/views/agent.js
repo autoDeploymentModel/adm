@@ -530,13 +530,31 @@ function bindEvents() {
     $input(id).addEventListener("change", applySettings);
   });
 
-  // 打开调试日志目录（在系统文件管理器中定位 adm_api_debug.log）
-  document.getElementById("settings-open-log-dir").addEventListener("click", async function() {
+  // 日志操作：桌面端（adm-desktop.jsonl）与服务端（admAgent.jsonl）路径不同，分别打开；
+  // 清空按钮删除两侧日志与轮转备份，必须二次确认。
+  document.getElementById("settings-open-desktop-log").addEventListener("click", async function() {
     try {
-      await invoke("open_debug_log_dir");
+      await invoke("open_desktop_log_dir");
     } catch (e) {
-      reportError(e, { prefix: _t("打开日志目录失败: ") });
+      reportError(e, { prefix: _t("打开桌面日志目录失败: ") });
     }
+  });
+  document.getElementById("settings-open-server-log").addEventListener("click", async function() {
+    try {
+      await invoke("open_server_log_dir");
+    } catch (e) {
+      reportError(e, { prefix: _t("打开服务端日志失败: ") });
+    }
+  });
+  document.getElementById("settings-clear-logs").addEventListener("click", function() {
+    showConfirm(_t("确定清空所有日志？桌面端与服务端日志（含轮转备份）将被删除，不可恢复"), async function() {
+      try {
+        await invoke("clear_all_logs");
+        showInfo(_t("已清空所有日志"));
+      } catch (e) {
+        reportError(e, { prefix: _t("清空日志失败: ") });
+      }
+    });
   });
 
   // 从所有设置弹窗字段读取并保存（即时生效，弹窗保持打开）

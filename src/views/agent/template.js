@@ -1555,6 +1555,15 @@ export const template = `
   }
   .browse-btn:hover { background: var(--c-overlay-strong); }
 
+  .log-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .log-clear-btn { color: #ff6b6b; border-color: rgba(255, 107, 107, 0.4); }
+  .log-clear-btn:hover { background: #3d1a1a; }
+
   .checkbox-wrap {
     display: flex;
     align-items: center;
@@ -2125,7 +2134,11 @@ export const template = `
             <div class="checkbox-wrap">
               <input type="checkbox" id="settings-debug-logging">
               <span>${_t("记录调试日志")}</span>
-              <button type="button" class="browse-btn" id="settings-open-log-dir" style="margin-left:auto;">${_t("打开日志目录")}</button>
+            </div>
+            <div class="log-actions">
+              <button type="button" class="browse-btn" id="settings-open-desktop-log">${_t("打开桌面日志目录")}</button>
+              <button type="button" class="browse-btn" id="settings-open-server-log">${_t("打开服务端日志")}</button>
+              <button type="button" class="browse-btn log-clear-btn" id="settings-clear-logs">${_t("清空所有日志")}</button>
             </div>
             <div class="param-desc">${_t("开启后写入 JSONL 日志（adm-desktop.jsonl / admAgent.jsonl 的关键事件、耗时与 token；默认不记录消息正文、命令或工具入参）；关闭后仅保留 WARN/ERROR，历史日志不会清空")}</div>
           </div>
