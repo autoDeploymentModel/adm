@@ -741,31 +741,28 @@ function bindEvents() {
       addPastedPaths(paths);
       return;
     }
-    // 兜底3：WebView2 / WKWebView 不把"复制文件"的文件项暴露给 DataTransfer，
+    // 兜底3：WebView2 / WKWebView 不把"复制的文件 / 文件夹"暴露成可用的路径文本，
     // 由 Rust 侧直读系统剪贴板（Windows CF_HDROP / macOS NSPasteboard）。
-    // 触发条件：DataTransfer 出现非图片 file 项（Windows），或 items 完全为空
-    // （macOS WKWebView 对 Finder 复制的文件不暴露任何项、也无 text/uri-list/text/plain，
-    // 剪贴板里只有 public.file-url / NSFilenamesPboardType）。复制文本时 items 恒有
-    // string 项且剪贴板无文件类型，不会走到这里，无副作用。
+    // 这里对每次粘贴都尝试一次，不再限定 items 为空：复制文件夹时 DataTransfer 可能只给
+    // 一个 string 项（内容只有目录名、没有路径），按旧条件会被跳过，表现为粘贴毫无反应。
+    // 复制普通文本时剪贴板没有文件类型，read_clipboard_files 返回空数组，未命中不做任何事。
+    // 只有 Windows 的非图片 file 项需要在默认粘贴前同步拦截，防止路径文本残留在输入框。
+    var hasFileItem = false;
+    for (var fi2 = 0; fi2 < clipItems.length; fi2++) {
+      if (clipItems[fi2].kind === "file" && clipItems[fi2].type.indexOf("image/") !== 0) {
+        hasFileItem = true;
+        break;
+      }
+    }
+    if (hasFileItem) e.preventDefault();
     try {
-      var hasFileItem = false;
-      for (var fi2 = 0; fi2 < clipItems.length; fi2++) {
-        if (clipItems[fi2].kind === "file" && clipItems[fi2].type.indexOf("image/") !== 0) {
-          hasFileItem = true;
-          break;
-        }
-      }
-      if (hasFileItem) {
-        e.preventDefault();
-        invoke("read_clipboard_files").then(function(files) {
-          if (files && files.length > 0) addPastedPaths(files);
-        }).catch(function() {});
-      } else if (clipItems.length === 0) {
-        // macOS WKWebView：默认粘贴本就无内容可插入，无需 preventDefault
-        invoke("read_clipboard_files").then(function(files) {
-          if (files && files.length > 0) addPastedPaths(files);
-        }).catch(function() {});
-      }
+      invoke("read_clipboard_files").then(function(files) {
+        if (files && files.length > 0) addPastedPaths(files);
+      }).catch(function(err) {
+        // 不能静默吞掉：hasFileItem 时已 preventDefault，失败后整次粘贴什么都不会发生，
+        // 用户会以为 Ctrl+V 失灵
+        reportError(err, { prefix: _t("读取剪贴板文件失败: ") });
+      });
     } catch (_) {}
   });
 

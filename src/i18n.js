@@ -533,6 +533,8 @@ const EN = {
   "工具": "Tools",
   "已加载": "Loaded",
   "已把文件夹路径插入输入框: ": "Folder path inserted into input: ",
+  "该路径已在输入框中: ": "Path already in input: ",
+  "读取剪贴板文件失败: ": "Failed to read files from clipboard: ",
   "已禁用": "Disabled",
   "已连接": "Connected",
   "未启动": "Not started",

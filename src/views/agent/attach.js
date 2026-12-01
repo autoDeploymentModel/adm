@@ -276,10 +276,23 @@ export function looksLikeFilePath(text) {
 // 常见图片扩展名（走压缩流程；浏览器剪贴板图片直读不走这里）
 var IMAGE_EXT = { png: 1, jpg: 1, jpeg: 1, gif: 1, webp: 1, bmp: 1, svg: 1, avif: 1 };
 
+// 判断路径是否为目录（Rust is_directory；非 Tauri 环境或调用失败一律当普通文件）
+async function isDirectoryPath(path) {
+  try { return !!(await invoke("is_directory", { path: path })); } catch (_) { return false; }
+}
+
 // 粘贴文件路径 → 读内容加入待发送附件（文本/图片均支持；白名单校验同选择器）
 export async function addPastedPaths(paths) {
   for (var i = 0; i < paths.length; i++) {
     var path = paths[i];
+    // 目录判定必须在扩展名分派之前：文件夹名可能带点（v1.2 / notes.md / 2024.tar），
+    // 先按扩展名走会被误判成文件或 PDF 并报「该格式无法分析」。
+    // 目录一律把路径作为文本插入输入框（复制文件夹后粘贴的常见场景），
+    // 方便直接告知模型文件所在目录。
+    if (await isDirectoryPath(path)) {
+      insertPathText(path);
+      continue;
+    }
     var ext = (path.split(".").pop() || "").toLowerCase();
     var mime = EXT_MIME[ext];
     // PDF：只登记（解析页数），发送时按批转图片
@@ -289,14 +302,6 @@ export async function addPastedPaths(paths) {
     }
     // 先按扩展名拦截不支持格式，避免无谓读取（与选择器白名单一致）
     if (!(mime && isSupportedMime(mime)) && !IMAGE_EXT[ext]) {
-      // 目录：把路径作为文本插入输入框（复制文件夹后粘贴的常见场景），
-      // 方便直接告知模型文件所在目录；普通不支持的文件仍报错
-      var isDir = false;
-      try { isDir = !!(await invoke("is_directory", { path: path })); } catch (_) {}
-      if (isDir) {
-        insertPathText(path);
-        continue;
-      }
       showError(_t("该格式无法分析（工具仅支持文本与图片）: ") + path);
       continue;
     }
@@ -356,6 +361,26 @@ function insertPathText(path) {
   var input = /** @type {HTMLTextAreaElement} */ (document.getElementById("agent-input"));
   if (!input) return;
   var cur = input.value;
+  // 同一路径已在输入框中：不再重复写入，但必须给反馈（静默返回会让重复粘贴看起来像失灵）
+  if (cur === path || cur.endsWith(path) || cur.indexOf(path + " ") >= 0) {
+    input.focus();
+    showInfo(_t("该路径已在输入框中: ") + path);
+    return;
+  }
+  // 原生粘贴可能只写进了目录名（DataTransfer 只给 string 项、没有路径）：把输入框末尾这段
+  // 目录名替换成完整路径，避免出现「目录名 + 完整路径」两段内容
+  var base = path.split(/[\\/]/).filter(Boolean).pop() || "";
+  var tailStart = cur.length - base.length;
+  if (base && tailStart >= 0 && cur.slice(tailStart).toLowerCase() === base.toLowerCase()) {
+    var prevChar = tailStart > 0 ? cur.charAt(tailStart - 1) : "";
+    if (!prevChar || /\s|[\\/]/.test(prevChar)) {
+      input.value = cur.slice(0, tailStart) + path;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+      showInfo(_t("已把文件夹路径插入输入框: ") + path);
+      return;
+    }
+  }
   var sep = cur && !/\s$/.test(cur) ? " " : "";
   input.value = cur + sep + path;
   input.dispatchEvent(new Event("input", { bubbles: true }));
