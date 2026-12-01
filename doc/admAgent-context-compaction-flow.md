@@ -151,11 +151,12 @@
 
 ### 步骤 7：两档抽象压缩（`summarizeInto`，`agent.go:2504`）
 - 把 `compressibles` 对半切：`ancientMsgs`（较老）+ `midMsgs`（较新）。
-- 两档提示词都基于 `templates/summary.md`（要求 Current State / Files & Changes / Technical Context / Strategy / Exact Next Steps），再追加档位指令：
-  - 远档："Compress aggressively: keep only durable facts…"（保留率 0.15）
-  - 近档："Compress lightly: preserve exact paths, identifiers, pending steps…"（保留率 0.4）
+- 两档提示词都基于 `templates/summary.md`（固定 6 小节：1 目标 / 2 已确认 / 3 改动 / 4 检查 / 5 死路 / 6 下一步；只保留路径、命令、报错原文、改动与验证状态、死路和下一步；篇幅由该档 `summaryTarget` 动态给出：约 80%、下限 600 tokens、每节 6–12 条，不再写死 600），再追加档位指令：
+  - 远档：`Compress aggressively: keep only what the six sections ask for…`（保留率 0.15）
+  - 近档：`Compress lightly: preserve exact paths, commands, error text, identifiers, pending steps…`（保留率 0.4）
 - 每档 `summaryTarget = subsetTokens × ratio`，被摘要上限夹住，下限 512，作为 `MaxTokens`。
-- 请求结构：`[system: 提示前缀 + summary.md] + 该档消息 + [user: 档位指令]`；**不带工具 schema**。流式 delta 直接 Append 到摘要消息并逐次 `Update`（中断也能留下已生成部分）。
+- 请求结构：`[system: 提示前缀 + summary.md] + 该档消息 + [user: 档位指令]`；**不带工具 schema**。请求显式携带 `reasoning_effort: none`（客户端会探测 `thinking.disabled` 变体；两者都被拒绝时去掉参数重试），避免 reasoning token 占用 `MaxTokens` 把 6 小节从尾部截断。实测 `deepseek-v4.1-flash` 24 轮：禁用时 24/24 个 tier 块 6 小节完整；不禁用时 22/24 完整，reasoning 额外占 0.5k–2k token，平均耗时高约 35%。流式 delta 直接 Append 到摘要消息并逐次 `Update`（中断也能留下已生成部分）。
+- 未完待办：`buildSummaryPrompt(currentSession.Todos)` 把实时列表（含状态）并入**每档** user prompt，要求写进「6. 下一步」并用 `todos` 工具接力。`Session.Todos` 独立于消息历史，压缩不会清空或改写它；恢复回合开始时 `todoStateReminder` 会把未完项重新注入（`todos` 工具在目录中时），之后每 3 次变更再注入 `todoProgressReminder`，因此摘要文本即使漏写待办，状态仍不会丢。
 - 取消 → 删除摘要消息后返回；其他错误 → 摘要消息 `AddFinish(Error)` 并返回错误。
 
 ### 步骤 8：摘要自身瘦身
@@ -292,7 +293,7 @@ user    = 被动召回块（Rail 3，ephemeral，不落库）
 - **R7 `#N` 编号空间包含被压缩消息**：编号是会话全局消息下标，因此摘要里出现大号 `#N` 属正常；但 undo 后编号顺延会造成"区间不连续"，`range` 会返回稀疏集合（已按 `Total/First/Last/Dropped` 如实报告，不是 bug，但需要用户侧文案配合）。
 - **R8 项目记忆只写不删**：`project_memory.json` 只有 salience 裁剪与 upsert，没有"决策被推翻"的显式删除通道；错误决策会一直注入到被更低 salience 顶掉为止。
 - **R9 被动召回与守卫共享限额**：召回块计入 `committedTokens`，大召回可能自己把请求推过 guard，从而触发一次压缩（而不是降低召回）。当前配额 8% 通常安全，但与"入口压缩阈值下限 2000 / 单条 600 token"这几个常数强耦合。
-- **R10 `summary.md` 要求"Err on the side of too much detail"**，与 3072/6144 的输出上限、`dedupeSummaryDigest` 的降重是相反的力；实测是否经常撞上限值得确认。
+- ~~R10 `summary.md` 要求"Err on the side of too much detail"~~ **已修**：改为固定 6 小节（1 目标 / 2 已确认 / 3 改动 / 4 检查 / 5 死路 / 6 下一步），每行只保留能帮助接手者继续任务的信息，不再要求"宁多勿少"；篇幅改为按该档 `summaryTarget` 动态给出（约 80%，下限 600 tokens），大窗口（如 600k）可用满 6144 的档位预算；3072/6144 输出上限与 `dedupeSummaryDigest` 保持不变。
 
 ---
 

@@ -369,7 +369,7 @@ function appendErrorBubble(err, opts) {
   if (wsId === S.activeWsId) renderMessages();
 }
 
-// 步数触顶提示：模型已用完本轮 256 步预算但仍在干活，不再自动续跑，提示用户手动继续。
+// 步数触顶提示：模型已用完本轮 1000 步预算但仍在干活，不再自动续跑，提示用户手动继续。
 function showStepCapDialog(sessionId) {
   if (!sessionId) return;
   showInfo(_t("模型已用完本轮预算，您可手动发送“继续”让它继续干活，或先查看中间结果再决定"));
@@ -496,7 +496,7 @@ function onRunCompleteSSEEvent(ev, ctx) {
   // （出错/取消/步数触顶/切会话会终止剩余批次，见 pdf_batch.js）
   onPdfBatchRunComplete(sid, action.kind, actualData.run_id || "", tookOverQueued);
   if (action.kind === "step_cap") {
-    // 步数触顶：模型仍在干活但本轮 256 步预算耗尽，不是故障。弹决策卡让用户查看或手动续跑
+    // 步数触顶：模型仍在干活但本轮 1000 步预算耗尽，不是故障。弹决策卡让用户查看或手动续跑
     setReadyIfIdle();
     showStepCapDialog(sid);
   } else if (action.kind === "cancelled") {
