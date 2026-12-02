@@ -3242,19 +3242,122 @@ pub async fn create_workspace(
     Ok(AgentServerInfo { host, workspace_id, client_id })
 }
 
-/// 切换当前激活的 workspace（不停止旧 workspace 的 SSE）。
+/// 切换当前激活的 workspace。
+///
+/// 旧 workspace 的 SSE 不能永久保留：服务端只在最后一个 client 的 SSE 断开后
+/// 才 teardown workspace（detachGrace 10s），桌面端若一直握着旧流，每个访问过
+/// 的目录都会常驻一份 App + coordinator + Rail 3 索引（数十 MB）。这里保留
+/// 「新激活 + 上一个激活」两个热 workspace，其余空闲的停流交给服务端回收；
+/// 仍在运行的（is_busy）保留事件流，避免后台 run 的 run_complete 丢失。
 #[tauri::command]
 pub async fn switch_workspace(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     workspace_id: String,
 ) -> Result<(), AppError> {
-    let sessions = state.agent_sessions.lock().map_err(|e| e.to_string())?;
-    if !sessions.contains_key(&workspace_id) {
-        bail!("workspace {} 不存在", workspace_id);
-    }
-    drop(sessions);
-    *state.active_workspace_id.lock().map_err(|e| e.to_string())? = Some(workspace_id);
+    let previous = {
+        let sessions = state.agent_sessions.lock().map_err(|e| e.to_string())?;
+        if !sessions.contains_key(&workspace_id) {
+            bail!("workspace {} 不存在", workspace_id);
+        }
+        state
+            .active_workspace_id
+            .lock()
+            .map_err(|e| e.to_string())?
+            .clone()
+    };
+    *state
+        .active_workspace_id
+        .lock()
+        .map_err(|e| e.to_string())? = Some(workspace_id.clone());
+
+    // 驱逐在后台执行：切换命令是 UI 关键路径，不能为其它 workspace 的
+    // is_busy 查询（每个最多 2s）付串行等待。
+    let keep_new = workspace_id;
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        evict_idle_workspaces(&state, &keep_new, previous.as_deref()).await;
+    });
     Ok(())
+}
+
+/// workspace 是否还有运行中的回合；None 表示无法确认（保留 SSE，失败开放）。
+async fn workspace_agent_busy(workspace_id: &str) -> Option<bool> {
+    let transport = AgentTransport::default_host();
+    let client = build_client(&transport, Duration::from_secs(2)).ok()?;
+    let path = format!("/v1/workspaces/{}/agent", workspace_id);
+    let (status, bytes) = agent_http::send(&client, "GET", &path, None).await.ok()?;
+    if !(200..300).contains(&status) {
+        return None;
+    }
+    let body: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    body.get("is_busy").and_then(|v| v.as_bool())
+}
+
+/// 停掉 keep_new/keep_prev 之外、且当前空闲的 workspace 的 SSE 转发任务，
+/// 让服务端在 detachGrace 后 teardown 它们。切回时 create_workspace 会重新
+/// 创建或复用 workspace（服务端按 path 去重）。
+async fn evict_idle_workspaces(
+    state: &tauri::State<'_, AppState>,
+    keep_new: &str,
+    keep_prev: Option<&str>,
+) {
+    // Capture the session's stop flag alongside its id: the entry may be
+    // replaced by a fresh subscribe (user switches back) while the busy check
+    // runs, and we must not abort that newer stream.
+    let candidates: Vec<(String, Arc<AtomicBool>)> = {
+        let sessions = match state.agent_sessions.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        sessions
+            .iter()
+            .filter(|(id, _)| id.as_str() != keep_new && Some(id.as_str()) != keep_prev)
+            .map(|(id, sess)| (id.clone(), sess.sse_stop.clone()))
+            .collect()
+    };
+    for (id, stop) in candidates {
+        match workspace_agent_busy(&id).await {
+            Some(false) => {}
+            // busy 或无法确认：保留事件流（fail open）。
+            _ => continue,
+        }
+        // 空闲检查期间用户可能又切回该 workspace；不能再停它的流。
+        let active = state
+            .active_workspace_id
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or(None);
+        if active.as_deref() == Some(id.as_str()) {
+            continue;
+        }
+        let removed = {
+            let mut sessions = match state.agent_sessions.lock() {
+                Ok(g) => g,
+                Err(_) => return,
+            };
+            match sessions.get(&id) {
+                Some(cur) if Arc::ptr_eq(&cur.sse_stop, &stop) => sessions.remove(&id),
+                _ => None,
+            }
+        };
+        if let Some(sess) = removed {
+            sess.sse_stop.store(true, Ordering::Relaxed);
+            if let Some(task) = sess.sse_task {
+                task.abort();
+            }
+            crate::common::logging::emit(
+                crate::common::logging::Level::Info,
+                "desktop.sse",
+                "desktop.sse.evict",
+                "Evicted idle workspace SSE",
+                serde_json::json!({ "workspace": id }),
+                serde_json::Value::Null,
+                "desktop",
+            )
+            .ok();
+        }
+    }
 }
 
 // ===== 日志管理 =====

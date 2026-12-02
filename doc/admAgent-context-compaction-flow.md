@@ -39,7 +39,8 @@
 
 索引比原文大一个量级：实测 `rail3.db` 原文 2–3 MB 时，单个 `context.Manager` 的 `NgramIndex` + `EntityNgramIndex` 约占 34–48 MB。因此：
 
-- 同一 data directory 下所有 Manager（coder agent、`agent` 任务子代理）通过 `NewManagerWithStoreKey(store, key)` + `internal/context/shared_index.go` **共享一份索引**，引用计数在 `Manager.Close` 时递减，归零即释放；首个 Manager 负责从 `rail3.db` hydrate。空 key（无数据目录的内存模式）保持私有索引。
+- 同一 data directory 下所有 Manager（coder agent、`agent` 任务子代理）通过 `NewManagerWithStoreKey(store, key)` + `internal/context/shared_index.go` **共享一份索引**，引用计数在 `Manager.Close` 时递减，归零即释放；空 key（无数据目录的内存模式）保持私有索引。
+- **hydrate 是惰性的**：构造 Manager / 构建 agent 不读 `rail3.db`，首次 `Recall` / `RecallRanked` / `addIndexed`（压缩归档）才在 `sync.Once` 里 `LoadAll` 并建索引。后台/空闲 workspace 因此不为归档索引付费（这正是切换目录不释放内存的另一半来源：桌面端保留旧 workspace 时只保留 App 与空索引）；`#N` 编号由 `ensureTurnsLoaded` / `BackfillTurns` 按会话从 store 精确加载，不依赖构造时的预加载。
 - 共享后某个 agent 新归档的条目对其它 agent 立即可召回；旧实现每个 agent 各自复制，重建后新条目对旧 agent 不可见。
 - `agent` 任务子代理按配置 revision 重建时，`coordinator.releaseAgent` 退休旧代理：没有工具调用在途就立即 `Close` 并移出 `builtAgents`；仍有调用在跑（`taskToolAgent.live > 0`）则留给 workspace 关闭统一回收，避免关掉 rail3 store 导致该轮归档写入丢失——每改一次配置多留一个代理的旧行为曾把进程堆推到 GB 级（实测 20 小时 43 次重建）。
 
