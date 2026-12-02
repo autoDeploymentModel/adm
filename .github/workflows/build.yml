@@ -73,7 +73,12 @@ jobs:
             target: x86_64-pc-windows-msvc
             bundles: nsis
           # 仅打包 macOS aarch64 磁盘镜像 (aarch64.dmg)
-          - platform: macos-latest
+          # 用 Intel (x64) 宿主交叉编译，而非 macos-latest(arm64)：GitHub 托管的 macOS
+          # arm64 runner 容量紧张，job 可能排队十几分钟后直接被取消
+          # （"The job was not acquired by Runner of type hosted"），整个 Release 卡在草稿。
+          # rustup 的 aarch64-apple-darwin 目标在 Intel 上用同一套 Xcode SDK 交叉构建，
+          # 产物与原生构建一致；构建后用 lipo 校验架构兜底。
+          - platform: macos-15-intel
             target: aarch64-apple-darwin
             bundles: dmg
           # 仅打包 Linux x64 安装包 (amd64.deb / amd64.AppImage)
@@ -145,7 +150,7 @@ jobs:
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
 
       - name: macOS 自签名
-        if: matrix.platform == 'macos-latest'
+        if: runner.os == 'macOS'
         run: |
           APP_PATH=$(find src-tauri/target/release/bundle/macos -name "*.app" -type d | head -n 1)
           if [ -n "$APP_PATH" ]; then
@@ -166,6 +171,28 @@ jobs:
             echo "5. 验证签名..."
             codesign -vvv "$APP_PATH"
           fi
+
+      # 交叉编译（Intel 宿主 -> aarch64）若失败，产物可能是 x86_64 却仍能打包成功，
+      # 发布前必须确认主程序与内置 admAgent 都是 arm64。
+      - name: 校验 macOS 产物架构
+        if: runner.os == 'macOS'
+        run: |
+          APP_PATH=$(find "src-tauri/target/${{ matrix.target }}/release/bundle/macos" -name "*.app" -type d | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::未找到 macOS .app 产物"
+            exit 1
+          fi
+          BAD=0
+          for bin in "$APP_PATH"/Contents/MacOS/*; do
+            [ -f "$bin" ] || continue
+            ARCHS=$(lipo -archs "$bin")
+            echo "$(basename "$bin"): $ARCHS"
+            case " $ARCHS " in
+              *" arm64 "*) ;;
+              *) echo "::error::$(basename "$bin") 不是 arm64（$ARCHS）"; BAD=1 ;;
+            esac
+          done
+          [ "$BAD" -eq 0 ]
 
       - name: Windows 自签名
         if: matrix.platform == 'windows-latest'
