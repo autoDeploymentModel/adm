@@ -30,20 +30,35 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          REPO="${{ github.repository }}"
           VERSION=$(jq -r .version src-tauri/tauri.conf.json)
           TAG="v$VERSION"
-          RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq .id 2>/dev/null || true)
-          if [ -z "$RELEASE_ID" ]; then
-            RELEASE_ID=$(gh api -X POST "repos/${{ github.repository }}/releases" \
-              -f tag_name="$TAG" \
-              -f name="ADM $TAG" \
-              -F draft=false \
-              -F prerelease=false \
-              -f target_commitish="$GITHUB_SHA" \
-              --jq .id 2>/dev/null || true)
+
+          # 不能用 /releases/tags/$TAG：该接口对草稿 Release 返回 404，重跑时会误判为不存在；
+          # 且 gh api 出错时会把错误 JSON 写到 stdout，配合 `|| true` 会污染输出，
+          # 结果 tauri-action 拿到非数字 releaseId 后静默跳过上传（"skipping all uploads"）。
+          # 因此走列表接口（含草稿）并强制校验纯数字 id。
+          RELEASE_ID=$(gh api "repos/$REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$TAG\") | .id" 2>/dev/null | head -n 1 || true)
+          if ! [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]; then
+            RELEASE_ID=""
           fi
+
           if [ -z "$RELEASE_ID" ]; then
-            RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq .id)
+            # 先建成草稿，三个平台全部构建成功后才由 publish-release 发布，
+            # 避免构建中途（或某平台失败时）对外暴露缺资产的版本。
+            BODY=$(jq -n --arg tag "$TAG" --arg name "ADM $TAG" --arg sha "$GITHUB_SHA" \
+              '{tag_name: $tag, name: $name, draft: true, prerelease: false, target_commitish: $sha}')
+            RELEASE_ID=$(printf '%s' "$BODY" \
+              | gh api -X POST "repos/$REPO/releases" --input - --jq '.id' 2>/dev/null || true)
+            if ! [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]; then
+              RELEASE_ID=""
+            fi
+          fi
+
+          if [ -z "$RELEASE_ID" ]; then
+            echo "::error::无法创建或找到 $TAG 对应的 Release"
+            exit 1
           fi
           echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
 
@@ -179,3 +194,19 @@ jobs:
           } else {
             Write-Warning "未找到 ADM.exe"
           }
+
+  # 三个平台全部构建并上传成功后才发布；任一平台失败时 release 保持草稿，
+  # 不会像 v0.8.7 那样对外暴露缺 macOS dmg 的版本。
+  publish-release:
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '{"draft": false}' \
+            | gh api -X PATCH "repos/${{ github.repository }}/releases/${{ needs.create-release.outputs.release_id }}" \
+              --input - --jq '"published: " + .html_url'

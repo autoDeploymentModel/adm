@@ -15,7 +15,8 @@
 ## 构建与发布
 
 - CI：`.github/workflows/build.yml` — 标签触发（`v*`），构建前从 `adm-binaries` 仓库检出内置 admAgent 二进制到 `adm-binaries/`。三个平台：Windows x64（NSIS，自签名）、macOS aarch64（DMG，自签名）、Linux x86_64（`ubuntu-22.04` + deb/AppImage；用 22.04 是因为 AppImage 的 linuxdeploy 需要较老 glibc，构建前 apt 安装 webkit2gtk-4.1 等系统依赖）。
-- 发布分两步：`create-release` 任务先按 `tauri.conf.json` 版本创建或复用 `v<version>` 的 Release 并输出 release id，`build` 矩阵任务 `needs` 它、用 `releaseId` 只上传资产。不能让三个平台各自用 `tagName` 创建 Release —— 并发创建同一 tag 会撞 GitHub 的 `already_exists`（422），构建全部成功却在发布阶段失败。
+- 发布分三步：`create-release` 任务按 `tauri.conf.json` 版本查找或创建 `v<version>` 的 Release（新建时先建成**草稿**）并输出 release id；`build` 矩阵任务 `needs` 它、用 `releaseId` 只上传资产；`publish-release` 任务 `needs` 全部矩阵构建，成功后 PATCH `draft=false` 正式发布。任一平台失败时 Release 保持草稿，不会对外暴露缺资产的版本。不能让三个平台各自用 `tagName` 创建 Release —— 并发创建同一 tag 会撞 GitHub 的 `already_exists`（422），构建全部成功却在发布阶段失败。
+- **查找 Release 的两个坑**（v0.8.7 构建全绿却没有 Release 的原因）：① `GET /releases/tags/<tag>` 对草稿 Release 返回 404，重跑时草稿已存在也会被误判为不存在；必须用列表接口 `releases?per_page=100` 过滤 `tag_name`（会在草稿中找）。② `gh api` 在 HTTP 错误时把错误 JSON 打到 **stdout**（`--jq` 不生效），若配 `|| true` 会把 `{"message":"Not Found",...}` 当成 id 继续执行，`tauri-action` 收到非数字 `releaseId` 后只打印 `No releaseId or tagName provided, skipping all uploads...` 并让构建成功 —— 表面全绿、实际没传任何资产。因此取到的 id 必须用 `^[0-9]+$` 校验，为空时任务失败退出。
 - 内置 admAgent 按平台选包（`scripts/prepare-agent-binary.mjs` 的 `platformSpec`）：Windows `_Windows_x86_64.zip`、macOS `_Darwin_arm64.tar.gz`、Linux `_Linux_x86_64.tar.gz`（仅 x86_64），新增平台需同时加匹配规则与 CI matrix。
 - 更新内置二进制：编译 admAgent（压缩包自动写入 `adm-binaries/`）→ `pnpm agent:push` 强制覆盖远端（CI 下次构建即用）。
 - **发布前手动跑一次 agent 行为 eval**：`admAgent/scripts/eval.sh`（Windows `admAgent\scripts\eval.ps1`），退出码 `0` 通过 / `1` 回归（需查 `out/eval/summary.md` 的翻转表再决定是否发） / `2` 跳过（无云端模型）。**eval 不接入构建链路**，`build.ps1` / `build.sh` 不会自动调用它，漏跑等于没有门禁。规则见 [admAgent-eval-harness-plan.md](admAgent-eval-harness-plan.md)。
