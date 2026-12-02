@@ -280,11 +280,15 @@ fn release_lock(file: &File) {
 }
 #[cfg(unix)]
 fn acquire_lock(file: &File) -> Result<(), String> {
+    use std::os::unix::io::AsRawFd;
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 { return Err(std::io::Error::last_os_error().to_string()); }
     Ok(())
 }
 #[cfg(unix)]
-fn release_lock(file: &File) { unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN); } }
+fn release_lock(file: &File) {
+    use std::os::unix::io::AsRawFd;
+    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN); }
+}
 
 fn install_panic_hook() {
     static ONCE: OnceLock<()> = OnceLock::new();
