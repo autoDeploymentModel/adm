@@ -141,6 +141,7 @@ jobs:
         run: pnpm install
 
       - name: Build Tauri app
+        id: tauri_build
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -172,19 +173,42 @@ jobs:
             codesign -vvv "$APP_PATH"
           fi
 
-      # 交叉编译（Intel 宿主 -> aarch64）若失败，产物可能是 x86_64 却仍能打包成功，
+      # 交叉编译（Intel 宿主 -> aarch64）若失效，产物可能是 x86_64 却仍能打包成功，
       # 发布前必须确认主程序与内置 admAgent 都是 arm64。
+      # 产物路径以 tauri-action 的 artifactPaths 出参为准（它上传的就是这些文件），
+      # 不写死 target/<triple> 路径；.app 找不到时退回校验 DMG 内打包的应用。
       - name: 校验 macOS 产物架构
         if: runner.os == 'macOS'
+        env:
+          ARTIFACTS: ${{ steps.tauri_build.outputs.artifactPaths }}
         run: |
-          APP_PATH=$(find "src-tauri/target/${{ matrix.target }}/release/bundle/macos" -name "*.app" -type d | head -n 1)
+          APP_PATH=$(printf '%s' "$ARTIFACTS" | jq -r '.[]? | select(endswith(".app"))' 2>/dev/null | head -n 1)
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            APP_PATH=$(find src-tauri/target -type d -name "*.app" -path "*/bundle/macos/*" 2>/dev/null | head -n 1)
+          fi
+          if [ -z "$APP_PATH" ]; then
+            DMG=$(find src-tauri/target -type f -name "*.dmg" 2>/dev/null | head -n 1)
+            if [ -n "$DMG" ]; then
+              echo "未找到 .app，改为校验 DMG 内的应用: $DMG"
+              MOUNT_DIR=$(mktemp -d)
+              hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT_DIR" >/dev/null
+              trap 'hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true' EXIT
+              APP_PATH=$(find "$MOUNT_DIR" -maxdepth 1 -type d -name "*.app" | head -n 1)
+            fi
+          fi
           if [ -z "$APP_PATH" ]; then
             echo "::error::未找到 macOS .app 产物"
+            echo "artifactPaths: ${ARTIFACTS:-<empty>}"
+            find src-tauri/target -maxdepth 5 -type d -name "*.app" 2>/dev/null || true
+            ls src-tauri/target 2>/dev/null || true
             exit 1
           fi
+          echo "校验产物: $APP_PATH"
+          FOUND=0
           BAD=0
           for bin in "$APP_PATH"/Contents/MacOS/*; do
             [ -f "$bin" ] || continue
+            FOUND=$((FOUND + 1))
             ARCHS=$(lipo -archs "$bin")
             echo "$(basename "$bin"): $ARCHS"
             case " $ARCHS " in
@@ -192,6 +216,10 @@ jobs:
               *) echo "::error::$(basename "$bin") 不是 arm64（$ARCHS）"; BAD=1 ;;
             esac
           done
+          if [ "$FOUND" -eq 0 ]; then
+            echo "::error::$APP_PATH/Contents/MacOS 下没有可执行文件"
+            exit 1
+          fi
           [ "$BAD" -eq 0 ]
 
       - name: Windows 自签名
