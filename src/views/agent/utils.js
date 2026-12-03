@@ -189,7 +189,11 @@ export function generateRunId() {
   return "run-" + Date.now() + "-" + Math.random().toString(36).substr(2, 9);
 }
 
-// ===== Markdown 简易渲染 =====
+// ===== Markdown 渲染 =====
+// 会话正文统一走这一份渲染器（用户 / 助手 / 推理），流式与非流式共用：
+// 标题、有序 / 无序 / 嵌套 / 任务列表、引用、分割线、表格、围栏代码、行内代码、
+// 加粗、斜体、删除线、链接。HTML 一律转义后再拼接，链接只放行 http(s)。
+// 围栏代码块整段抽取后再渲染，代码里的 **、-、# 等不再被当成 Markdown（旧实现会改写代码）。
 // 渲染结果按原文缓存：同一文本在流式节流、消息节点重建等场景会重复渲染。
 // Map 保持插入序，超限淘汰最早的；超长文本不缓存，避免大字符串常驻内存。
 var MD_CACHE_MAX_ENTRIES = 100;
@@ -208,46 +212,244 @@ export function renderMarkdown(text) {
   return html;
 }
 
+var MD_CODE_STYLE = "background:var(--c-bg-deep);border:1px solid var(--c-border);border-radius:6px;padding:10px;margin:8px 0;overflow-x:auto;font-size:12px;";
+var MD_INLINE_CODE_STYLE = "background:var(--c-bg-deep);padding:2px 6px;border-radius:3px;font-size:12px;";
+var MD_LINK_STYLE = "color:var(--c-accent);text-decoration:none;";
+var MD_QUOTE_STYLE = "border-left:3px solid var(--c-border);margin:6px 0;padding:2px 0 2px 10px;color:var(--c-text-2);";
+var MD_LIST_STYLE = "margin:6px 0;padding-left:22px;";
+// 引用块递归深度上限：超过后剩余 > 按字面文本输出，避免构造深层 > 触发栈溢出
+var MD_MAX_QUOTE_DEPTH = 6;
+
 function renderMarkdownUncached(text) {
-  // 简易 Markdown 渲染：代码块、行内代码、粗体、斜体、标题、列表、链接
-  var html = escapeHtml(text);
+  return renderBlocks(String(text || "").replace(/\r\n?/g, "\n").split("\n"));
+}
 
-  // 代码块 ```language\ncode```
-  html = html.replace(/```(\w*)\n?([\s\S]*?)```/g, function(_, lang, code) {
-    return '<pre style="background:var(--c-bg-deep);border:1px solid var(--c-border);border-radius:6px;padding:10px;margin:8px 0;overflow-x:auto;font-size:12px;"><code>' + code.trim() + "</code></pre>";
+// 转义后的文本还原实体，仅供链接 / 图片取 URL 时判断协议
+function unescapeHtmlEntities(s) {
+  return String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+}
+
+// 行内语法：先抽出反斜杠转义、代码 span 以及链接 / 图片 / 自动链接生成的 HTML
+// （这些不参与强调替换，否则 href / target 里的 _ 会被当成斜体），
+// 再统一转义剩余文本并处理强调。强调标记的 opener 后 / closer 前不能是空白，
+// 避免把 a * b * c 当成斜体。
+function renderInline(src) {
+  var codeSpans = [];
+  var escapedChars = [];
+  var htmlSpans = [];
+  var s = String(src == null ? "" : src);
+  s = s.replace(/\\([\\`*_{}\[\]()#+\-.!>~|])/g, function(_, ch) {
+    escapedChars.push(ch);
+    return "\u0004" + (escapedChars.length - 1) + "\u0005";
   });
-
-  // 行内代码 `code`
-  html = html.replace(/`([^`]+)`/g, '<code style="background:var(--c-bg-deep);padding:2px 6px;border-radius:3px;font-size:12px;">$1</code>');
-
-  // 标题 ### / ## / #
-  html = html.replace(/^### (.+)$/gm, '<h3 style="margin:12px 0 6px;font-size:15px;">$1</h3>');
-  html = html.replace(/^## (.+)$/gm, '<h2 style="margin:14px 0 8px;font-size:17px;">$1</h2>');
-  html = html.replace(/^# (.+)$/gm, '<h1 style="margin:16px 0 10px;font-size:19px;">$1</h1>');
-
-  // 粗体 **text**
-  html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-
-  // 斜体 *text*
-  html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
-
-  // 列表项
-  html = html.replace(/^- (.+)$/gm, '<li style="margin-left:16px;">$1</li>');
-
+  s = s.replace(/(`+)([^`]+?)\1/g, function(_, _ticks, code) {
+    codeSpans.push('<code style="' + MD_INLINE_CODE_STYLE + '">' + escapeHtml(code) + "</code>");
+    return "\u0002" + (codeSpans.length - 1) + "\u0003";
+  });
+  s = escapeHtml(s);
+  function stash(html) {
+    htmlSpans.push(html);
+    return "\u0006" + (htmlSpans.length - 1) + "\u0007";
+  }
+  // 图片 ![alt](url)：仅放行 http(s)；URL 允许一层成对括号（javascript:alert(1) 也算完整 URL）
+  s = s.replace(/!\[([^\]]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+&quot;[^&]*&quot;)?\)/g, function(_, alt, url) {
+    var href = unescapeHtmlEntities(url);
+    if (!/^https?:\/\//i.test(href)) return alt;
+    return stash('<img src="' + escapeHtml(href) + '" alt="' + alt + '" style="max-width:300px;border-radius:8px;margin-top:4px;">');
+  });
   // 链接 [text](url)：仅放行 http(s)，阻断 javascript:/data: 等危险协议
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function(_, text, url) {
-    var safe = /^https?:\/\//i.test(url.trim()) ? url : "#";
-    return '<a href="' + safe + '" style="color:var(--c-accent);text-decoration:none;" target="_blank">' + text + '</a>';
+  s = s.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+&quot;[^&]*&quot;)?\)/g, function(_, label, url) {
+    var href = unescapeHtmlEntities(url);
+    if (!/^https?:\/\//i.test(href)) return label;
+    return stash('<a href="' + escapeHtml(href) + '" style="' + MD_LINK_STYLE + '" target="_blank" rel="noopener noreferrer">' + renderEmphasis(label) + "</a>");
   });
+  // 自动链接 <https://...>（转义后为 &lt;...&gt;）
+  s = s.replace(/&lt;(https?:\/\/[^\s&]+)&gt;/g, function(_, url) {
+    var href = unescapeHtmlEntities(url);
+    return stash('<a href="' + escapeHtml(href) + '" style="' + MD_LINK_STYLE + '" target="_blank" rel="noopener noreferrer">' + url + "</a>");
+  });
+  s = renderEmphasis(s);
+  // 还原链接 / 图片 → 反斜杠转义 → 行内代码
+  s = s.replace(/\u0006(\d+)\u0007/g, function(_, idx) { return htmlSpans[Number(idx)] || ""; });
+  s = s.replace(/\u0004(\d+)\u0005/g, function(_, idx) { return escapeHtml(escapedChars[Number(idx)] || ""); });
+  s = s.replace(/\u0002(\d+)\u0003/g, function(_, idx) { return codeSpans[Number(idx)] || ""; });
+  return s;
+}
 
-  // GFM 表格：表头行 + 分隔行（|---|）+ 数据行 → <table>（放在换行转换之前，
-  // 单元格内文本此时已含 strong/em/code/a 等行内 HTML；跳过 <pre> 代码块内的 | 行）
-  html = renderTable(html);
+// 强调语法（删除线 / 加粗 / 斜体），输入必须是已转义、且链接与代码已占位的文本
+function renderEmphasis(s) {
+  s = s.replace(/~~([^~\n]*?[^~\s\n])~~/g, "<del>$1</del>");
+  s = s.replace(/(^|[^*])\*\*([^\s*](?:[^*\n]|\*(?!\*))*?)\*\*/g, "$1<strong>$2</strong>");
+  s = s.replace(/(^|[^\w])__([^_\s\n](?:[^_\n]*[^_\s\n])?)__/g, "$1<strong>$2</strong>");
+  s = s.replace(/(^|[^*])\*([^*\s\n](?:[^*\n]*[^*\s\n])?)\*/g, "$1<em>$2</em>");
+  s = s.replace(/(^|[^\w])_([^_\s\n](?:[^_\n]*[^_\s\n])?)_(?=[^\w]|$)/g, "$1<em>$2</em>");
+  return s;
+}
 
-  // 换行
-  html = html.replace(/\n/g, "<br>");
+function renderHeading(level, text) {
+  var sizes = [0, 19, 17, 15, 14, 13, 12];
+  var size = sizes[level] || 14;
+  return "<h" + level + ' style="margin:14px 0 8px;font-size:' + size + 'px;">' + renderInline(text) + "</h" + level + ">";
+}
 
-  return html;
+// 块级解析：逐行识别围栏代码 / 标题 / 分割线 / 引用 / 表格 / 列表，其余按段落行处理。
+// 段落行之间显式补 <br> 保留聊天式换行（.msg 也是 pre-wrap，不能依赖源码换行）。
+// depth 仅用于引用块的嵌套计数（见 MD_MAX_QUOTE_DEPTH）。
+function renderBlocks(lines, depth) {
+  depth = depth || 0;
+  var out = [];
+  var i = 0;
+  while (i < lines.length) {
+    var line = lines[i];
+    if (/^\s*$/.test(line)) {
+      if (i < lines.length - 1) out.push("<br>");
+      i++;
+      continue;
+    }
+
+    // 围栏代码块 ``` / ~~~（未闭合时吞到文末，兼容流式输出的中间态）
+    var fence = /^ {0,3}(`{3,}|~{3,})[ \t]*(.*)$/.exec(line);
+    if (fence && !(fence[1].charAt(0) === "`" && fence[2].indexOf("`") >= 0)) {
+      var marker = fence[1];
+      var closeRe = new RegExp("^ {0,3}" + marker.charAt(0) + "{" + marker.length + ",}[ \\t]*$");
+      var code = [];
+      i++;
+      while (i < lines.length && !closeRe.test(lines[i])) { code.push(lines[i]); i++; }
+      if (i < lines.length) i++;
+      out.push('<pre style="' + MD_CODE_STYLE + '"><code>' + escapeHtml(code.join("\n")) + "</code></pre>");
+      continue;
+    }
+
+    // ATX 标题：闭合 # 必须与正文之间有空白（`# C#` 的 # 是内容，不能吞掉）
+    var h = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+[ \t]*)?$/.exec(line);
+    if (h) {
+      out.push(renderHeading(h[1].length, h[2]));
+      i++;
+      continue;
+    }
+
+    // 分割线
+    if (/^ {0,3}(?:\*[ \t]*){3,}$/.test(line) || /^ {0,3}(?:-[ \t]*){3,}$/.test(line) || /^ {0,3}(?:_[ \t]*){3,}$/.test(line)) {
+      out.push('<hr style="border:none;border-top:1px solid var(--c-border);margin:10px 0;">');
+      i++;
+      continue;
+    }
+
+    // 引用块：去掉 > 前缀后递归解析，支持内部列表 / 代码等嵌套；
+    // 超过深度上限后剩余 > 按字面文本输出（不再递归），避免深层 > 触发栈溢出
+    if (/^ {0,3}>/.test(line)) {
+      var quote = [];
+      while (i < lines.length && /^ {0,3}>/.test(lines[i])) {
+        quote.push(lines[i].replace(/^ {0,3}>[ \t]?/, ""));
+        i++;
+      }
+      var quoteHtml = depth >= MD_MAX_QUOTE_DEPTH
+        ? quote.map(function(q) { return renderInline(q); }).join("<br>")
+        : renderBlocks(quote, depth + 1);
+      out.push('<blockquote style="' + MD_QUOTE_STYLE + '">' + quoteHtml + "</blockquote>");
+      continue;
+    }
+
+    // GFM 表格：表头行 + 分隔行，后续含 | 的连续行视为数据行
+    if (line.indexOf("|") !== -1 && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      var head = tableCells(line);
+      var sep = tableCells(lines[i + 1]);
+      var rows = [];
+      var j = i + 2;
+      while (j < lines.length && lines[j].trim() && lines[j].indexOf("|") !== -1 &&
+             !/^ {0,3}(`{3,}|~{3,})/.test(lines[j])) {
+        rows.push(tableCells(lines[j]));
+        j++;
+      }
+      out.push(renderTableHtml(head, sep, rows));
+      i = j;
+      continue;
+    }
+
+    // 列表：连续列表行整体处理，按缩进嵌套
+    if (/^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\S/.test(line)) {
+      var list = renderList(lines, i);
+      out.push(list.html);
+      i = list.next;
+      continue;
+    }
+
+    out.push(renderInline(line) + (i < lines.length - 1 ? "<br>" : ""));
+    i++;
+  }
+  return out.join("");
+}
+
+// 列表渲染：同一缩进层级共用一个 ul/ol，缩进更深即嵌套进上一个 li；
+// 有序 / 无序混排或回到更浅层级时逐层闭合。任务列表 [ ] / [x] 渲染为只读勾选框。
+function renderList(lines, start) {
+  var items = [];
+  var i = start;
+  while (i < lines.length) {
+    var m = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+(.*)$/.exec(lines[i]);
+    if (!m) break;
+    items.push({
+      indent: m[1].replace(/\t/g, "    ").length,
+      ordered: /^\d/.test(m[2]),
+      num: /^\d/.test(m[2]) ? parseInt(m[2], 10) : 1,
+      text: m[3]
+    });
+    i++;
+  }
+  var html = "";
+  var stack = []; // 每层 { indent, tag }
+  for (var k = 0; k < items.length; k++) {
+    var it = items[k];
+    var tag = it.ordered ? "ol" : "ul";
+    while (stack.length && (it.indent < stack[stack.length - 1].indent ||
+        (it.indent === stack[stack.length - 1].indent && stack[stack.length - 1].tag !== tag))) {
+      html += "</li></" + stack.pop().tag + ">";
+    }
+    var startAttr = it.ordered && it.num !== 1 ? ' start="' + it.num + '"' : "";
+    if (!stack.length || it.indent > stack[stack.length - 1].indent) {
+      html += "<" + tag + ' style="' + MD_LIST_STYLE + '"' + startAttr + ">";
+      stack.push({ indent: it.indent, tag: tag });
+    } else {
+      html += "</li>";
+    }
+    var task = /^\[([ xX])\][ \t]+/.exec(it.text);
+    if (task) {
+      html += '<li style="list-style:none;">' +
+        '<input type="checkbox" disabled' + (task[1].toLowerCase() === "x" ? " checked" : "") +
+        ' style="margin-right:6px;vertical-align:middle;">' +
+        renderInline(it.text.slice(task[0].length));
+    } else {
+      html += "<li>" + renderInline(it.text);
+    }
+  }
+  while (stack.length) html += "</li></" + stack.pop().tag + ">";
+  return { html: html, next: i };
+}
+
+// 表格渲染：沿用 template.js 的 .agent-tbl 样式；对齐由分隔行首 / 尾 : 决定
+function renderTableHtml(head, sep, rows) {
+  function alignOf(idx) {
+    var a = sep[idx] || "";
+    var left = a.charAt(0) === ":";
+    var right = a.charAt(a.length - 1) === ":";
+    if (left && right) return "center";
+    if (right) return "right";
+    if (left) return "left";
+    return "";
+  }
+  function cellStyle(idx) {
+    var al = alignOf(idx);
+    return al ? ' style="text-align:' + al + ';"' : "";
+  }
+  var html = '<div class="agent-tbl-wrap"><table class="agent-tbl"><thead><tr>' +
+    head.map(function(c, idx) { return "<th" + cellStyle(idx) + ">" + renderInline(c) + "</th>"; }).join("") +
+    "</tr></thead>";
+  if (rows.length) {
+    html += "<tbody>" + rows.map(function(r) {
+      return "<tr>" + r.map(function(c, idx) { return "<td" + cellStyle(idx) + ">" + renderInline(c) + "</td>"; }).join("") + "</tr>";
+    }).join("") + "</tbody>";
+  }
+  return html + "</table></div>";
 }
 
 // 表格单元格拆分：剥掉首尾管道后按 | 切分，逐格去除两侧空白；
@@ -261,59 +463,14 @@ function tableCells(row) {
   return r.split("|").map(function(x) { return x.trim().replace(/\u0000/g, "|"); });
 }
 
-// 分隔行判定：只含 | - : 空白，且至少一个 -
+// 分隔行判定：按单元格切开后每格都是 :?-+:?；必须含 |，避免把普通 --- 当表格
 /** @param {string} line @returns {boolean} */
 function isTableSeparator(line) {
-  if (!/^\s*\|/.test(line) && !/\|\s*$/.test(line)) return false;
-  var body = line.replace(/^\s*\|?/, "").replace(/\|?\s*$/, "");
-  return body.indexOf("-") !== -1 && /^[\s:|-]*$/.test(body);
-}
-
-// 行内 HTML 转义后的文本里，分隔单元格中可能残留 | 等字符，需按原样拼接；
-// 对齐：分隔单元格首/尾 : 决定该列 left/center/right
-/** @param {string} html @returns {string} */
-function renderTable(html) {
-  var lines = html.split("\n");
-  var out = [];
-  var inCode = false; // <pre> 内不解析表格
-  for (var i = 0; i < lines.length; i++) {
-    var line = lines[i];
-    if (/<pre/.test(line)) inCode = true;
-    if (inCode) {
-      out.push(line);
-      if (/<\/pre>/.test(line)) inCode = false;
-      continue;
-    }
-    if (i + 1 < lines.length && /^\s*\|/.test(line) && isTableSeparator(lines[i + 1])) {
-      var rows = [line];
-      var j = i + 2;
-      while (j < lines.length && /^\s*\|/.test(lines[j])) { rows.push(lines[j]); j++; }
-      var sepCells = tableCells(lines[i + 1]);
-      var head = tableCells(rows[0]);
-      var body = rows.slice(1);
-      var t = '<div class="agent-tbl-wrap"><table class="agent-tbl"><thead><tr>' +
-        head.map(function(c, idx) {
-          var al = sepCells[idx] || "";
-          var st = al.charAt(0) === ":" ? (al.charAt(al.length - 1) === ":" ? ' style="text-align:center;"' : ' style="text-align:left;"') : (al.charAt(al.length - 1) === ":" ? ' style="text-align:right;"' : "");
-          return "<th" + st + ">" + c + "</th>";
-        }).join("") + "</tr></thead>";
-      if (body.length) {
-        t += "<tbody>";
-        body.forEach(function(r) {
-          t += "<tr>" + tableCells(r).map(function(c, idx) {
-            var al = sepCells[idx] || "";
-            var st = al.charAt(0) === ":" ? (al.charAt(al.length - 1) === ":" ? ' style="text-align:center;"' : "") : (al.charAt(al.length - 1) === ":" ? ' style="text-align:right;"' : "");
-            return "<td" + st + ">" + c + "</td>";
-          }).join("") + "</tr>";
-        });
-        t += "</tbody>";
-      }
-      t += "</table></div>";
-      out.push(t);
-      i = j - 1; // 跳过已消费的表格行
-    } else {
-      out.push(line);
-    }
+  if (line.indexOf("|") === -1) return false;
+  var cells = tableCells(line);
+  if (!cells.length) return false;
+  for (var i = 0; i < cells.length; i++) {
+    if (!/^:?-+:?$/.test(cells[i])) return false;
   }
-  return out.join("\n");
+  return true;
 }

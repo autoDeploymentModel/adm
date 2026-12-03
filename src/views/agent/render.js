@@ -93,11 +93,13 @@ export function resetSelectGuard() {
 //   1) 无 Markdown 标记的纯文本走 textContent 快路径（.msg 已启用 pre-wrap，换行语义一致）；
 //   2) 含标记的文本合并到 ≥80ms 的窗口渲染，窗口结束用最新全文兜底（保证终态不丢）。
 var MD_MIN_INTERVAL_MS = 80;
-// 纯文本判定：renderMarkdown 只对 ` * # [ ] | 及行首 "- " 做转换
-var MD_PLAIN_RE = /^[^`*#\[\]|]*$/;
-var MD_LIST_LINE_RE = /^[ \t]*- /m;
+// 纯文本判定：不含任何 Markdown 触发字符才走 textContent 快路径。
+// 触发字符逐字对应 utils.renderMarkdown 的块级 / 行内语法（围栏与行内代码、强调、
+// 标题、链接 / 图片、表格、引用、自动链接、列表、分割线）；宁可多走慢路径，也不要漏渲染。
+var MD_PLAIN_RE = /^[^`*#\[\]|_~<>]*$/;
+var MD_BLOCK_LINE_RE = /^[ \t]*(?:[-+]|\d{1,9}[.)])[ \t]+\S|^[ \t]*>|^[ \t]*-{3,}[ \t]*$/m;
 function isPlainMarkdownText(text) {
-  return MD_PLAIN_RE.test(text) && !MD_LIST_LINE_RE.test(text);
+  return MD_PLAIN_RE.test(text) && !MD_BLOCK_LINE_RE.test(text);
 }
 function scheduleMarkdownText(pe, text) {
   var ref = /** @type {any} */ (pe);
@@ -948,9 +950,9 @@ function updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKe
         scheduleMarkdownText(pe, d.text || "");
         break;
       case "reasoning":
-        if (pe.lastElementChild && pe.lastElementChild.tagName !== "SUMMARY") {
-          pe.lastElementChild.textContent = d.thinking || "";
-        }
+        // 推理正文与回答共用同一 Markdown 渲染与流式节流（见 scheduleMarkdownText）
+        var rcEl = pe.lastElementChild;
+        if (rcEl && rcEl.tagName !== "SUMMARY") scheduleMarkdownText(rcEl, d.thinking || "");
         // 结构未变的就地更新不会触发全量重建，思考状态转换时在此同步折叠/展开；
         // 用户已有手动选择（msg 级状态表）则不覆盖
         var rKey = el.getAttribute("data-msgid") + ":" + i;
@@ -1153,7 +1155,8 @@ function buildPartElement(part, partIdx, role, msgKey, msgEl, thinkingOpen, resu
       details.appendChild(summary);
       var reasoningContent = document.createElement("div");
       reasoningContent.style.cssText = "padding:8px;color:var(--c-text-3);font-style:italic;font-size:12px;white-space:pre-wrap;";
-      reasoningContent.textContent = partData.thinking || "";
+      reasoningContent.innerHTML = renderMarkdown(partData.thinking || "");
+      /** @type {any} */ (reasoningContent)._admMdText = partData.thinking || "";
       details.appendChild(reasoningContent);
       return details;
 
