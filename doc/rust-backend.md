@@ -40,7 +40,7 @@
 
 ## 平台差异与运行库预检
 
-- **Windows**：`main.rs` 中的 `#![windows_subsystem = "windows"]` + `build.rs` 中的 `/SUBSYSTEM:WINDOWS` 隐藏控制台。
+- **Windows**：`main.rs` 中的 `#![windows_subsystem = "windows"]` + `build.rs` 中的 `/SUBSYSTEM:WINDOWS` 隐藏控制台。主程序是 GUI 子系统，它拉起的控制台子进程（`pages/agent.rs` 的 `run_config_migrate_legacy` / `run_config_cli`）必须设 `creation_flags(0x08000000)`（`CREATE_NO_WINDOW`），否则每次调用都会闪一个黑框；服务端自身子进程的同类处理见 `doc/admAgent-server.md` 的 `internal/executil`。
 - **Linux**：数据目录（config.json / models / llamacpp / agent 数据）与 macOS 一致走用户数据目录（`config.rs` 的 `get_data_dir` / `get_base_dir` → `~/.local/share/com.adm.admapp`）——deb 装在 `/usr/bin`、AppImage 是只读挂载点，写 exe 同目录必然失败；内置 admAgent sidecar 与主程序同目录（`/usr/bin`，`agent.rs` 的 `adm_agent_target_dir`）。llama.cpp 用 `https://adm.tuduoduo.top/llamacpp/ubuntu-vulkan.tar.gz`（只发布 Vulkan 构建，NVIDIA/AMD/Intel 通用，**运行时依赖用户机器的 `libvulkan1` + 显卡 Vulkan 驱动**）；启动/取版本时设 `LD_LIBRARY_PATH`（`model_list.rs` / `settings.rs`）。
 - **llama.cpp 运行库预检**：Windows 在 `start_model` / `get_llamacpp_version` / `reinstall_llamacpp` 前硬拦 VC++ 运行库缺失（缺 DLL 会弹系统错误框）。Linux 的对应依赖是 `libvulkan1` + 显卡 Vulkan 驱动（`index.rs` 的 `llamacpp_runtime_warning()`：`ldconfig -p` 找 `libvulkan.so.1` + `/usr/share/vulkan/icd.d` 找 ICD，认 `VK_ICD_FILENAMES`/`VK_DRIVER_FILES`），**只提示不阻断**（缺了仍可 CPU 推理）：装 llamacpp 的弹窗开始下载前调 `check_llamacpp_runtime` 命令把原因显示出来，`start_model` 另发一条 `[WARN]` model-log。
 

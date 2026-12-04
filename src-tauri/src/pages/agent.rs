@@ -2533,6 +2533,12 @@ async fn run_config_migrate_legacy(app: &tauri::AppHandle) {
     if let Ok(dir) = adm_agent_config_dir() {
         cmd.env("ADMAGENT_GLOBAL_DATA", dir);
     }
+    #[cfg(target_os = "windows")]
+    {
+        #[allow(unused_imports)]
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
     match cmd.output().await {
         Ok(out) if out.status.success() => {
             let _ = CONFIG_MIGRATE_ONCE.set(());
@@ -2557,6 +2563,12 @@ async fn run_config_cli(app: &tauri::AppHandle, args: &[&str]) -> Option<std::pr
     }
     if let Ok(dir) = adm_agent_config_dir() {
         cmd.env("ADMAGENT_GLOBAL_DATA", dir);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        #[allow(unused_imports)]
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
     }
     cmd.output().await.ok()
 }
