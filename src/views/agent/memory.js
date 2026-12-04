@@ -7,7 +7,7 @@
 import { t as _t } from "../../i18n.js";
 import { S, invoke } from "./store.js";
 import { escapeHtml, $input } from "./utils.js";
-import { reportError, showChoice } from "./ui.js";
+import { reportError, showChoice, showWarning } from "./ui.js";
 
 // 压缩时自动提取记忆规则：服务端在每次上下文压缩时把会话里的 durable 约束/决策
 // 沉淀进 project_memory.json。开关写入 config.json 的 agent_project_memory_sync，
@@ -202,7 +202,8 @@ async function applyAutoExtract(enabled) {
   try {
     var s = await invoke("load_settings");
     s.agent_project_memory_sync = enabled;
-    await invoke("save_settings", { settings: s });
+    var result = await invoke("save_settings", { settings: s });
+    if (result && result.agent_sync_error) showWarning(result.agent_sync_error);
   } catch (e) {
     S.settings.agent_project_memory_sync = prev;
     syncAutoExtractToggle();

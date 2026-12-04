@@ -8,47 +8,89 @@ use tauri::Manager;
 
 // ===== Tauri Command =====
 
+#[derive(serde::Serialize)]
+pub struct SaveSettingsResult {
+    pub agent_sync_error: Option<String>,
+}
+
+fn normalize_vision_model(value: &str) -> String {
+    match value.trim() {
+        "" | "admAgent/admImage-model" => "admAgent/adm-models".to_string(),
+        other => other.to_string(),
+    }
+}
+
 #[tauri::command]
-pub async fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), AppError> {
+pub async fn save_settings(
+    app: tauri::AppHandle,
+    mut settings: Settings,
+) -> Result<SaveSettingsResult, AppError> {
     dbg_log!("[DEBUG] save_settings called with: {:?}", settings);
+    settings.agent_vision_model = normalize_vision_model(&settings.agent_vision_model);
+
     // 持有 config 写锁：防止与 agent.rs / ilink.rs 的 read-modify-write 并发互相覆盖
     let state = app.state::<AppState>();
-    let _lock = state.config_write_lock.lock().map_err(|e| e.to_string())?;
     let data_dir = config::get_data_dir(Some(&app))?;
     let config_path = data_dir.join("config.json");
 
-    let json = serde_json::to_string_pretty(&settings).map_err(|e| AppError::msg(format!("序列化配置失败: {}", e)))?;
-    dbg_log!("[DEBUG] Writing config.json to: {:?}", config_path);
-    dbg_log!("[DEBUG] config.json content: {}", json);
-    
-    // 直接写入目标文件，避免 macOS 上 rename 操作可能因文件系统属性/权限/沙盒问题失败
-    std::fs::write(&config_path, &json).map_err(|e| AppError::msg(format!("写入配置文件失败: {}", e)))?;
-    
-    // 确保数据刷盘
-    if let Ok(file) = std::fs::File::open(&config_path) {
-        let _ = file.sync_all();
+    let (changed_agent_config, _json) = {
+        let _lock = state.config_write_lock.lock().map_err(|e| e.to_string())?;
+        let old = std::fs::read_to_string(&config_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Settings>(&raw).ok())
+            .unwrap_or_default();
+        let changed = old.agent_vision_model != settings.agent_vision_model
+            || old.agent_proxy != settings.agent_proxy
+            || old.agent_allow_all_tools != settings.agent_allow_all_tools
+            || old.agent_project_memory_sync.unwrap_or(true)
+                != settings.agent_project_memory_sync.unwrap_or(true);
+        let json = serde_json::to_string_pretty(&settings)
+            .map_err(|e| AppError::msg(format!("序列化配置失败: {}", e)))?;
+        dbg_log!("[DEBUG] Writing config.json to: {:?}", config_path);
+        // 直接写入目标文件，避免 macOS 上 rename 操作可能因文件系统属性/权限/沙盒问题失败
+        std::fs::write(&config_path, &json)
+            .map_err(|e| AppError::msg(format!("写入配置文件失败: {}", e)))?;
+        if let Ok(file) = std::fs::File::open(&config_path) {
+            let _ = file.sync_all();
+        }
+        (changed, json)
+    };
+    dbg_log!("[DEBUG] config.json content: {}", _json);
+
+    let mut agent_sync_error = None;
+    if changed_agent_config {
+        match crate::pages::agent::agent_server_client_if_running(&app).await {
+            None => {
+                agent_sync_error = Some(
+                    "Agent 服务未运行，已保存到本地，启动后自动同步".to_string(),
+                );
+            }
+            Some(client) => {
+                let patch = serde_json::json!({
+                    "agent_vision_model": {
+                        "provider": settings.agent_vision_model.split_once('/').map(|(p, _)| p).unwrap_or("admAgent"),
+                        "model": settings.agent_vision_model.split_once('/').map(|(_, m)| m).unwrap_or("adm-models")
+                    },
+                    "agent_proxy": settings.agent_proxy,
+                    "options": {
+                        "bash_allow_all": settings.agent_allow_all_tools,
+                        "project_memory_sync": settings.agent_project_memory_sync.unwrap_or(true)
+                    }
+                });
+                match crate::pages::agent::apply_desktop_agent_config(&client, patch).await {
+                    Ok(value) => {
+                        if value.get("reload_errors").and_then(|v| v.as_array()).is_some_and(|a| !a.is_empty()) {
+                            agent_sync_error = Some("配置已写入，部分工作区需重启 Agent".to_string());
+                        }
+                    }
+                    Err(e) => agent_sync_error = Some(format!("配置已保存到本地，同步 Agent 失败: {}", e)),
+                }
+            }
+        }
     }
 
-    // 同步「多模态模型」到 admAgent.json 顶层 agent_vision_model（vision 子命令读取），
-    // 值变化时触发服务端重载；失败静默（vision 缺省回退内置 adm-models）
-    crate::pages::agent::sync_agent_vision_model(&app, &settings.agent_vision_model);
-
-    // 同步「代理配置」到 admAgent.json 顶层 agent_proxy，失败静默
-    crate::pages::agent::sync_agent_proxy(&app, &settings.agent_proxy);
-
-    // 同步「开启所有工具调用」到 admAgent.json 的 options.bash_allow_all，失败静默
-    crate::pages::agent::sync_agent_allow_all_tools(&app, settings.agent_allow_all_tools);
-
-    // 同步「压缩时自动提取记忆规则」到 admAgent.json 的 options.project_memory_sync，失败静默。
-    // 字段为 None（旧配置没写过 / Settings::default() 首次落盘）时按开启处理，
-    // 只有用户显式关过（Some(false)）才写 false。
-    crate::pages::agent::sync_agent_project_memory(
-        &app,
-        settings.agent_project_memory_sync.unwrap_or(true),
-    );
-
     dbg_log!("[DEBUG] Config saved successfully to: {:?}", config_path);
-    Ok(())
+    Ok(SaveSettingsResult { agent_sync_error })
 }
 
 #[tauri::command]

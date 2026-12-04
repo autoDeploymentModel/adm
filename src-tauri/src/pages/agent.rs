@@ -1,4 +1,8 @@
+#![allow(dead_code)]
 // Agent 页面后端逻辑：admAgent server 模式管理 + HTTP API 代理
+
+// 旧的 admAgent.json 直写/恢复实现已迁移到 Go 配置 API；保留这些函数仅供
+// 迁移对照与单测，生产路径不再调用，因此统一关闭 dead_code 提示。
 
 use crate::app_state::{AppState, AgentServerSession};
 use crate::common::agent_http::{self, AgentTransport, build_client, health_check};
@@ -11,7 +15,7 @@ use crate::bail;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tauri::Emitter;
 use tauri::Manager;
@@ -114,8 +118,8 @@ const DEFAULT_PORT: u16 = 5678;
 /// Windows：`%LOCALAPPDATA%\admAgent`（与 admAgent server 的 GlobalConfigData 同目录，
 /// 合并优先级高于 `~/.config/admAgent/admAgent.json`，避免低优先级旧值覆盖 UI 写入）；
 /// 其它平台：保持 `$HOME/.config/admAgent`（无 LOCALAPPDATA 概念）。
-/// 首次切换到新目录时会自动把旧 `~/.config/admAgent/admAgent.json` 一次性迁移
-/// （内容合并进新位置、备份到 .migrated.bak、旧位置写占位标记）。
+/// 旧 `~/.config/admAgent/admAgent.json` 的迁移由 Go CLI
+/// （`admAgent config migrate-legacy`）负责，这里只解析路径。
 fn adm_agent_config_dir() -> Result<PathBuf, AppError> {
     let dir = if cfg!(target_os = "windows") {
         let local_app_data = std::env::var("LOCALAPPDATA")
@@ -140,9 +144,7 @@ fn adm_agent_config_dir() -> Result<PathBuf, AppError> {
         };
         home.join(".config").join("admAgent")
     };
-    // 迁移只针对 Windows 的目录切换；其它平台新旧路径相同，迁移会把自己改名，必须跳过。
-    #[cfg(target_os = "windows")]
-    migrate_legacy_config(&dir);
+    // 旧路径迁移由 Go CLI（admAgent config migrate-legacy）负责；这里只解析路径。
     Ok(dir)
 }
 
@@ -726,14 +728,10 @@ fn check_agent_config_corruption() {
 /// 启动时初始化配置备份与损坏恢复：
 /// 1) 首次启动备份（主文件有效且备份缺失/损坏时创建 .bak）；
 /// 2) 延时等主窗口显示后检测主文件，损坏则弹恢复提示。
-pub fn init_agent_config_recovery(app: &tauri::AppHandle) {
-    let _ = CONFIG_RECOVERY_APP.set(app.clone());
-    tauri::async_runtime::spawn(async move {
-        ensure_agent_config_backup();
-        // 稍等主窗口渲染完成再弹窗，避免对话框早于界面出现
-        tokio::time::sleep(Duration::from_millis(1200)).await;
-        check_agent_config_corruption();
-    });
+pub fn init_agent_config_recovery(_app: &tauri::AppHandle) {
+    // Backup/repair is owned by the Go side now:
+    // `admAgent config check/restore` is invoked when the server fails to
+    // start, and `ConfigStore.Load` maintains admAgent.json.bak.
 }
 
 /// 检测到 admAgent.json 损坏时弹出原生提示（每次会话最多一次）：
@@ -941,24 +939,22 @@ fn request_server_config_reload(app: &tauri::AppHandle) {
 ///    失败静默：server 未运行时下次启动自然读到新配置。
 pub fn sync_local_model_capabilities(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
-        // ensure_adm_agent_config 内部通过 update_adm_agent_config 自行加锁
-        // （进程内 Mutex 不可重入，此处不能再持锁）
-        let ensure_result = ensure_adm_agent_config(&app);
-        if let Err(e) = ensure_result {
-            eprintln!("[admAgent] 同步本地模型能力：写 admAgent.json 失败: {}", e);
+        let Some(client) = agent_server_client_if_running(&app).await else {
+            // Server is not running: the next start_agent_server alignment will
+            // push the current local provider state.
+            return;
+        };
+        let payload = build_local_provider_payload(&app);
+        if let Err(e) = apply_desktop_agent_config(
+            &client,
+            serde_json::json!({ "local_provider": payload }),
+        )
+        .await
+        {
+            eprintln!("[admAgent] 同步本地模型能力失败: {}", e);
             return;
         }
-        let ws = match active_workspace_id(&app) {
-            Some(ws) => ws,
-            None => return, // 无激活 workspace
-        };
-        let client = match agent_local_client() {
-            Some(c) => c,
-            None => return,
-        };
-        // 写无害标量触发服务端重载（合并进刚更新的 admAgent.json），再重建 agent 使
-        // 新 ModelInfo 生效；agent 未 init 时 /agent/update 报错属正常
-        if post_config_reload(&client, &ws, "SyncCaps").await {
+        if let Some(ws) = active_workspace_id(&app) {
             post_agent_update(&client, &ws, "SyncCaps").await;
         }
     });
@@ -1319,56 +1315,25 @@ pub async fn add_cloud_provider(
     app: tauri::AppHandle,
     input: CloudProviderInput,
 ) -> Result<serde_json::Value, AppError> {
-    // 1) 保证基础结构存在（含 local provider）。
-    //    ensure_adm_agent_config 现在是字段级补丁，不会覆盖已有内容，可安全先跑。
-    //    锁由 update_adm_agent_config 统一获取，此处不持锁（std Mutex 不可重入）。
-    ensure_adm_agent_config(&app)?;
-
-    // 2) 派生 provider key（仅作 JSON 内部键）；模型ID/名称原样写入，区分大小写
     let key = slugify_provider_key(&input.name);
     let model_id = require_model_id(&input.model_id)?;
-
-    // 开启思考模式时补充推理档位元数据，服务端 effectiveReasoningEffort
-    // 才能解析出具体档位（与内置远程池模型保持一致）
-    let (can_reason, reasoning_levels, default_reasoning_effort) = if input.can_reason {
-        (
-            serde_json::json!(true),
-            serde_json::json!(["low", "medium", "high"]),
-            serde_json::json!("medium"),
-        )
-    } else {
-        (serde_json::json!(false), serde_json::Value::Null, serde_json::Value::Null)
-    };
-
-    let provider = serde_json::json!({
+    let client = ensure_agent_server_process(&app).await?;
+    let body = serde_json::json!({
         "name": input.name,
         "base_url": input.base_url,
-        "type": "openai-compat",
         "api_key": input.api_key,
-        "models": [
-            {
-                "id": model_id,
-                "name": input.name,
-                "ctx_size": input.context_window,
-                "context_window": input.context_window,
-                "supports_images": input.supports_images,
-                "can_reason": can_reason,
-                "reasoning_levels": reasoning_levels,
-                "default_reasoning_effort": default_reasoning_effort
-            }
-        ]
+        "model_id": model_id,
+        "ctx_size": input.context_window,
+        "supports_images": input.supports_images,
+        "can_reason": input.can_reason
     });
-
-    // 3) 加锁 → 读 → 改 → 原子写（与 Go server 跨进程互斥）
-    let key_for_write = key.clone();
-    update_adm_agent_config(move |config| {
-        if !config.get("providers").is_some_and(|v| v.is_object()) {
-            config["providers"] = serde_json::json!({});
-        }
-        config["providers"][&key_for_write] = provider;
-        Ok(())
-    })?;
-
+    agent_config_request(
+        &client,
+        "PUT",
+        &format!("/v1/config/providers/{}", key),
+        Some(body),
+    )
+    .await?;
     Ok(serde_json::json!({ "key": key, "success": true }))
 }
 
@@ -1400,81 +1365,34 @@ fn config_u64(v: &serde_json::Value) -> Option<u64> {
 /// 返回每项的关键信息，供前端列表展示与编辑回填。
 #[tauri::command]
 pub async fn list_cloud_providers(
-    _app: tauri::AppHandle,
+    app: tauri::AppHandle,
 ) -> Result<Vec<CloudProviderView>, AppError> {
-    let dir = adm_agent_config_dir()?;
-    let path = dir.join("admAgent.json");
-    if !path.exists() {
-        return Ok(vec![]);
-    }
-    let s = std::fs::read_to_string(&path)
-        .map_err(|e| format!("读取 admAgent.json 失败: {}", e))?;
-    let v: serde_json::Value = serde_json::from_str(&s)
-        .map_err(|e| format!("解析 admAgent.json 失败: {}", e))?;
-
-    let mut out: Vec<CloudProviderView> = vec![];
-    if let Some(providers) = v.get("providers").and_then(|p| p.as_object()) {
-        for (key, prov) in providers {
-            // 跳过自动生成的本地 provider（非用户添加）
-            if key == "local" {
-                continue;
-            }
-            let name = prov
-                .get("name")
-                .and_then(|n| n.as_str())
-                .unwrap_or(key.as_str())
-                .to_string();
-            let base_url = prov
-                .get("base_url")
-                .and_then(|b| b.as_str())
-                .unwrap_or("")
-                .to_string();
-            let api_key = prov
-                .get("api_key")
-                .and_then(|a| a.as_str())
-                .unwrap_or("")
-                .to_string();
-            let context_window = prov
-                .get("models")
-                .and_then(|m| m.get(0))
-                .and_then(|m0| {
-                    // First key that PARSES wins: a quoted "128000" must not
-                    // shadow a valid legacy number.
-                    ["ctx_size", "context_window"]
-                        .iter()
-                        .find_map(|k| m0.get(k).and_then(config_u64))
-                })
-                .unwrap_or(0) as u32;
-            let model_id = prov
-                .get("models")
-                .and_then(|m| m.get(0))
-                .and_then(|m0| m0.get("id"))
-                .and_then(|i| i.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| slugify_model_id(&name));
-            let supports_images = prov
-                .get("models")
-                .and_then(|m| m.get(0))
-                .and_then(|m0| m0.get("supports_images"))
-                .and_then(|s| s.as_bool())
-                .unwrap_or(false);
-            let can_reason = prov
-                .get("models")
-                .and_then(|m| m.get(0))
-                .and_then(|m0| m0.get("can_reason"))
-                .and_then(|s| s.as_bool())
-                .unwrap_or(false);
-            out.push(CloudProviderView {
-                key: key.clone(),
-                name,
-                base_url,
-                api_key,
-                context_window,
-                model_id,
-                supports_images,
-                can_reason,
-            });
-        }
+    let client = ensure_agent_server_process(&app).await?;
+    let value = agent_config_request(&client, "GET", "/v1/config/providers", None).await?;
+    let list = value.as_array().cloned().unwrap_or_default();
+    let mut out = Vec::with_capacity(list.len());
+    for item in list {
+        let key = item.get("key").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+        let name = item
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or(key.as_str())
+            .to_string();
+        let context_window = item
+            .get("ctx_size")
+            .and_then(|v| v.as_u64())
+            .or_else(|| item.get("context_window").and_then(config_u64))
+            .unwrap_or(0) as u32;
+        out.push(CloudProviderView {
+            key,
+            name,
+            base_url: item.get("base_url").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+            api_key: item.get("api_key").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+            context_window,
+            model_id: item.get("model_id").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+            supports_images: item.get("supports_images").and_then(|v| v.as_bool()).unwrap_or(false),
+            can_reason: item.get("can_reason").and_then(|v| v.as_bool()).unwrap_or(false),
+        });
     }
     Ok(out)
 }
@@ -1527,71 +1445,50 @@ fn remove_provider_with_recent_models(
 /// 顺带清掉 `recent_models` 中指向该 provider 的历史条目。
 #[tauri::command]
 pub async fn delete_cloud_provider(
-    _app: tauri::AppHandle,
+    app: tauri::AppHandle,
     key: String,
 ) -> Result<serde_json::Value, AppError> {
-    // 锁由 update_adm_agent_config 统一获取（进程内 Mutex + 跨进程 flock）
-    let removed_recent =
-        update_adm_agent_config(|config| remove_provider_with_recent_models(config, &key))?;
-
-    Ok(serde_json::json!({ "key": key, "success": true, "removed_recent": removed_recent }))
+    let client = ensure_agent_server_process(&app).await?;
+    let result = agent_config_request(
+        &client,
+        "DELETE",
+        &format!("/v1/config/providers/{}", key),
+        None,
+    )
+    .await?;
+    Ok(serde_json::json!({
+        "key": key,
+        "success": true,
+        "active_model_cleared": result.get("active_model_cleared").and_then(|v| v.as_bool()).unwrap_or(false)
+    }))
 }
 
 /// 更新指定 key 的云端模型 Provider（按 key 定位，替换其全部参数）。
 /// 模型ID与名称严格按用户填写写入（区分大小写）；保留同一 key 以免产生孤儿条目。
 #[tauri::command]
 pub async fn update_cloud_provider(
-    _app: tauri::AppHandle,
+    app: tauri::AppHandle,
     key: String,
     input: CloudProviderInput,
 ) -> Result<serde_json::Value, AppError> {
-    let key_for_check = key.clone();
-
     let model_id = require_model_id(&input.model_id)?;
-    // 开启思考模式时补充推理档位元数据，服务端 effectiveReasoningEffort
-    // 才能解析出具体档位（与内置远程池模型保持一致）
-    let (can_reason, reasoning_levels, default_reasoning_effort) = if input.can_reason {
-        (
-            serde_json::json!(true),
-            serde_json::json!(["low", "medium", "high"]),
-            serde_json::json!("medium"),
-        )
-    } else {
-        (serde_json::json!(false), serde_json::Value::Null, serde_json::Value::Null)
-    };
-    let new_provider = serde_json::json!({
+    let client = ensure_agent_server_process(&app).await?;
+    let body = serde_json::json!({
         "name": input.name,
         "base_url": input.base_url,
-        "type": "openai-compat",
         "api_key": input.api_key,
-        "models": [
-            {
-                "id": model_id,
-                "name": input.name,
-                "ctx_size": input.context_window,
-                "context_window": input.context_window,
-                "supports_images": input.supports_images,
-                "can_reason": can_reason,
-                "reasoning_levels": reasoning_levels,
-                "default_reasoning_effort": default_reasoning_effort
-            }
-        ]
+        "model_id": model_id,
+        "ctx_size": input.context_window,
+        "supports_images": input.supports_images,
+        "can_reason": input.can_reason
     });
-
-    // 加锁 → 读 → 改 → 原子写（与 Go server 跨进程互斥）
-    update_adm_agent_config(move |config| {
-        let providers = config
-            .get_mut("providers")
-            .and_then(|p| p.as_object_mut())
-            .ok_or_else(|| AppError::msg("admAgent.json 结构异常：缺少 providers"))?;
-
-        if providers.get(&key_for_check).is_none() {
-            return Err(AppError::msg(format!("未找到 provider: {}", key_for_check)));
-        }
-        providers.insert(key_for_check, new_provider);
-        Ok(())
-    })?;
-
+    agent_config_request(
+        &client,
+        "PUT",
+        &format!("/v1/config/providers/{}", key),
+        Some(body),
+    )
+    .await?;
     Ok(serde_json::json!({ "key": key, "success": true }))
 }
 
@@ -1756,19 +1653,39 @@ fn mcp_servers_from_value(root: &serde_json::Value) -> Vec<McpServerView> {
     out
 }
 
+fn mcp_body(input: &McpServerView, original_name: &str) -> serde_json::Value {
+    let kind = if input.kind.trim().is_empty() {
+        "stdio"
+    } else {
+        input.kind.trim()
+    };
+    serde_json::json!({
+        "original_name": original_name,
+        "name": input.name,
+        "type": kind,
+        "command": input.command,
+        "args": input.args,
+        "env": input.env,
+        "url": input.url,
+        "headers": input.headers,
+        "timeout": input.timeout,
+        "disabled": input.disabled
+    })
+}
+
 /// 列出 admAgent.json 中已配置的 MCP 服务
 #[tauri::command]
-pub async fn list_mcp_servers(_app: tauri::AppHandle) -> Result<Vec<McpServerView>, AppError> {
-    let dir = adm_agent_config_dir()?;
-    let path = dir.join("admAgent.json");
-    if !path.exists() {
-        return Ok(vec![]);
+pub async fn list_mcp_servers(app: tauri::AppHandle) -> Result<Vec<McpServerView>, AppError> {
+    let client = ensure_agent_server_process(&app).await?;
+    let value = agent_config_request(&client, "GET", "/v1/config/mcp", None).await?;
+    let list = value.as_array().cloned().unwrap_or_default();
+    let mut out = Vec::with_capacity(list.len());
+    for item in list {
+        if let Ok(view) = serde_json::from_value::<McpServerView>(item) {
+            out.push(view);
+        }
     }
-    let s = std::fs::read_to_string(&path)
-        .map_err(|e| format!("读取 admAgent.json 失败: {}", e))?;
-    let v: serde_json::Value = serde_json::from_str(&s)
-        .map_err(|e| format!("解析 admAgent.json 失败: {}", e))?;
-    Ok(mcp_servers_from_value(&v))
+    Ok(out)
 }
 
 /// 新增 MCP 服务的核心逻辑（便于单测），返回归一化后的名称
@@ -1794,9 +1711,11 @@ fn add_mcp_server_core(input: &McpServerView) -> Result<String, AppError> {
 
 /// 新增 MCP 服务（写入 admAgent.json 顶层 mcp.<name>）
 #[tauri::command]
-pub async fn add_mcp_server(_app: tauri::AppHandle, input: McpServerView) -> Result<serde_json::Value, AppError> {
-    let name = add_mcp_server_core(&input)?;
-    Ok(serde_json::json!({ "name": name, "success": true }))
+pub async fn add_mcp_server(app: tauri::AppHandle, input: McpServerView) -> Result<serde_json::Value, AppError> {
+    let client = ensure_agent_server_process(&app).await?;
+    let body = mcp_body(&input, "");
+    agent_config_request(&client, "PUT", "/v1/config/mcp", Some(body)).await?;
+    Ok(serde_json::json!({ "name": input.name, "success": true }))
 }
 
 /// 修改 MCP 服务的核心逻辑（便于单测）：original_name 定位旧条目，名称可改
@@ -1832,12 +1751,14 @@ fn update_mcp_server_core(original_name: &str, input: &McpServerView) -> Result<
 /// 修改 MCP 服务（名称变更时迁移 key，未知字段保留）
 #[tauri::command]
 pub async fn update_mcp_server(
-    _app: tauri::AppHandle,
+    app: tauri::AppHandle,
     original_name: String,
     input: McpServerView,
 ) -> Result<serde_json::Value, AppError> {
-    let name = update_mcp_server_core(&original_name, &input)?;
-    Ok(serde_json::json!({ "name": name, "success": true }))
+    let client = ensure_agent_server_process(&app).await?;
+    let body = mcp_body(&input, &original_name);
+    agent_config_request(&client, "PUT", "/v1/config/mcp", Some(body)).await?;
+    Ok(serde_json::json!({ "name": input.name, "success": true }))
 }
 
 /// 删除 MCP 服务的核心逻辑（便于单测）
@@ -1862,8 +1783,15 @@ fn delete_mcp_server_core(name: &str) -> Result<(), AppError> {
 
 /// 删除 MCP 服务
 #[tauri::command]
-pub async fn delete_mcp_server(_app: tauri::AppHandle, name: String) -> Result<serde_json::Value, AppError> {
-    delete_mcp_server_core(&name)?;
+pub async fn delete_mcp_server(app: tauri::AppHandle, name: String) -> Result<serde_json::Value, AppError> {
+    let client = ensure_agent_server_process(&app).await?;
+    agent_config_request(
+        &client,
+        "POST",
+        "/v1/config/mcp/remove",
+        Some(serde_json::json!({ "name": name })),
+    )
+    .await?;
     Ok(serde_json::json!({ "name": name, "success": true }))
 }
 
@@ -2322,6 +2250,8 @@ pub async fn start_agent_server(
     // 覆盖完整异步启动流程的单飞锁。第二个并发调用必须等待第一个完成，
     // 随后直接复用已启动的会话，不能再次 stop + spawn 产生孤儿进程。
     let _start_guard = state.agent_start_lock.lock().await;
+    run_config_migrate_legacy(&app).await;
+    ensure_config_valid_for_start(&app).await;
     // 检查是否已有运行中的 workspace 会话（server 进程存活）。有则直接复用，
     // 不再重复 spawn 或 stop。
     {
@@ -2331,6 +2261,9 @@ pub async fn start_agent_server(
                 .map(|m| m.contains_key(&ws_id))
                 .unwrap_or(false);
             if has_session && server_process_alive(&state) {
+                if let Ok(client) = build_client(&AgentTransport::default_host(), Duration::from_secs(3)) {
+                    apply_startup_desktop_config(&app, &client).await;
+                }
                 let client_id = state.agent_sessions.lock().unwrap_or_else(|e| e.into_inner())
                     .get(&ws_id).map(|s| s.client_id.clone()).unwrap_or_default();
                 return Ok(AgentServerInfo {
@@ -2341,9 +2274,14 @@ pub async fn start_agent_server(
             }
         }
     }
-    stop_agent_server_internal(&state)?;
-    // 注：admAgent.json 由本地模型启动成功后统一写入（sync_local_model_capabilities），
-    // 此处不再生成/更新，避免未运行模型时用空能力覆盖已写入的 can_reason / supports_images。
+    let existing_server = match build_client(&AgentTransport::default_host(), Duration::from_secs(2)) {
+        Ok(client) => health_check(&client).await,
+        Err(_) => false,
+    };
+    if !existing_server {
+        stop_agent_server_internal(&state)?;
+    }
+    // 注：admAgent.json 由服务端配置 API 统一写入，桌面端不再直写。
 
     let transport = AgentTransport::default_host();
     let agent_path = adm_agent_path(&app)?;
@@ -2501,6 +2439,7 @@ pub async fn start_agent_server(
     }
 
     let _ = agent_http::send(&probe_client, "POST", "/v1/log/source", Some(serde_json::json!({"desktop_log":crate::common::logging::path().display().to_string(),"boot":crate::common::logging::boot(),"schema":1}))).await;
+    apply_startup_desktop_config(&app, &probe_client).await;
 
     // 使用前端传入的 client_id，确保 SSE 流、POST /v1/workspaces、
     // current-session 全用同一个 client_id（Go 服务端要求 current-session
@@ -2578,6 +2517,437 @@ pub async fn start_agent_server(
         serde_json::json!({ "host": host, "workspace_id": &workspace_id })).ok();
 
     Ok(AgentServerInfo { host, workspace_id, client_id })
+}
+
+pub(crate) static CONFIG_MIGRATE_ONCE: OnceLock<()> = OnceLock::new();
+
+async fn run_config_migrate_legacy(app: &tauri::AppHandle) {
+    if CONFIG_MIGRATE_ONCE.get().is_some() {
+        return;
+    }
+    let Ok(binary) = adm_agent_path(app) else {
+        return;
+    };
+    let mut cmd = tokio::process::Command::new(binary);
+    cmd.arg("config").arg("migrate-legacy");
+    if let Ok(dir) = adm_agent_config_dir() {
+        cmd.env("ADMAGENT_GLOBAL_DATA", dir);
+    }
+    match cmd.output().await {
+        Ok(out) if out.status.success() => {
+            let _ = CONFIG_MIGRATE_ONCE.set(());
+        }
+        Ok(out) => {
+            eprintln!(
+                "[admAgent] config migrate-legacy failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let _ = CONFIG_MIGRATE_ONCE.set(());
+        }
+        Err(e) => eprintln!("[admAgent] config migrate-legacy spawn failed: {}", e),
+    }
+}
+
+async fn run_config_cli(app: &tauri::AppHandle, args: &[&str]) -> Option<std::process::Output> {
+    let binary = adm_agent_path(app).ok()?;
+    let mut cmd = tokio::process::Command::new(binary);
+    cmd.arg("config");
+    for arg in args {
+        cmd.arg(arg);
+    }
+    if let Ok(dir) = adm_agent_config_dir() {
+        cmd.env("ADMAGENT_GLOBAL_DATA", dir);
+    }
+    cmd.output().await.ok()
+}
+
+async fn ensure_config_valid_for_start(app: &tauri::AppHandle) {
+    let Some(out) = run_config_cli(app, &["check", "--json"]).await else {
+        return;
+    };
+    let Ok(status) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
+        return;
+    };
+    if status.get("action").and_then(|v| v.as_str()) == Some("restore") {
+        if let Some(restored) = run_config_cli(app, &["restore"]).await {
+            if restored.status.success() {
+                eprintln!("[admAgent] admAgent.json 已从 .bak 自动恢复");
+            } else {
+                eprintln!(
+                    "[admAgent] admAgent.json 恢复失败: {}",
+                    String::from_utf8_lossy(&restored.stderr)
+                );
+            }
+        }
+    }
+}
+
+pub(crate) async fn agent_server_client_if_running(
+    _app: &tauri::AppHandle,
+) -> Option<agent_http::AgentHttpClient> {
+    let client = build_client(&AgentTransport::default_host(), Duration::from_secs(2)).ok()?;
+    if health_check(&client).await {
+        Some(client)
+    } else {
+        None
+    }
+}
+
+/// Start (or reuse) a sidecar process without creating a workspace. Config
+/// commands use this before calling the global /v1/config/* API.
+pub(crate) async fn ensure_agent_server_process(
+    app: &tauri::AppHandle,
+) -> Result<agent_http::AgentHttpClient, AppError> {
+    let state = app.state::<AppState>();
+    let _guard = state.agent_start_lock.lock().await;
+    run_config_migrate_legacy(app).await;
+    ensure_config_valid_for_start(app).await;
+    if let Some(client) = agent_server_client_if_running(app).await {
+        return Ok(client);
+    }
+
+    stop_agent_server_internal(&state)?;
+    let transport = AgentTransport::default_host();
+    let agent_path = adm_agent_path(app)?;
+    if !agent_path.exists() {
+        bail!("未找到 admAgent 工具: {}", agent_path.display());
+    }
+    let workdir = load_agent_workdir(app);
+    let process_cwd = {
+        #[cfg(not(target_os = "windows"))]
+        {
+            config::get_data_dir(Some(app))
+                .map(|d| d.to_string_lossy().to_string())
+                .unwrap_or_else(|_| ".".to_string())
+        }
+        #[cfg(target_os = "windows")]
+        {
+            agent_path
+                .parent()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|| ".".to_string())
+        }
+    };
+
+    let mut cmd = tokio::process::Command::new(&agent_path);
+    cmd.arg("server");
+    cmd.env("ADM_DESKTOP_LOG", crate::common::logging::path());
+    if !workdir.is_empty() {
+        cmd.arg("--cwd").arg(&workdir);
+    }
+    #[cfg(not(target_os = "windows"))]
+    if let Ok(dir) = adm_agent_config_dir() {
+        cmd.env("ADMAGENT_GLOBAL_DATA", dir);
+    }
+    cmd.kill_on_drop(true);
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    cmd.current_dir(&process_cwd);
+    #[cfg(target_os = "windows")]
+    {
+        #[allow(unused_imports)]
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("启动 admAgent server 失败: {}", e))?;
+    let child_pid = child.id().unwrap_or(0);
+    *state.agent_child_started.lock().map_err(|e| e.to_string())? = Some(std::time::Instant::now());
+    crate::common::logging::emit(crate::common::logging::Level::Info, "desktop.server", "desktop.server.spawn", "Spawned admAgent server", serde_json::json!({"binary_path":agent_path.display().to_string(),"arg_count":2,"known_flags":["server","--cwd"],"args_hash":crate::common::logging::hash_for_log(&workdir),"child_pid":child_pid}), serde_json::Value::Null, "desktop").ok();
+
+    let app_for_stdout = app.clone();
+    if let Some(stdout) = child.stdout.take() {
+        tokio::spawn(async move {
+            use tokio::io::AsyncReadExt;
+            let mut stdout = stdout;
+            let mut buf = [0u8; 4096];
+            loop {
+                match stdout.read(&mut buf).await {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        let text = String::from_utf8_lossy(&buf[..n]);
+                        for line in text.lines().filter(|line| !line.is_empty()) {
+                            crate::common::logging::raw_line("stdout", line);
+                            app_for_stdout.emit("model-log", serde_json::json!({ "line": format!("[Agent] {}", line), "source": "stdout" })).ok();
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+    }
+    let app_for_stderr = app.clone();
+    if let Some(stderr) = child.stderr.take() {
+        tokio::spawn(async move {
+            use tokio::io::AsyncReadExt;
+            let mut stderr = stderr;
+            let mut buf = [0u8; 4096];
+            loop {
+                match stderr.read(&mut buf).await {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        let text = String::from_utf8_lossy(&buf[..n]);
+                        for line in text.lines().filter(|line| !line.is_empty()) {
+                            crate::common::logging::raw_line("stderr", line);
+                            app_for_stderr.emit("model-log", serde_json::json!({ "line": format!("[Agent] {}", line), "source": "stderr" })).ok();
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+    }
+
+    let probe_client = build_client(&transport, Duration::from_secs(2))
+        .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if health_check(&probe_client).await {
+            break;
+        }
+        if let Ok(Some(_)) = child.try_wait() {
+            if health_check(&probe_client).await {
+                break;
+            }
+            let _ = agent_exit_state(app);
+            bail!("admAgent server 进程已意外退出，退出码: 见上方日志");
+        }
+        if tokio::time::Instant::now() > deadline {
+            bail!("等待 admAgent server 启动超时（5秒），请检查 admAgent 是否正常");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    if child.try_wait().ok().flatten().is_none() {
+        let mut slot = state.agent_child.lock().map_err(|e| e.to_string())?;
+        if slot.is_none() {
+            *slot = Some(child);
+        }
+    }
+    let _ = agent_http::send(&probe_client, "POST", "/v1/log/source", Some(serde_json::json!({"desktop_log":crate::common::logging::path().display().to_string(),"boot":crate::common::logging::boot(),"schema":1}))).await;
+    Ok(probe_client)
+}
+
+pub(crate) async fn agent_config_request(
+    client: &agent_http::AgentHttpClient,
+    method: &str,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, AppError> {
+    let (status, bytes) = agent_http::send(client, method, path, body)
+        .await
+        .map_err(|e| AppError::msg(format!("Agent 配置请求失败: {}", e)))?;
+    if !(200..300).contains(&status) {
+        let text = String::from_utf8_lossy(&bytes);
+        bail!("Agent 配置接口 HTTP {} {}: {}", status, path, text.chars().take(300).collect::<String>());
+    }
+    if bytes.is_empty() {
+        return Ok(serde_json::json!({}));
+    }
+    serde_json::from_slice(&bytes).map_err(|e| AppError::msg(format!("解析 Agent 配置响应失败: {}", e)))
+}
+
+pub(crate) async fn apply_desktop_agent_config(
+    client: &agent_http::AgentHttpClient,
+    patch: serde_json::Value,
+) -> Result<serde_json::Value, AppError> {
+    agent_config_request(client, "PATCH", "/v1/config/desktop", Some(patch)).await
+}
+
+pub(crate) async fn apply_global_model(
+    client: &agent_http::AgentHttpClient,
+    model: serde_json::Value,
+) -> Result<serde_json::Value, AppError> {
+    agent_config_request(client, "PUT", "/v1/config/model", Some(serde_json::json!({ "model": model }))).await
+}
+
+async fn resolve_startup_model(
+    client: &agent_http::AgentHttpClient,
+    provider_key: &str,
+) -> Option<(String, String)> {
+    let key = provider_key.trim();
+    if key.is_empty() || key == "local" || key.starts_with("local:") {
+        return Some(("local".to_string(), "localModel".to_string()));
+    }
+    if let Some((provider, model)) = key.split_once('/') {
+        if !provider.is_empty() && !model.is_empty() {
+            return Some((provider.to_string(), model.to_string()));
+        }
+    }
+    let value = agent_config_request(client, "GET", "/v1/config/providers", None).await.ok()?;
+    let list = value.as_array()?;
+    for item in list {
+        if item.get("key").and_then(|v| v.as_str()) != Some(key) {
+            continue;
+        }
+        let model = item.get("model_id").and_then(|v| v.as_str()).unwrap_or("");
+        if !model.is_empty() {
+            return Some((key.to_string(), model.to_string()));
+        }
+    }
+    None
+}
+
+async fn push_pending_agent_model(app: &tauri::AppHandle, client: &agent_http::AgentHttpClient) {
+    let settings = read_settings_file(app);
+    if !settings.agent_model_sync_pending {
+        return;
+    }
+    let provider_key = if settings.agent_default_provider.trim().is_empty() {
+        "local"
+    } else {
+        settings.agent_default_provider.as_str()
+    };
+    let Some((provider, model)) = resolve_startup_model(client, provider_key).await else {
+        eprintln!("[admAgent] 待同步模型无法解析 provider/model，保留 pending");
+        return;
+    };
+    let mut cfg = serde_json::Map::new();
+    cfg.insert("provider".to_string(), serde_json::json!(provider));
+    cfg.insert("model".to_string(), serde_json::json!(model));
+    if !settings.agent_thinking_enabled {
+        cfg.insert("reasoning_effort".to_string(), serde_json::json!("none"));
+    } else if !settings.agent_reasoning_effort.trim().is_empty() {
+        cfg.insert(
+            "reasoning_effort".to_string(),
+            serde_json::json!(settings.agent_reasoning_effort.trim()),
+        );
+    }
+    if let Some(temp) = settings.agent_temperature {
+        cfg.insert("temperature".to_string(), serde_json::json!(temp));
+    }
+    match apply_global_model(client, serde_json::Value::Object(cfg)).await {
+        Ok(_) => {
+            if let Err(e) = update_settings_file(app, |s| s.agent_model_sync_pending = false) {
+                eprintln!("[admAgent] 清除模型待同步标志失败: {}", e);
+            }
+        }
+        Err(e) => eprintln!("[admAgent] 启动补推模型失败: {}", e),
+    }
+}
+
+pub(crate) fn build_local_provider_payload(app: &tauri::AppHandle) -> serde_json::Value {
+    let state = app.state::<AppState>();
+    let running = state.model_running.lock().map(|g| *g).unwrap_or(false);
+    let supports_images = state.model_supports_images.lock().map(|g| *g).unwrap_or(false);
+    let supports_reasoning = state.model_supports_reasoning.lock().map(|g| *g).unwrap_or(false);
+    let port = state.running_port.lock().ok().and_then(|g| *g).unwrap_or_else(|| load_port(app));
+    let ctx = load_ctx_size(app).filter(|v| *v > 0).unwrap_or(DEFAULT_CONTEXT_WINDOW as i32);
+    let output = (ctx as f64 * 0.3).round() as i32;
+    serde_json::json!({
+        "base_url": format!("http://127.0.0.1:{}/v1", port),
+        "model": {
+            "id": "localModel",
+            "name": "Local Model",
+            "ctx_size": ctx,
+            "output_tokens": output,
+            "supports_images": running && supports_images,
+            "can_reason": running && supports_reasoning
+        }
+    })
+}
+
+fn read_settings_file(app: &tauri::AppHandle) -> Settings {
+    config::get_data_dir(Some(app))
+        .ok()
+        .and_then(|dir| std::fs::read_to_string(dir.join("config.json")).ok())
+        .and_then(|raw| serde_json::from_str::<Settings>(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn update_settings_file(
+    app: &tauri::AppHandle,
+    update: impl FnOnce(&mut Settings),
+) -> Result<(), AppError> {
+    let state = app.state::<AppState>();
+    let _lock = state.config_write_lock.lock().map_err(|e| e.to_string())?;
+    let dir = config::get_data_dir(Some(app))?;
+    let path = dir.join("config.json");
+    let mut settings = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Settings>(&raw).ok())
+        .unwrap_or_default();
+    update(&mut settings);
+    let json = serde_json::to_string_pretty(&settings)
+        .map_err(|e| AppError::msg(format!("序列化配置失败: {}", e)))?;
+    std::fs::write(&path, json)
+        .map_err(|e| AppError::msg(format!("写入配置文件失败: {}", e)))?;
+    if let Ok(file) = std::fs::File::open(&path) {
+        let _ = file.sync_all();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_agent_model_sync_pending(
+    app: tauri::AppHandle,
+    pending: bool,
+) -> Result<(), AppError> {
+    update_settings_file(&app, |settings| settings.agent_model_sync_pending = pending)
+}
+
+#[tauri::command]
+pub async fn adopt_agent_model_settings(
+    app: tauri::AppHandle,
+    provider_key: String,
+    model_cfg: serde_json::Value,
+) -> Result<(), AppError> {
+    update_settings_file(&app, |settings| {
+        if !provider_key.trim().is_empty() {
+            settings.agent_default_provider = provider_key;
+        }
+        let effort = model_cfg
+            .get("reasoning_effort")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if effort == "none" || effort == "off" {
+            settings.agent_thinking_enabled = false;
+        } else {
+            settings.agent_thinking_enabled = true;
+            if !effort.is_empty() {
+                settings.agent_reasoning_effort = effort.to_string();
+            }
+        }
+        if let Some(temp) = model_cfg.get("temperature").and_then(|v| v.as_f64()) {
+            settings.agent_temperature = Some(temp);
+        }
+    })
+}
+
+fn normalize_vision_setting(value: &str) -> String {
+    match value.trim() {
+        "" | "admAgent/admImage-model" => "admAgent/adm-models".to_string(),
+        other => other.to_string(),
+    }
+}
+
+async fn apply_startup_desktop_config(
+    app: &tauri::AppHandle,
+    client: &agent_http::AgentHttpClient,
+) {
+    let settings = read_settings_file(app);
+    let vision = normalize_vision_setting(&settings.agent_vision_model);
+    let (vision_provider, vision_model) = vision
+        .split_once('/')
+        .unwrap_or(("admAgent", "adm-models"));
+    let mut patch = serde_json::json!({
+        "agent_vision_model": { "provider": vision_provider, "model": vision_model },
+        "agent_proxy": settings.agent_proxy,
+        "options": {
+            "bash_allow_all": settings.agent_allow_all_tools,
+            "project_memory_sync": settings.agent_project_memory_sync.unwrap_or(true)
+        }
+    });
+    let running = app.state::<AppState>().model_running.lock().map(|g| *g).unwrap_or(false);
+    if running {
+        patch["local_provider"] = build_local_provider_payload(app);
+    }
+    if let Err(e) = apply_desktop_agent_config(client, patch).await {
+        eprintln!("[admAgent] 启动配置对齐失败: {}", e);
+    }
+    push_pending_agent_model(app, client).await;
 }
 
 async fn forward_sse_events(

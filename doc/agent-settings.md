@@ -1,6 +1,16 @@
 # Agent 设置与云端模型（桌面端）
 
 > 范围：`config.json` 里的 Agent 设置项、推理强度与思考开关的映射、云端模型 `can_reason` 约定，以及写入 admAgent.json 的开关链路（`/config/set` + `/agent/update`）。
+>
+> **2026-12 实施变更（配置 API 化）**：桌面端不再直接读写 `admAgent.json`。所有写入统一走
+> Go 服务端 `/v1/config/*`：`PATCH /v1/config/desktop`（vision/proxy/options/local provider）、
+> `PUT /v1/config/model`（模型/推理/温度）、`PUT|DELETE /v1/config/providers/*`、
+> `PUT /v1/config/mcp` / `POST /v1/config/mcp/remove`。Rust 的 `update_adm_agent_config` /
+> `ensure_adm_agent_config` / `sync_agent_*` 已无调用；`save_settings` 只写 ADM `config.json`，
+> 再按需 PATCH（服务未运行时返回 `agent_sync_error`，下次 Agent 启动时对齐）。
+> 备份/损坏恢复/旧路径迁移由 `admAgent config check|restore|migrate-legacy` 负责。
+> 本文下面涉及「Rust 直接写 admAgent.json / /config/set 触发重载」的历史描述仅作背景，
+> 新行为以 `doc/admAgent-server-config-api-plan.md` 为准。
 
 ---
 

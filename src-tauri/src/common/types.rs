@@ -158,10 +158,14 @@ pub agent_concurrent_sessions: bool,
 /// 主动「关闭」写进磁盘；None 一律按开启处理（前端 `!== false`、Rust `unwrap_or(true)`）。
 #[serde(default, skip_serializing_if = "Option::is_none")]
 pub agent_project_memory_sync: Option<bool>,
+/// 桌面端模型配置（model/reasoning/temperature）尚未成功推送到 Agent 服务端。
+/// 启动时仅在该标志为 true 时回推；否则以服务端 model_cfg 为准。
+#[serde(default)]
+pub agent_model_sync_pending: bool,
 }
 
 /// 代理配置（仅 admAgent 使用，桌面端业务请求不走代理）
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct AgentProxyConfig {
     /// 是否启用代理
     #[serde(default)]

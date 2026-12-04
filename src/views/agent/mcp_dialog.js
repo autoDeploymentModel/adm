@@ -144,22 +144,8 @@ function readMcpForm() {
   };
 }
 
-// 保存后同步运行中的 server：写标量触发 /config/set 的全量重载，让服务端内存配置
-// 立即包含最新 mcp 条目（MCP 会话仍需重启才重建）。失败静默，重启后必然生效。
-async function syncMcpToServer() {
-  if (!S.serverInfo || !S.serverInfo.workspace_id) return;
-  try {
-    await api("POST", "/v1/workspaces/" + S.serverInfo.workspace_id + "/config/set", {
-      scope: 0, key: "providers.local.name", value: "Local",
-    });
-  } catch (e) {
-    console.warn("[agent] 同步 MCP 配置到服务端失败（重启后生效）:", e);
-  }
-}
-
 // 保存/删除成功后的统一收尾：刷新列表 → 关闭弹窗 → 询问是否重启 Agent 服务
 async function finishMcpChange() {
-  await syncMcpToServer();
   await loadTools();
   closeMcpDialog();
   promptMcpRestart();

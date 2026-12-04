@@ -542,61 +542,6 @@ function renderLoadError(container) {
   container.appendChild(box);
 }
 
-// ===== 服务端热同步 =====
-// 运行中的 admAgent 只在启动时读 admAgent.json；新增/修改后必须主动同步，
-// 否则选中新模型会报 "active model provider not configured"。
-// 注意只写标量 api_key、不写完整 provider 对象：/config/set 落盘到服务端数据配置
-// 与 Rust 写入的 admAgent.json 是两个文件，完整 provider（含 models 数组）写两处
-// 会让同一模型在服务端合并配置后出现两次；写标量即可触发配置重载。
-/**
- * @param {string} key
- * @param {string} apiKey
- * @returns {Promise<boolean>}
- */
-async function syncProviderKeyToServer(key, apiKey) {
-  var path = wsPath("/config/set");
-  if (!path) return false;
-  try {
-    await api("POST", path, { scope: 0, key: "providers." + key + ".api_key", value: apiKey });
-    return true;
-  } catch (e) {
-    console.warn("[cloud] 同步 provider 到服务端失败（重启 Agent 后生效）:", e);
-    return false;
-  }
-}
-
-/**
- * @param {string} key
- * @returns {Promise<boolean>}
- */
-async function removeProviderFromServer(key) {
-  var path = wsPath("/config/remove");
-  if (!path) return false;
-  try {
-    await api("POST", path, { scope: 0, key: "providers." + key });
-    return true;
-  } catch (e) {
-    console.warn("[cloud] 从服务端移除 provider 失败（重启 Agent 后生效）:", e);
-    return false;
-  }
-}
-
-// 服务端 /providers 快照是否已确认该 provider（只有确认后模型下拉才可选）
-/**
- * @param {string} key
- * @returns {Promise<boolean>}
- */
-async function serverHasProvider(key) {
-  var path = wsPath("/providers");
-  if (!path) return false;
-  try {
-    var list = await api("GET", path);
-    return Array.isArray(list) && list.some(function(sp) { return sp && sp.id === key; });
-  } catch (_) {
-    return false;
-  }
-}
-
 /**
  * @param {string} suffix
  * @returns {string|null} 服务端未运行时返回 null
@@ -612,11 +557,10 @@ function wsPath(suffix) {
  * @param {string} modelId
  */
 async function reloadActiveModel(provider, modelId) {
-  var modelPath = wsPath("/config/model");
-  if (!modelPath) return;
   try {
-    await api("POST", modelPath, { scope: 0, model: { provider: provider, model: modelId } });
-    await api("POST", wsPath("/agent/update"));
+    await api("PUT", "/v1/config/model", { model: { provider: provider, model: modelId } });
+    var updatePath = wsPath("/agent/update");
+    if (updatePath) await api("POST", updatePath);
   } catch (e) {
     console.warn("[cloud] 通知服务端重载模型失败（重启 Agent 后生效）:", e);
   }
@@ -874,9 +818,6 @@ async function submitModel() {
         key: editingKey,
         input: { name: name, base_url: baseUrl, api_key: apiKey, context_window: ctx, model_id: modelId, supports_images: supportsImages, can_reason: true }
       });
-      // 同步运行中的 server：只写标量 api_key 触发服务端落盘+从磁盘全量重载，
-      // 让刚写入 admAgent.json 的新参数（base_url / model id / 上下文等）立即生效
-      await syncProviderKeyToServer(editingKey, apiKey);
       await refreshProviders();
       // 改的正是当前激活的 provider：让服务端按新 model id 重载一次
       var active = (state.settings && state.settings.agent_default_provider) || "local";
@@ -895,16 +836,12 @@ async function submitModel() {
     var addResp = await invoke("add_cloud_provider", {
       input: { name: name, base_url: baseUrl, api_key: apiKey, context_window: ctx, model_id: modelId, supports_images: supportsImages, can_reason: true }
     });
-    var addKey = addResp && addResp.key;
-    var runtimeSynced = addKey ? await syncProviderKeyToServer(addKey, apiKey) : false;
-    await refreshProviders();
-    // 只有 /config/set 成功且 /providers 快照确实包含该 key，才算运行时可用
-    var runtimeConfirmed = runtimeSynced && addKey ? await serverHasProvider(addKey) : false;
-    if (runtimeConfirmed) {
+    if (addResp && addResp.key) {
+      await refreshProviders();
       addModelMsg(_t("添加成功"), false);
       scheduleDialogClose();
     } else {
-      addModelMsg(_t("配置已保存，但当前服务未加载该模型；重启 Agent 后生效"), true);
+      addModelMsg(_t("添加失败: 未返回 provider key"), true);
     }
   } catch (e) {
     addModelMsg(_t("添加失败: ") + e, true);
@@ -937,8 +874,6 @@ async function doDelete() {
   if (!p) return;
   try {
     await invoke("delete_cloud_provider", { key: p.key });
-    // 同步从运行中的 server 内存配置移除（否则服务端仍持有已删 provider 直到重启）
-    await removeProviderFromServer(p.key);
     await deactivateIfActive(p.key);
     await refreshProviders();
     showToast(_t("已删除云端模型: ") + (p.name || p.key), false);

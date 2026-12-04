@@ -4,7 +4,7 @@
 import { t as _t } from "../../i18n.js";
 import { S, invoke } from "./store.js";
 import { $input, normalizeReasoningEffort } from "./utils.js";
-import { reportError } from "./ui.js";
+import { reportError, showWarning } from "./ui.js";
 import { updateWorkspaceSelector } from "./workspace.js";
 
 // 内置多模态模型（图片识别）在服务端的显示名：admAgent 的图片后端池只暴露 adm-models。
@@ -135,7 +135,9 @@ export async function saveSettings() {
     // 压缩时自动提取记忆规则（默认开：只有显式 false 才关闭），
     // 后端 save_settings 会同步进 admAgent.json 的 options.project_memory_sync
     s.agent_project_memory_sync = S.settings.agent_project_memory_sync !== false;
-    await invoke("save_settings", { settings: s });
+    s.agent_model_sync_pending = S.settings.agent_model_sync_pending === true;
+    var result = await invoke("save_settings", { settings: s });
+    if (result && result.agent_sync_error) showWarning(result.agent_sync_error);
     updateWorkspaceSelector();
   } catch (e) {
     reportError(e, { prefix: _t("保存设置失败: ") });

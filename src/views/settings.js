@@ -674,8 +674,12 @@ async function saveProxy() {
   try {
     let s = await invoke()("load_settings");
     s.agent_proxy = proxy;
-    await invoke()("save_settings", { settings: s });
-    showToast(_t("代理设置已保存"));
+    const result = await invoke()("save_settings", { settings: s });
+    if (result && result.agent_sync_error) {
+      showToast(result.agent_sync_error, true);
+    } else {
+      showToast(_t("代理设置已保存"));
+    }
   } catch (e) {
     console.error("[settings] 保存代理设置失败:", e);
     showToast(friendlyError(e, { prefix: "保存失败: " }), true);

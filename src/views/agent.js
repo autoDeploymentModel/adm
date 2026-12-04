@@ -14,7 +14,7 @@ import { sendMessage, cancelCurrentRun, sendMessageWithFiles } from "./agent/sen
 import { setupSSEListener, cancelScheduledLoadTools, cancelRunCompleteFallback, cancelDiscardFallback } from "./agent/sse.js";
 import { syncModeToServer } from "./agent/permission.js";
 import { loadTools, activateToolsTab } from "./agent/tools.js";
-import { switchModel, refreshServerProviders, resolveAgentModel, updateModelDropdown, updateModelBtn, refreshAgentInfo, setAddCloudModelHandler } from "./agent/model.js";
+import { switchModel, refreshServerProviders, resolveAgentModel, updateModelDropdown, updateModelBtn, refreshAgentInfo, setAddCloudModelHandler, reconcileAgentModelOnStartup, adoptServerModelFromInfo } from "./agent/model.js";
 import { enableAutoCompact, updateWorkspaceSelector, toggleWorkDirDropdown, closeWorkDirDropdown, validateWorkDirs } from "./agent/workspace.js";
 import { showSettings, hideSettings, updateSettingsUI, saveSettings, renderVisionModelSelect, BUILTIN_VISION_KEY } from "./agent/settings_dialog.js";
 import { addPendingFiles, parseUriListPaths, addPastedPaths, looksLikeFilePath } from "./agent/attach.js";
@@ -144,6 +144,8 @@ async function _doInit(seq) {
   ]);
   if (seq !== S.initSeq) return;
 
+  await reconcileAgentModelOnStartup();
+
   // ===== Phase D: Agent 初始化（依赖 workspace）=====
   if (S.serverInfo.workspace_id) {
     showInitProgress(_t("正在初始化 Agent..."));
@@ -169,6 +171,12 @@ async function _doInit(seq) {
             store.setContextUsage(S.serverInfo.workspace_id, S.contextUsage.used, ctxLen, S.contextUsage.estimated);
           }
           updateContextUsage();
+          var adopted = await adoptServerModelFromInfo(info);
+          if (adopted) {
+            updateModelBtn();
+            updateReasoningUI();
+            updateSettingsUI();
+          }
         } catch (e) {
           console.warn("[agent] 获取 agentInfo 失败:", e);
         }

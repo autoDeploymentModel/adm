@@ -20,6 +20,49 @@ export async function reloadAgentConfig() {
   }
 }
 
+// 启动时处理待推送模型：只有明确 pending 时才覆盖服务端 model。
+export async function reconcileAgentModelOnStartup() {
+  if (!S.settings || S.settings.agent_model_sync_pending !== true) return;
+  var target = resolveAgentModel(S.settings.agent_default_provider || "local");
+  var modelCfg = { provider: target.provider, model: target.model };
+  modelCfg.reasoning_effort = getRequestReasoningEffort(S.settings.agent_thinking_enabled, S.settings.agent_reasoning_effort);
+  if (typeof S.settings.agent_temperature === "number") modelCfg.temperature = S.settings.agent_temperature;
+  try {
+    await api("PUT", "/v1/config/model", { model: modelCfg });
+    await invoke("set_agent_model_sync_pending", { pending: false });
+    S.settings.agent_model_sync_pending = false;
+  } catch (e) {
+    console.warn("[agent] 启动推送待同步模型失败:", e);
+  }
+}
+
+// 服务端 model_cfg → ADM 设置；不调用 /config/model，避免回环。
+export async function adoptServerModelFromInfo(info) {
+  if (!S.settings || S.settings.agent_model_sync_pending === true) return false;
+  var cfg = info && info.model_cfg;
+  if (!cfg || !cfg.provider || !cfg.model) return false;
+  var providerKey = cfg.provider === "local" ? "local" : null;
+  if (!providerKey) {
+    var hit = (S.providers || []).find(function(p) { return p && p.model_id === cfg.model; });
+    providerKey = hit && hit.key ? hit.key : cfg.provider + "/" + cfg.model;
+  }
+  S.settings.agent_default_provider = providerKey;
+  var effort = cfg.reasoning_effort || "";
+  if (effort === "none" || effort === "off") {
+    S.settings.agent_thinking_enabled = false;
+  } else {
+    S.settings.agent_thinking_enabled = true;
+    if (effort) S.settings.agent_reasoning_effort = effort;
+  }
+  if (typeof cfg.temperature === "number") S.settings.agent_temperature = cfg.temperature;
+  try {
+    await invoke("adopt_agent_model_settings", { providerKey: providerKey, modelCfg: cfg });
+  } catch (e) {
+    console.warn("[agent] 采纳服务端模型设置失败:", e);
+  }
+  return true;
+}
+
 // ===== 模型切换 =====
 // 切换模型：保存设置 → 通知服务端重新加载 → 刷新 agentInfo → 更新 UI
 export async function switchModel(providerKey, displayName, ctxLen) {
@@ -28,6 +71,7 @@ export async function switchModel(providerKey, displayName, ctxLen) {
   if (!ctxLen) ctxLen = contextWindowForKey(providerKey);
   log.info("MODEL", "switchModel provider=" + providerKey + " name=" + displayName + " ctxLen=" + (ctxLen || "?"));
   S.settings.agent_default_provider = providerKey;
+  S.settings.agent_model_sync_pending = true;
   if (ctxLen && S.serverInfo && S.serverInfo.workspace_id) store.setContextUsage(S.serverInfo.workspace_id, S.contextUsage.used, ctxLen, S.contextUsage.estimated);
 
   var dropdown = document.getElementById("agent-model-dropdown");
@@ -45,6 +89,7 @@ export async function switchModel(providerKey, displayName, ctxLen) {
     s.agent_thinking_enabled = S.settings.agent_thinking_enabled !== false;
     s.agent_reasoning_effort = normalizeReasoningEffort(S.settings.agent_reasoning_effort);
     s.agent_temperature = S.settings.agent_temperature || null;
+    s.agent_model_sync_pending = true;
     await invoke("save_settings", { settings: s });
   } catch (e) {
     reportError(e, { prefix: _t("保存设置失败: ") });
@@ -60,13 +105,12 @@ export async function switchModel(providerKey, displayName, ctxLen) {
       var modelCfg = { provider: target.provider, model: target.model };
       modelCfg.reasoning_effort = getRequestReasoningEffort(S.settings.agent_thinking_enabled, S.settings.agent_reasoning_effort);
       if (typeof S.settings.agent_temperature === "number") modelCfg.temperature = S.settings.agent_temperature;
-      await api("POST", "/v1/workspaces/" + S.serverInfo.workspace_id + "/config/model", {
-        scope: 0,
-        model: modelCfg
-      });
+      await api("PUT", "/v1/config/model", { model: modelCfg });
       try {
         await reloadAgentConfig();
         S.pendingModelReload = false;
+        S.settings.agent_model_sync_pending = false;
+        await invoke("set_agent_model_sync_pending", { pending: false });
         // 刷新 agentInfo 以获取服务端确认后的实际模型（updateModelBtn 优先显示 agentInfo.model.id）
         await refreshAgentInfo();
       } catch (updErr) {

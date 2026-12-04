@@ -269,6 +269,8 @@ pub fn run() {
             agent::update_mcp_server,
             agent::delete_mcp_server,
             agent::start_agent_server,
+            agent::set_agent_model_sync_pending,
+            agent::adopt_agent_model_settings,
             agent::stop_agent_server,
             agent::get_agent_server_status,
             agent::agent_http_request,
