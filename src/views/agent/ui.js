@@ -229,9 +229,12 @@ export function updateSendButton() {
     }
     // 「正在思考」指示器只在 renderMessages 内按运行态创建/移除；
     // 超时/取消/断线等路径重置 isSending 后不会触发重渲染，需在此同步移除，
-    // 否则出现「指示器还在转但按钮已变回发送」的错位状态
+    // 否则出现「指示器还在转但按钮已变回发送」的错位状态。
+    // 指示器固定在 .msg-area-wrap 上，同时撤掉消息区的底部留白
     var indicator = document.getElementById("agent-working-indicator");
     if (indicator) indicator.remove();
+    var msgAreaEl = document.getElementById("agent-msg-area");
+    if (msgAreaEl) msgAreaEl.classList.remove("has-working-indicator");
   }
   // 独立「停止」按钮：仅当前会话正在运行时显示，用于中断运行（不折叠、不排队）
   var stopBtn = document.getElementById("agent-stop-btn");

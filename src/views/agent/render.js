@@ -91,7 +91,11 @@ export function resetSelectGuard() {
 // 流式正文每个 delta 都在增长，全文重跑 markdown 正则（utils.renderMarkdown 约 10 轮
 // 正则）是单条消息的主要 CPU 开销，长文本下整体呈 O(n²)。策略：
 //   1) 无 Markdown 标记的纯文本走 textContent 快路径（.msg 已启用 pre-wrap，换行语义一致）；
-//   2) 含标记的文本合并到 ≥80ms 的窗口渲染，窗口结束用最新全文兜底（保证终态不丢）。
+//   2) 含标记的文本合并到 ≥80ms 的窗口渲染，窗口结束用最新全文兜底（保证终态不丢）；
+//   3) 新文本是已渲染文本的纯追加（且增量不含 Markdown 触发字符 / 块级标记）时，
+//      只向尾部文本节点追加增量，不再重建整棵已渲染子树。
+// 第 3 条是流式闪烁的根因修复：旧实现每个窗口 innerHTML 整段重建，配合
+// .msg 的 paint containment 会整块重绘；纯追加把 DOM 变更降到「一个文本节点变长」。
 var MD_MIN_INTERVAL_MS = 80;
 // 纯文本判定：不含任何 Markdown 触发字符才走 textContent 快路径。
 // 触发字符逐字对应 utils.renderMarkdown 的块级 / 行内语法（围栏与行内代码、强调、
@@ -100,6 +104,70 @@ var MD_PLAIN_RE = /^[^`*#\[\]|_~<>]*$/;
 var MD_BLOCK_LINE_RE = /^[ \t]*(?:[-+]|\d{1,9}[.)])[ \t]+\S|^[ \t]*>|^[ \t]*-{3,}[ \t]*$/m;
 function isPlainMarkdownText(text) {
   return MD_PLAIN_RE.test(text) && !MD_BLOCK_LINE_RE.test(text);
+}
+// 文本末尾是否停在未闭合的围栏代码块内（与 utils.renderMarkdown 的 renderBlocks 同规则）。
+// 只在整段重渲染时计算一次并挂在元素上：纯追加路径的增量不含反引号 / 波浪号，
+// 围栏开闭状态不会变化。
+function endsInOpenFence(text) {
+  var lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+  var openChar = "";
+  var openLen = 0;
+  for (var i = 0; i < lines.length; i++) {
+    if (!openChar) {
+      var m = /^ {0,3}(`{3,}|~{3,})[ \t]*(.*)$/.exec(lines[i]);
+      if (m && !(m[1].charAt(0) === "`" && m[2].indexOf("`") >= 0)) {
+        openChar = m[1].charAt(0);
+        openLen = m[1].length;
+      }
+    } else {
+      var closeRe = new RegExp("^ {0,3}" + (openChar === "`" ? "`" : "~") + "{" + openLen + ",}[ \\t]*$");
+      if (closeRe.test(lines[i])) { openChar = ""; openLen = 0; }
+    }
+  }
+  return openChar !== "";
+}
+// 尾部行是否停在未完成的块级标记上（"-"、"1."、">"、"#" 后面还没跟正文）。
+// 这种中间态追加普通文本会让本应成为列表 / 引用 / 标题的内容继续按字面显示，
+// 交回整段重渲染（等标记补全后一次渲染成正确结构）。
+var MD_PENDING_BLOCK_RE = /^ {0,3}(?:[-*+]|\d{1,9}[.)]|>|#{1,6})[ \t]*$/;
+function endsWithPendingBlockMarker(text) {
+  var nl = text.lastIndexOf("\n");
+  var line = nl >= 0 ? text.slice(nl + 1) : text;
+  return MD_PENDING_BLOCK_RE.test(line);
+}
+// 只允许穿过「仍在续写」的容器：未闭合围栏内的 <pre>(><code>)、列表项与引用块
+// （仅在增量不含换行时——换行后可能已经离开列表/引用，块边界情况交回整段重渲染）。
+// 行内元素（strong/em/已闭合的 code/a…）无法判断是否已收尾，一律回退整段渲染，
+// 避免把后续正文追加进已结束的强调 / 链接 / 行内代码里。
+function appendStreamDelta(pe, delta, fenceOpen) {
+  var hasNewline = delta.indexOf("\n") !== -1;
+  var node = pe;
+  for (;;) {
+    var last = node.lastChild;
+    if (!last) { node.appendChild(document.createTextNode(delta)); return true; }
+    if (last.nodeType === 3) { last.nodeValue += delta; return true; }
+    if (last.nodeType !== 1) return false;
+    var tag = last.tagName;
+    if (tag === "PRE") {
+      if (!fenceOpen) return false; // 已闭合的代码块是块级边界，后续文本不属于它
+      // 空 <code> 说明围栏开行（或首个空代码行）尚未落定：信息串续写、分隔换行、
+      // 前导空行都可能在这里被并进代码块，交回整段重渲染保证与终态一致
+      var codeEl = last.firstElementChild;
+      if (codeEl && codeEl.tagName === "CODE" && !codeEl.firstChild) return false;
+      node = last;
+      continue;
+    }
+    if (tag === "UL" || tag === "OL" || tag === "LI" || tag === "BLOCKQUOTE") {
+      if (hasNewline) return false;
+      node = last;
+      continue;
+    }
+    if (tag === "CODE" && last.parentNode && last.parentNode.tagName === "PRE") {
+      node = last;
+      continue;
+    }
+    return false;
+  }
 }
 function scheduleMarkdownText(pe, text) {
   var ref = /** @type {any} */ (pe);
@@ -119,6 +187,15 @@ function scheduleMarkdownText(pe, text) {
     }, Math.max(0, MD_MIN_INTERVAL_MS - (now - st.ts)));
   }
 }
+// 取消挂起的流式文本刷新（用于纯文本 → Markdown 的一次性转换：避免旧 pending
+// 在转换后把整段内容覆盖回更短的纯文本）
+function cancelScheduledMarkdown(pe) {
+  var ref = /** @type {any} */ (pe);
+  var st = ref._admMdSched;
+  if (!st) return;
+  if (st.timer) { clearTimeout(st.timer); st.timer = 0; }
+  st.pending = null;
+}
 function flushMarkdownText(pe, st) {
   var text = st.pending;
   st.pending = null;
@@ -126,9 +203,42 @@ function flushMarkdownText(pe, st) {
   st.ts = Date.now();
   var ref = /** @type {any} */ (pe);
   if (ref._admMdText === text) return;
+  var prev = ref._admMdText || "";
+  if (ref._admMdPlain) {
+    // 推理流式纯文本模式（见 updateMessageNode 的 reasoning 分支）：只追加/替换文本节点，
+    // 绝不走 innerHTML——Markdown 解析留到思考结束的一次性转换。
+    if (text.length > prev.length && text.slice(0, prev.length) === prev && pe.childNodes.length === 1) {
+      var plainDelta = text.slice(prev.length);
+      var plainLast = pe.lastChild;
+      if (plainLast && plainLast.nodeType === 3) plainLast.nodeValue += plainDelta;
+      else pe.appendChild(document.createTextNode(plainDelta));
+      ref._admMdText = text;
+      return;
+    }
+    pe.textContent = text;
+    ref._admMdText = text;
+    ref._admMdFence = false;
+    return;
+  }
+  if (text.length > prev.length && text.slice(0, prev.length) === prev) {
+    var delta = text.slice(prev.length);
+    // 空行是块级边界（可能结束列表/段落），交回整段重渲染，避免把新段落追加进旧块；
+    // 尾部停在未完成的块级标记上时同理
+    if (isPlainMarkdownText(delta) && delta.indexOf("\n\n") === -1 &&
+        !endsWithPendingBlockMarker(prev) &&
+        appendStreamDelta(pe, delta, !!ref._admMdFence)) {
+      ref._admMdText = text;
+      return;
+    }
+  }
   ref._admMdText = text;
-  if (isPlainMarkdownText(text)) pe.textContent = text;
-  else pe.innerHTML = renderMarkdown(text);
+  if (isPlainMarkdownText(text)) {
+    pe.textContent = text;
+    ref._admMdFence = false;
+  } else {
+    pe.innerHTML = renderMarkdown(text);
+    ref._admMdFence = endsInOpenFence(text);
+  }
 }
 
 // ===== 消息渲染 =====
@@ -231,13 +341,11 @@ export function renderMessages() {
   if (S.messages.length === 0) {
     // 思考先于首条消息产生（如刚发送、重新挂载对账时）：空态下仍需保留「正在思考」指示器，
     // 否则运行中的指示器被抹掉（切走首页再切回时表现为图标消失）。
-    // syncWorkingIndicator 会按 isSending 负责创建/移动/移除，这里只需避免重复重建空态外壳。
+    // 指示器固定挂在 .msg-area-wrap（不在 area 内），重建空态外壳不会影响它。
     if (!area.querySelector(".empty-state")) {
-      var indicator = document.getElementById("agent-working-indicator");
       area.innerHTML = '<div class="empty-state"><span class="empty-state-icon">🤖</span><span class="empty-state-text">' + _t("开始一个新的对话") + '</span></div>';
-      if (indicator) area.appendChild(indicator); // innerHTML 会清掉旧指示器，运行中需保留
     }
-    syncWorkingIndicator(area, null);
+    syncWorkingIndicator(area);
     updateScrollBottomBtn();
     // 消息清空（如切到新会话尚未加载）→ 调度刷新右侧大纲为空态
     scheduleMessageOutline();
@@ -249,10 +357,12 @@ export function renderMessages() {
   }
   if (area.querySelector(".empty-state")) area.innerHTML = "";
 
-  // 会话切换时重置“保持展开”标记：回到某会话按历史处理（全部折叠）
+  // 会话切换时重置“保持展开”标记：回到某会话按历史处理（全部折叠）；
+  // 轮标题缓存按轮 key 复用，切会话时一并清空避免跨会话残留
   if (lastOpenRoundConv !== S.currentConvId) {
     lastOpenRoundConv = S.currentConvId;
     lastOpenRoundKey = "";
+    roundTitleCache.clear();
   }
 
   // 把消息按"轮"切片：每条 user 消息作为一轮起点，到下一条 user 之前为止；
@@ -309,12 +419,9 @@ export function renderMessages() {
     existingRounds[k].remove();
   });
 
-  // 「正在思考」指示器挂到末轮（运行中的轮）
-  var lastRoundEl = null;
-  if (area.lastElementChild && area.lastElementChild.classList && area.lastElementChild.classList.contains("msg-round")) {
-    lastRoundEl = area.lastElementChild;
-  }
-  syncWorkingIndicator(area, lastRoundEl);
+  // 「正在工作」指示器固定挂在 .msg-area-wrap 底部（见 syncWorkingIndicator），
+  // 不随轮内容滚动，因此这里不再需要定位末轮
+  syncWorkingIndicator(area);
 
   // 手动模式：保留用户当前滚动位置；自动模式：滚到底部（area + 所有展开的轮）。
   // scrollChatToBottom 内部已用本次扫描到的展开轮列表刷新圆球，避免重复全量查询。
@@ -388,13 +495,15 @@ export function scrollChatToBottom(area) {
   return rounds;
 }
 
-// 「正在思考」指示器同步：当前打开会话运行中确保持久节点存在并置于当前活跃轮（末轮）末尾；
+// 「正在思考」指示器同步：当前打开会话运行中确保持久节点存在并固定在消息区底部；
 // 结束则移除。按「本会话的运行」判定而非工作区级 isSending：同工作区其它会话并行运行时，
 // 当前会话不该显示"正在工作"（否则会出现本会话已结束、指示器仍在转）。
-// area 用于空消息兜底；lastRoundEl 为当前活跃轮（运行中的轮），指示器挂到这里。
+// 挂载点是 .msg-area-wrap（position:relative）而非轮 body / area：指示器绝对定位在
+// 消息区底部，不参与对话滚动，长输出 / 手动上滑时也始终可见；
+// 父节点恒定，避免提示节点出现/消失时搬移元素重播 indicator-fade-in（气泡闪烁）。
 // 独立成函数，供 renderMessages（含空消息分支）与重新挂载对账复用，
 // 避免依赖消息列表是否为空而漏建（切到首页再切回时图标消失的根因）。
-export function syncWorkingIndicator(area, lastRoundEl) {
+export function syncWorkingIndicator(area) {
   area = area || document.getElementById("agent-msg-area");
   if (!area) return;
   var indicator = document.getElementById("agent-working-indicator");
@@ -421,11 +530,17 @@ export function syncWorkingIndicator(area, lastRoundEl) {
         textEl2.firstChild.nodeValue = _t("正在工作");
       }
     }
-    // 挂到末轮的 body（消息挂载点）；无轮时退化到 area（空消息分支已设兜底）
-    var parent = (lastRoundEl ? getRoundBody(lastRoundEl) : area) || area;
-    if (parent.lastElementChild !== indicator) parent.appendChild(indicator);
+    // 固定在滚动区外层底部（.msg-area-wrap），不随轮内容滚动；找不到外层时退回父节点。
+    // 同时给 .msg-area 加留白类：指示器不占流，避免遮住最新一行
+    var host = area.closest ? area.closest(".msg-area-wrap") : null;
+    if (!host) host = area.parentElement || area;
+    if (indicator.parentNode !== host) host.appendChild(indicator);
+    if (area.classList) area.classList.add("has-working-indicator");
   } else if (indicator) {
     indicator.remove();
+    if (area.classList) area.classList.remove("has-working-indicator");
+  } else if (area.classList) {
+    area.classList.remove("has-working-indicator");
   }
 }
 
@@ -570,8 +685,27 @@ function getRoundBody(roundEl) {
 }
 
 // 提取轮标题文本：来自本轮首条 user 消息（content 或首个非空 text part），
-// 去掉 <system_info> 附件引导块，压缩空白；无 user 消息的前导轮回退为「系统消息」
-function roundTitleText(round) {
+// 去掉 <system_info> 附件引导块，压缩空白；无 user 消息的前导轮回退为「系统消息」。
+// 流式期间 renderMessages / 大纲面板每帧都会取标题，而 user 消息内容在运行中不变：
+// 按「roundKey + 内容长度 + updated_at/created_at」缓存，避免每帧对长正文重跑
+// stripDecisionControlText / splitSystemInfo / 空白压缩这组正则。
+var roundTitleCache = new Map();
+var ROUND_TITLE_CACHE_LIMIT = 300;
+
+function roundTitleSig(round) {
+  var m = round && round.firstUserMsg;
+  if (!m) return "none";
+  var len = typeof m.content === "string" ? m.content.length : 0;
+  if (!len && Array.isArray(m.parts)) {
+    for (var i = 0; i < m.parts.length; i++) {
+      var p = m.parts[i];
+      if (p && p.type === "text" && p.data) { len = String(p.data.text || "").length; break; }
+    }
+  }
+  return String(m.id == null ? "" : m.id) + ":" + len + ":" + (m.updated_at || 0) + ":" + (m.created_at || 0);
+}
+
+function computeRoundTitleText(round) {
   var m = round.firstUserMsg;
   var text = "";
   if (m) {
@@ -588,6 +722,17 @@ function roundTitleText(round) {
   }
   text = String(text).replace(/\s+/g, " ").trim();
   return text || (m ? "" : _t("系统消息"));
+}
+
+function roundTitleText(round) {
+  var key = (round && round.roundKey) || "";
+  var sig = roundTitleSig(round);
+  var hit = roundTitleCache.get(key);
+  if (hit && hit.sig === sig) return hit.text;
+  var text = computeRoundTitleText(round);
+  if (roundTitleCache.size >= ROUND_TITLE_CACHE_LIMIT) roundTitleCache.clear();
+  roundTitleCache.set(key, { sig: sig, text: text });
+  return text;
 }
 
 // 供右侧「对话记录」面板使用的轮级索引（每轮 = 一个 .msg-round 容器）。
@@ -740,6 +885,12 @@ function alignMessagesInContainer(container, items, allowDecision, decisionCardK
     var decisionState = decisionCardKey || null;
     if (el && el._admSig === sig && el._admDecisionKey === decisionState) {
       // 内容与决策态均未变化，原样保留
+    } else if (el && tryAppendMessageParts(el, msg, callResultMap, allowDecision, decisionCardKey) &&
+               updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKey)) {
+      // 结构仅在末尾新增 part（reasoning→text、逐个 tool_call）：原位补建后同步文本/状态，
+      // 不再整条 replaceWith（整节点替换会重建推理折叠框与正文 DOM，流式期间表现为输出框闪烁）
+      el._admSig = sig;
+      el._admDecisionKey = decisionState;
     } else if (el && updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKey)) {
       el._admSig = sig; // 结构未变：已就地更新文本
       el._admDecisionKey = decisionState;
@@ -798,6 +949,56 @@ function alignMessagesInContainer(container, items, allowDecision, decisionCardK
       if (summary && (summary.style.color === "rgb(255, 107, 107)" || summary.style.color === "rgb(240, 160, 32)")) summary.style.color = "";
     }
   });
+}
+
+// 结构签名变化但只是「在末尾新增了 part」时，原位补建新增 part 元素。
+// 典型场景：reasoning→text（模型开始写正文）、逐个加入 tool_call —— 旧实现一律走
+// buildMessageNode + replaceWith，把推理折叠框与已渲染正文整块销毁重建，流式期间
+// 表现为输出框闪烁。前提是已有 part 元素恰好是新 part 序列的前缀（类型与下标一致），
+// 任何重排 / 隐藏（如 Tool not found 成对隐藏）都返回 false，交回全量重建。
+function tryAppendMessageParts(el, msg, callResultMap, allowDecision, decisionCardKey) {
+  if (!Array.isArray(msg.parts) || msg.parts.length === 0) return false;
+  var role = msg.role || "assistant";
+  if (decisionCardKey && role !== "user") return false; // 决策结果轮：整条重建（与 updateMessageNode 同条件）
+  var hiddenCallIds = unavailableToolCallIds(msg.parts);
+  var map = callResultMap || {};
+  var wanted = [];
+  for (var i = 0; i < msg.parts.length; i++) {
+    var part = msg.parts[i];
+    if (!isPartRenderable(part, role, hiddenCallIds)) continue;
+    if (part.type === "tool_result" && part.data && map[String(part.data.tool_call_id)] !== undefined) continue;
+    wanted.push({ part: part, idx: i });
+  }
+  var existing = el.querySelectorAll(":scope > [data-pk]");
+  if (!existing.length || existing.length >= wanted.length) return false;
+  for (var k = 0; k < existing.length; k++) {
+    if (existing[k].getAttribute("data-ptype") !== wanted[k].part.type) return false;
+    if (existing[k].getAttribute("data-pk") !== String(wanted[k].idx)) return false;
+  }
+  // updateMessageNode 不重建 .msg-meta：结构签名里的 meta 段（model / provider 显示名）
+  // 若在同一次渲染里变化，原位追加会把旧 meta 固化，必须交回全量重建
+  var struct = msgStructSig(msg, role, map);
+  var prevStruct = el._admStruct || "";
+  var metaAt = struct.indexOf("|meta:");
+  var prevMetaAt = prevStruct.indexOf("|meta:");
+  if ((metaAt >= 0 ? struct.slice(metaAt) : "") !== (prevMetaAt >= 0 ? prevStruct.slice(prevMetaAt) : "")) return false;
+  // 新 part 插在元信息 / 「插入中」徽标之前，保持消息尾部结构不变
+  var anchor = el.querySelector(":scope > .msg-meta") || el.querySelector(":scope > .msg-fold-badge");
+  var thinkingOpen = msgThinkingOpen(msg.parts);
+  for (var j = existing.length; j < wanted.length; j++) {
+    var w = wanted[j];
+    var resultPart = null;
+    if (w.part.type === "tool_call" && w.part.data && w.part.data.id) {
+      resultPart = map[String(w.part.data.id)] || null;
+    }
+    var partEl = buildPartElement(w.part, w.idx, role, el.getAttribute("data-msgid"), el, thinkingOpen, resultPart, allowDecision);
+    if (!partEl) return false;
+    partEl.setAttribute("data-pk", String(w.idx));
+    partEl.setAttribute("data-ptype", w.part.type);
+    el.insertBefore(partEl, anchor || null);
+  }
+  el._admStruct = struct;
+  return true;
 }
 
 // 消息级“仍在思考”判定（对齐 Go 端 proto/message.go:318 的 IsThinking 语义）：
@@ -950,14 +1151,38 @@ function updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKe
         scheduleMarkdownText(pe, d.text || "");
         break;
       case "reasoning":
-        // 推理正文与回答共用同一 Markdown 渲染与流式节流（见 scheduleMarkdownText）
+        // 推理正文的渲染模式随思考状态切换：
+        //   纯思考流式（box 展开、用户正在看）→ 纯文本追加，不做 Markdown 解析。
+        //   原因：推理正文里 ` * _ > 等 Markdown 触发字符很密集，若走 Markdown 节流，
+        //   几乎每个 80ms 窗口都要整段 innerHTML 重建（旧实现），大段斜体文本反复
+        //   重排/重绘即表现为推理容器框闪屏；纯文本追加只让一个文本节点变长。
+        //   思考结束（开始正文 / 工具调用收尾 / finish）→ 一次性转 Markdown（通常与
+        //   折叠同时发生，不可见；用户手动展开时只重排一次）。
         var rcEl = pe.lastElementChild;
-        if (rcEl && rcEl.tagName !== "SUMMARY") scheduleMarkdownText(rcEl, d.thinking || "");
+        var thinkingNow = msgThinkingOpen(msg.parts);
+        if (rcEl && rcEl.tagName !== "SUMMARY") {
+          var thinkingText = d.thinking || "";
+          var rcRef = /** @type {any} */ (rcEl);
+          if (rcRef._admMdPlain && !thinkingNow) {
+            cancelScheduledMarkdown(rcEl);
+            rcRef._admMdPlain = false;
+            rcRef._admMdText = thinkingText;
+            rcRef._admMdFence = endsInOpenFence(thinkingText);
+            rcEl.innerHTML = renderMarkdown(thinkingText);
+          } else {
+            // 仅当 DOM 仍是纯文本（空或单个文本节点）才进入纯文本模式，
+            // 避免把后续增量追加进已有 Markdown 结构里
+            var plainDom = rcEl.childNodes.length === 0 ||
+              (rcEl.childNodes.length === 1 && rcEl.firstChild && rcEl.firstChild.nodeType === 3);
+            rcRef._admMdPlain = thinkingNow && plainDom;
+            scheduleMarkdownText(rcEl, thinkingText);
+          }
+        }
         // 结构未变的就地更新不会触发全量重建，思考状态转换时在此同步折叠/展开；
         // 用户已有手动选择（msg 级状态表）则不覆盖
         var rKey = el.getAttribute("data-msgid") + ":" + i;
         var rState = el._admDetailsState ? el._admDetailsState[rKey] : undefined;
-        if (rState === undefined) pe.open = msgThinkingOpen(msg.parts);
+        if (rState === undefined) pe.open = thinkingNow;
         break;
       case "tool_call":
         var ts = pe.firstElementChild; // summary
@@ -1083,6 +1308,7 @@ function stripLegacyDecisionReplay(replay) {
 
 // 把一段正文渲染进容器：决策结果画卡片；旧版重放标记（模型照抄的痕迹）只去掉标记与 JSON、
 // 保留前后文字。其余文字照常按 markdown 渲染。流式消息（msg.content）与文本 part 共用。
+// 返回实际渲染进 DOM 的正文（可能被剥离/裁剪，与传入 text 不同），供流式追加按前缀比对。
 function renderTextBody(container, text, role, allowDecision) {
   var st = textDecisionState(text, role);
   var body = st.replay ? stripLegacyDecisionReplay(st.replay)
@@ -1090,7 +1316,7 @@ function renderTextBody(container, text, role, allowDecision) {
   if (st.decision) body = "";
   if (body) container.innerHTML = renderMarkdown(body);
   if (st.decision) appendDecisionCard(container, st.decision);
-  return container;
+  return body;
 }
 
 // 构建单个 part 的根元素（供全量渲染与就地更新时局部重建共用）
@@ -1130,8 +1356,12 @@ function buildPartElement(part, partIdx, role, msgKey, msgEl, thinkingOpen, resu
           return textDiv;
         }
       }
-      renderTextBody(textDiv, rawText, role, allowDecision);
-      /** @type {any} */ (textDiv)._admMdText = rawText;
+      // _admMdText 记录 DOM 里实际渲染的正文（决策/重放剥离后可能与 partData.text 不同），
+      // 流式追加据此判断前缀（见 flushMarkdownText）；_admMdFence 供代码块内续写判断
+      var renderedBody = renderTextBody(textDiv, rawText, role, allowDecision);
+      var textRef = /** @type {any} */ (textDiv);
+      textRef._admMdText = renderedBody;
+      textRef._admMdFence = endsInOpenFence(renderedBody);
       return textDiv;
 
     case "reasoning":
@@ -1155,8 +1385,20 @@ function buildPartElement(part, partIdx, role, msgKey, msgEl, thinkingOpen, resu
       details.appendChild(summary);
       var reasoningContent = document.createElement("div");
       reasoningContent.style.cssText = "padding:8px;color:var(--c-text-3);font-style:italic;font-size:12px;white-space:pre-wrap;";
-      reasoningContent.innerHTML = renderMarkdown(partData.thinking || "");
-      /** @type {any} */ (reasoningContent)._admMdText = partData.thinking || "";
+      var reasoningText = partData.thinking || "";
+      var reasoningRef = /** @type {any} */ (reasoningContent);
+      // 纯思考流式（框展开）按纯文本渲染，思考结束后才做 Markdown 解析；
+      // 历史 / 已结束的推理直接按 Markdown 渲染
+      if (thinkingOpen) {
+        reasoningContent.textContent = reasoningText;
+        reasoningRef._admMdPlain = true;
+        reasoningRef._admMdFence = false;
+      } else {
+        reasoningContent.innerHTML = renderMarkdown(reasoningText);
+        reasoningRef._admMdPlain = false;
+        reasoningRef._admMdFence = endsInOpenFence(reasoningText);
+      }
+      reasoningRef._admMdText = reasoningText;
       details.appendChild(reasoningContent);
       return details;
 

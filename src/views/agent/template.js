@@ -504,6 +504,9 @@ export const template = `
   .msg-area::-webkit-scrollbar { width: 8px; }
   .msg-area::-webkit-scrollbar-track { background: var(--c-bg-deep); }
   .msg-area::-webkit-scrollbar-thumb { background: var(--c-border); border-radius: 4px; }
+  /* 运行中底部有固定「正在工作」指示器时预留高度：
+     指示器绝对定位不占流，留白避免最新一行被气泡遮住 */
+  .msg-area.has-working-indicator { padding-bottom: 58px; }
 
   /* 单轮对话容器：高度上限约一屏，内部独立滚动；多轮上下排列。
      结构：<div.msg-round><div.msg-round-header/><div.msg-round-body>…msgs…</div></div>
@@ -1811,14 +1814,23 @@ export const template = `
     flex-shrink: 0;
   }
 
-  /* 正在工作指示器（消息区底部） */
+  /* 正在工作指示器：挂在 .msg-area-wrap 上绝对定位，固定在消息区底部，
+     不随对话内容滚动（此前挂在轮 body 里，长输出时会被滚出视口）。
+     pointer-events:none 避免遮挡下方消息的点击 / 文字选择 / 右键菜单。 */
   .working-indicator {
+    position: absolute;
+    left: 20px;
+    bottom: 12px;
+    z-index: 5;
+    max-width: 80%;
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 12px 20px;
+    padding: 8px 14px;
     color: var(--c-text-3);
     font-size: 13px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
     animation: indicator-fade-in 0.3s ease-out;
   }
   .working-indicator-dot {
