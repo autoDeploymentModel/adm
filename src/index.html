@@ -996,6 +996,15 @@
 
     let pendingLlamacppUrl = null;
 
+    // 安装/下载错误的原文由后端写好（中文说明 + 系统报错，如 Access is denied 与安装路径）。
+    // friendlyError 遇到夹带英文的细节会整段丢弃，只剩“操作失败，任务中断”，含中文时原样展示；
+    // 纯英文错误仍走分类翻译，避免中文界面直接弹出英文报错
+    function llamacppErrorText(e) {
+      var detail = _errMod.getErrorMessage(e);
+      if (detail && /[\u4e00-\u9fa5]/.test(detail)) return detail;
+      return _errMod.friendlyError(e);
+    }
+
     async function doLlamacppDownload() {
       var startBtn = document.getElementById("llamacpp-start-btn");
       if (startBtn) startBtn.style.display = "none";
@@ -1009,7 +1018,7 @@
       try {
         await invoke("download_and_extract_llamacpp", { url: pendingLlamacppUrl });
       } catch (e) {
-        if (statusText) statusText.textContent = _errMod.friendlyError(e, { prefix: "下载失败: " });
+        if (statusText) statusText.textContent = t("下载失败: ") + llamacppErrorText(e);
         if (progressFill) progressFill.style.width = "0%";
         if (startBtn) { startBtn.style.display = ""; startBtn.textContent = t("重试"); }
       }
@@ -1031,7 +1040,7 @@
         return true;
       } catch (e) {
         const statusText = document.getElementById("llamacpp-status-text");
-        if (statusText) statusText.textContent = _errMod.friendlyError(e, { prefix: "重新安装失败: " });
+        if (statusText) statusText.textContent = t("重新安装失败: ") + llamacppErrorText(e);
         const progressFill = document.getElementById("llamacpp-progress-fill");
         if (progressFill) progressFill.style.width = "0%";
         return false;
