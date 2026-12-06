@@ -897,10 +897,12 @@ export const template = `
     font-size: 13px;
   }
 
+  /* 消息元信息（模型 · provider 显示名 · 时间）：渲染在气泡顶部，流式追加发生在
+     下方，不会像放底部那样被不断增长的内容推着走 / 跟着滚屏抖动 */
   .msg-meta {
     font-size: 11px;
     color: var(--c-text-4);
-    margin-top: 4px;
+    margin-bottom: 6px;
   }
 
   .msg-fold-badge {

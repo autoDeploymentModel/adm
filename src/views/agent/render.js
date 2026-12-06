@@ -982,8 +982,8 @@ function tryAppendMessageParts(el, msg, callResultMap, allowDecision, decisionCa
   var metaAt = struct.indexOf("|meta:");
   var prevMetaAt = prevStruct.indexOf("|meta:");
   if ((metaAt >= 0 ? struct.slice(metaAt) : "") !== (prevMetaAt >= 0 ? prevStruct.slice(prevMetaAt) : "")) return false;
-  // 新 part 插在元信息 / 「插入中」徽标之前，保持消息尾部结构不变
-  var anchor = el.querySelector(":scope > .msg-meta") || el.querySelector(":scope > .msg-fold-badge");
+  // 新 part 追加到气泡末尾（「插入中」徽标之前）：meta 已移到气泡顶部，不能再当锚点
+  var anchor = el.querySelector(":scope > .msg-fold-badge");
   var thinkingOpen = msgThinkingOpen(msg.parts);
   for (var j = existing.length; j < wanted.length; j++) {
     var w = wanted[j];
@@ -1034,6 +1034,24 @@ function providerDisplayName(key) {
   return key;
 }
 
+// 构建消息元信息行（模型 · provider 显示名 · 时间）；model / provider 都为空时返回 null。
+// 渲染在气泡顶部，流式追加发生在下方，不会把它推走。provider 与模型同名时省略
+// （添加云端模型时 provider 名称默认取模型名称，重复展示没有信息量）。
+function buildMessageMeta(msg) {
+  if (!msg.model && !msg.provider) return null;
+  var meta = document.createElement("div");
+  meta.className = "msg-meta";
+  var metaParts = [];
+  if (msg.model) metaParts.push(msg.model);
+  var providerLabel = providerDisplayName(msg.provider);
+  if (providerLabel && providerLabel.toLowerCase() !== String(msg.model || "").toLowerCase()) {
+    metaParts.push(providerLabel);
+  }
+  if (msg.created_at) metaParts.push(formatTime(msg.created_at));
+  meta.textContent = metaParts.join(" · ");
+  return meta;
+}
+
 // 构建完整消息节点
 function buildMessageNode(msg, key, callResultMap, allowDecision, decisionCardKey) {
   var role = msg.role || "assistant";
@@ -1043,6 +1061,10 @@ function buildMessageNode(msg, key, callResultMap, allowDecision, decisionCardKe
   var div = document.createElement("div");
   div.className = "msg " + role;
   div.setAttribute("data-msgid", key);
+  // 消息元信息（模型 · provider 显示名 · 时间）放在气泡顶部：流式追加都在下方，
+  // 放底部会被不断增长的内容推着走（跟滚动、抖动）
+  var meta = buildMessageMeta(msg);
+  if (meta) div.appendChild(meta);
 
   if (msg._streaming && msg.content) {
     // 流式消息（SSE 临时构建的），直接渲染 content
@@ -1067,8 +1089,9 @@ function buildMessageNode(msg, key, callResultMap, allowDecision, decisionCardKe
     return null; // 无内容则跳过
   }
 
-  // 所有 part 均不可渲染（如仅 finish 标记的结束消息）→ 不渲染空消息节点
-  if (div.childNodes.length === 0) return null;
+  // 所有 part 均不可渲染（如仅 finish 标记的结束消息）→ 不渲染空消息节点；
+  // meta 已提前挂在顶部，这里以「除 meta 外是否还有内容」判定
+  if (div.childNodes.length === 0 || (meta && div.childNodes.length === 1)) return null;
 
   // 折叠插入的消息：本地临时气泡在真正插入当前轮之前标注「插入中」，便于用户确认已发出
   if (msg._fold) {
@@ -1081,22 +1104,6 @@ function buildMessageNode(msg, key, callResultMap, allowDecision, decisionCardKe
   // 本地常驻错误气泡（不落库、不进 LLM 上下文）：加标记与弹窗提示节点区分，
   // 供 renderMessages 按消息列表生命周期管理（切会话/刷新时随列表移除）
   if (msg._error) div.setAttribute("data-adm-local-error", "1");
-
-  // 消息元信息：模型 · provider 显示名 · 时间。provider 与模型同名时省略
-  // （添加云端模型时 provider 名称默认取模型名称，重复展示没有信息量）
-  if (msg.model || msg.provider) {
-    var meta = document.createElement("div");
-    meta.className = "msg-meta";
-    var metaParts = [];
-    if (msg.model) metaParts.push(msg.model);
-    var providerLabel = providerDisplayName(msg.provider);
-    if (providerLabel && providerLabel.toLowerCase() !== String(msg.model || "").toLowerCase()) {
-      metaParts.push(providerLabel);
-    }
-    if (msg.created_at) metaParts.push(formatTime(msg.created_at));
-    meta.textContent = metaParts.join(" · ");
-    div.appendChild(meta);
-  }
 
   /** @type {any} */ (div)._admStruct = msgStructSig(msg, role, callResultMap);
   return div;
