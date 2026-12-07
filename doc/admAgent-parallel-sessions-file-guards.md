@@ -81,8 +81,8 @@
     问题暴露在发生的那一步，而不是下一次编辑。
 - 熔断与日志：`stale_read` / `must_read` 是稳定分类键——`stale_read` 不计入连续失败熔断（外部写入不是工具缺陷）；
   `must_read` 在 `edit`/`multiedit` 照常计数（锚点对不上是模型自身的输出错误），`write` 的 `must_read` 不计入
-  （全量覆盖无锚点，文件常由 bash/其他会话先创建，拒绝后重试一步即成功）；`Loop tool result` 对两者都记
-  `error_kind` + `error_text`。
+  （全量覆盖无锚点，文件常由 bash/其他会话先创建，拒绝后重试一步即成功）；`Loop tool result` 只对失败结果
+  （`error=true`）记 `error_kind` + `error_hash`，成功且瞬时返回的工具（`dur_ms=0`）不会被误标 `validation`。
 - 回归测试：`internal/agent/tools/staleread_test.go`（精确锚点判定、apply / reject 两条路径、多远编辑
   批量原子性、write 拒绝后可一步重试、bash 提示）。
 
