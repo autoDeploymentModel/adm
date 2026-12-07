@@ -25,6 +25,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          # 需要完整历史与全部 tag，才能生成「上个版本 → 当前版本」的更新内容
+          fetch-depth: 0
       - name: Create or reuse release
         id: create
         env:
@@ -33,6 +36,34 @@ jobs:
           REPO="${{ github.repository }}"
           VERSION=$(jq -r .version src-tauri/tauri.conf.json)
           TAG="v$VERSION"
+
+          # 更新内容 = 上一个版本 tag 到当前版本之间的全部提交。
+          # tag 触发的构建取 tag 本身；手动触发的构建取 HEAD（版本号可能已打过 tag，提交还在后面）。
+          CURRENT_REF="HEAD"
+          if [ "${{ github.ref_type }}" = "tag" ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            CURRENT_REF="$TAG"
+          fi
+          PREV_TAG=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -n 1 || true)
+          if [ -n "$PREV_TAG" ]; then
+            RANGE="$PREV_TAG..$CURRENT_REF"
+            if [ "$CURRENT_REF" = "$TAG" ]; then
+              HEADER="从 \`$PREV_TAG\` 到 \`$TAG\` 的更新："
+            else
+              HEADER="自 \`$PREV_TAG\` 以来的更新："
+            fi
+          else
+            RANGE="$CURRENT_REF"
+            HEADER="首个版本更新："
+          fi
+          CHANGES=$(git log --no-merges --pretty=format:'- %s (`%h`)' "$RANGE" 2>/dev/null || true)
+          if [ -z "$CHANGES" ]; then
+            CHANGES="- 无提交记录"
+          fi
+          RELEASE_BODY=$(printf '## 更新内容\n\n%s\n\n%s\n' "$HEADER" "$CHANGES")
+          if [ "$CURRENT_REF" = "$TAG" ] && [ -n "$PREV_TAG" ]; then
+            RELEASE_BODY=$(printf '%s\n\n[查看完整对比](https://github.com/%s/compare/%s...%s)\n' \
+              "$RELEASE_BODY" "$REPO" "$PREV_TAG" "$TAG")
+          fi
 
           # 不能用 /releases/tags/$TAG：该接口对草稿 Release 返回 404，重跑时会误判为不存在；
           # 且 gh api 出错时会把错误 JSON 写到 stdout，配合 `|| true` 会污染输出，
@@ -47,13 +78,18 @@ jobs:
           if [ -z "$RELEASE_ID" ]; then
             # 先建成草稿，三个平台全部构建成功后才由 publish-release 发布，
             # 避免构建中途（或某平台失败时）对外暴露缺资产的版本。
-            BODY=$(jq -n --arg tag "$TAG" --arg name "ADM $TAG" --arg sha "$GITHUB_SHA" \
-              '{tag_name: $tag, name: $name, draft: true, prerelease: false, target_commitish: $sha}')
+            BODY=$(jq -n --arg tag "$TAG" --arg name "ADM $TAG" --arg sha "$GITHUB_SHA" --arg body "$RELEASE_BODY" \
+              '{tag_name: $tag, name: $name, draft: true, prerelease: false, target_commitish: $sha, body: $body}')
             RELEASE_ID=$(printf '%s' "$BODY" \
               | gh api -X POST "repos/$REPO/releases" --input - --jq '.id' 2>/dev/null || true)
             if ! [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]; then
               RELEASE_ID=""
             fi
+          else
+            # 重跑时同步更新内容，避免沿用旧的 Release 正文
+            PATCH_BODY=$(jq -n --arg body "$RELEASE_BODY" '{body: $body}')
+            printf '%s' "$PATCH_BODY" \
+              | gh api -X PATCH "repos/$REPO/releases/$RELEASE_ID" --input - >/dev/null
           fi
 
           if [ -z "$RELEASE_ID" ]; then
