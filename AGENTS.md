@@ -1,20 +1,21 @@
 # AGENTS.md — AI 开发实施规格
 
-> ADM = Tauri 桌面端（`src/` + `src-tauri/`）+ Go Agent 服务端 / TUI（`admAgent/`），两个前端共用同一 server。
+> ADM = Tauri 桌面端（`src/` + `src-tauri/`）+ Wails 桌面端 ADM-Go（`adm-go/`）+ Go Agent 服务端 / TUI（`admAgent/`），两个桌面端共用同一 server。
 > 本文件只写执行规格：流程、边界、验证、文档路由、诊断。细节全在 `doc/`，与代码冲突时以代码为准。
 
 ## 0. 执行流程
 
-1. 判定改动端：桌面端或 `admAgent/`，只改一端；用户未明确要求时不跨端。
+1. 判定改动端：桌面端或 `admAgent/`。桌面端有两个实现——ADM（`src/` + `src-tauri/`）与 ADM-Go（`adm-go/frontend` + `adm-go/internal`），同一用户可见行为必须双端同步修改；确实只适用一端时，在提交信息或主题文档写明原因，禁止静默只改一端。`admAgent/` 是两端共用服务端，改它即同时生效。
 2. 按「文档路由」读对应文档与 `*-plan.md`，不凭记忆猜约定。
 3. 读现有实现（grep / LSP）后做最小必要修改，沿用现有风格与依赖。
 4. 跑「验证矩阵」全部命中项，失败先修绿。
 5. 同一次改动内同步文档；完整映射见 [`doc/conventions.md#文档同步更新强制`](doc/conventions.md#文档同步更新强制)。
-6. 每次 `git commit` 都是双仓库操作：`adm`（桌面端）与 `admAgent/`（服务端）必须一起检查、一起提交本次任务相关文件，禁止只提交其中一个仓库；各自按 git-commit 流程执行，不夹带任务范围外改动。
+6. 每次 `git commit` 都是多仓库操作：`adm`（Tauri 桌面端）、`adm-go`（Wails 桌面端，独立仓库）与 `admAgent/`（服务端）必须一起检查；本次任务涉及的端各自提交相关文件，禁止只提交其中一端而留下未提交的同步改动，也禁止夹带任务范围外改动。
 
 ## 1. 硬边界
 
-- 桌面端 = `src/` + `src-tauri/`；TUI / 服务端 = `admAgent/`。未经明确指示不混改两端。
+- 桌面端 = ADM（`src/` + `src-tauri/`）与 ADM-Go（`adm-go/`，独立 git 仓库）；TUI / 服务端 = `admAgent/`。桌面端与 `admAgent/` 未经明确指示不混改；ADM 与 ADM-Go 是同一产品的两个实现，用户可见行为改动必须双端同步，禁止只修一端。
+- `adm-go/frontend` 是 `src/` 的镜像（`adm-go/scripts/sync-frontend.mjs`），只改 `src/`，不要手改镜像；ADM-Go 的 Go 实现（`adm-go/internal/`）与 ADM 的 Rust 实现（`src-tauri/src/`）按行为对齐，用户可见差异必须显式记录。
 - `admAgent/` 可直接改：先搜源码确认现状；行为 / 契约改动必须同步文档并跑 Go 构建与相关测试。
 - 只用 `pnpm`（不用 `npm` / `yarn`）；仓库没有 linter / formatter / JS 测试框架，不要新增。
 - 工作目录切换（下拉 / 添加 / 删除）仅桌面端；TUI 只显示当前目录（`PrettyPath`）。
@@ -44,6 +45,7 @@
 | Agent 视图交互与状态（`src/views/agent/` 的 store / render / ui / sse / autocontinue / workspace） | [`doc/frontend-agent-conventions.md`](doc/frontend-agent-conventions.md) |
 | 剪贴板粘贴、PDF 附件（`attach.js`、`pdf.js`、Rust `read_clipboard_files` / `clipboard_*`） | [`doc/attachments.md`](doc/attachments.md) |
 | `src-tauri/src/**`：自升级、下载、运行库预检、平台差异 | [`doc/rust-backend.md`](doc/rust-backend.md) |
+| ADM-Go（`adm-go/internal/**`、`adm-go/build/**` 安装包与打包脚本） | [`adm-go/docs/DEVELOPMENT_PLAN.md`](adm-go/docs/DEVELOPMENT_PLAN.md)，并与 ADM 对应主题文档对照 |
 | Docker 模型链路与模型页（`docker_model.rs`、`model_list.js`） | [`doc/docker-image-models.md`](doc/docker-image-models.md) |
 | Agent 设置项与开关写入（`settings.rs`、`agent.rs` 的 `sync_*`、设置 / 模型 / memory 视图） | [`doc/agent-settings.md`](doc/agent-settings.md) |
 | admAgent 服务端行为与前后端契约（loop / 压缩 / 事实块 / 归档编号 / 决策模式 / 代理 / 配置词表 / part 类型） | [`doc/admAgent-server.md`](doc/admAgent-server.md) |
@@ -70,6 +72,7 @@
 
 - `admAgent/` — Go TUI（Bubbletea / lipgloss / ultraviolet）+ 共享后端 server；HTTP API 见 `doc/server-api.md`
 - `src/` + `src-tauri/` — Tauri 桌面端：vanilla JS 前端、Rust 后端
+- `adm-go/` — Wails v3 桌面端（Go）：前端由 `src/` 镜像生成，Go 服务与 Tauri Rust 后端按行为对齐；打包配置在 `adm-go/build/`
 - `adm-binaries/` — 二进制仓库（编译产物直写；`pnpm agent:push` 覆盖远端，CI 自动 checkout）
 - `website/` — 营销网站；`scripts/` — 仓库级工具脚本（Go 专用脚本在 `admAgent/scripts/`）
 

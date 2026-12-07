@@ -18,6 +18,7 @@
 ## 联系方式
 
 - **项目地址**：https://github.com/autoDeploymentModel/adm
+- **ADM-Go 下载**：[GitHub Releases](https://github.com/autoDeploymentModel/adm-go/releases)
 - **问题反馈**：[GitHub Issues](https://github.com/autoDeploymentModel/adm/issues)
 - **讨论交流**：欢迎扫码添加微信交流
 

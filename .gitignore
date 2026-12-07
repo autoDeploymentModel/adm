@@ -54,3 +54,4 @@ docker/*/models/*
 docker/*/sources/*
 !docker/*/sources/.gitkeep
 pi
+adm-go
