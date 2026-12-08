@@ -2168,6 +2168,26 @@ export const template = `
           </div>
         </div>
         <div class="param-row">
+          <div class="param-label">${_t("启用浏览器工具")}</div>
+          <div class="param-input">
+            <div class="checkbox-wrap">
+              <input type="checkbox" id="settings-browser-enabled">
+              <span>${_t("允许 agent 使用内置浏览器调试网页")}</span>
+            </div>
+            <div class="param-desc">${_t("默认关闭。开启后 admAgent 会注册 browser 工具，agent 可按需启动 Chrome/Chromium 打开页面、点击、读取 console/network 和截图；需要本机已安装 Chrome/Chromium/Edge。写入 admAgent.json 的 browser.enabled，保存后会重建工具集")}</div>
+          </div>
+        </div>
+        <div class="param-row">
+          <div class="param-label">${_t("无头浏览器模式")}</div>
+          <div class="param-input">
+            <div class="checkbox-wrap">
+              <input type="checkbox" id="settings-browser-headless">
+              <span>${_t("不显示浏览器窗口")}</span>
+            </div>
+            <div class="param-desc">${_t("默认开启：agent 在后台使用无头浏览器调试网页，不弹窗口；关闭后下一次启动浏览器会显示窗口，便于围观操作过程。写入 admAgent.json 的 browser.headless，仅影响新启动的浏览器会话")}</div>
+          </div>
+        </div>
+        <div class="param-row">
           <div class="param-label">${_t("同目录多会话并行")}</div>
           <div class="param-input">
             <div class="checkbox-wrap">

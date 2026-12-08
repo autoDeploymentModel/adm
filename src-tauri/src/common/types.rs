@@ -158,6 +158,14 @@ pub agent_concurrent_sessions: bool,
 /// 主动「关闭」写进磁盘；None 一律按开启处理（前端 `!== false`、Rust `unwrap_or(true)`）。
 #[serde(default, skip_serializing_if = "Option::is_none")]
 pub agent_project_memory_sync: Option<bool>,
+/// 是否启用内置浏览器工具：默认关闭（None = false）。开启后 admAgent 会注册
+/// browser 工具，同步写入 admAgent.json 的 browser.enabled。
+#[serde(default, skip_serializing_if = "Option::is_none")]
+pub agent_browser_enabled: Option<bool>,
+/// Agent 浏览器是否无头运行：默认开启（None = true）。关闭后 agent 启动的
+/// Chrome/Chromium 会显示窗口，同步写入 admAgent.json 的 browser.headless。
+#[serde(default, skip_serializing_if = "Option::is_none")]
+pub agent_browser_headless: Option<bool>,
 /// 桌面端模型配置（model/reasoning/temperature）尚未成功推送到 Agent 服务端。
 /// 启动时仅在该标志为 true 时回推；否则以服务端 model_cfg 为准。
 #[serde(default)]

@@ -35,6 +35,12 @@ export function updateSettingsUI() {
   // 开启所有工具调用（关闭 admAgent 内置 bash 命令黑名单）
   $input("settings-allow-all-tools").checked = !!S.settings.agent_allow_all_tools;
 
+  // 启用浏览器工具（默认关：开启后才注册 browser 工具）
+  $input("settings-browser-enabled").checked = S.settings.agent_browser_enabled === true;
+
+  // 无头浏览器模式（默认开：关闭后 agent 启动的浏览器显示窗口）
+  $input("settings-browser-headless").checked = S.settings.agent_browser_headless !== false;
+
   // 同目录多会话并行（默认关：开启后才允许同一工作目录内多会话并行）
   $input("settings-concurrent-sessions").checked = S.settings.agent_concurrent_sessions === true;
 
@@ -135,6 +141,8 @@ export async function saveSettings() {
     // 压缩时自动提取记忆规则（默认开：只有显式 false 才关闭），
     // 后端 save_settings 会同步进 admAgent.json 的 options.project_memory_sync
     s.agent_project_memory_sync = S.settings.agent_project_memory_sync !== false;
+    s.agent_browser_enabled = S.settings.agent_browser_enabled === true;
+    s.agent_browser_headless = S.settings.agent_browser_headless !== false;
     s.agent_model_sync_pending = S.settings.agent_model_sync_pending === true;
     var result = await invoke("save_settings", { settings: s });
     if (result && result.agent_sync_error) showWarning(result.agent_sync_error);

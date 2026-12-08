@@ -66,6 +66,7 @@
 - [`doc/admAgent-patch-project-memory-sync.md`](doc/admAgent-patch-project-memory-sync.md) — `options.project_memory_sync`
 - [`doc/agent-decision-mode-server-plan.md`](doc/agent-decision-mode-server-plan.md) / [`doc/agent-decision-output-plan.md`](doc/agent-decision-output-plan.md) — 决策输出模式
 - [`doc/admAgent-undo-anchor-plan.md`](doc/admAgent-undo-anchor-plan.md) — 每轮 / 跨轮撤销（**待审核，未落地**）
+- [`doc/admAgent-browser-tool-plan.md`](doc/admAgent-browser-tool-plan.md) — 浏览器操作与调试工具：服务端内置 `browser` 工具 + CDP（**待审核，未落地**）
 - [`doc/admAgent-ai-logging-plan.md`](doc/admAgent-ai-logging-plan.md) — 双 JSONL 文件日志系统实施规格：`adm-desktop.jsonl` / `admAgent.jsonl`（已落地；schema 见 `doc/admAgent-log-schema.json`）
 
 ## 4. 代码地图

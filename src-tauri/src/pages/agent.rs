@@ -2768,6 +2768,20 @@ pub(crate) async fn apply_desktop_agent_config(
     agent_config_request(client, "PATCH", "/v1/config/desktop", Some(patch)).await
 }
 
+pub(crate) async fn apply_browser_agent_config(
+    client: &agent_http::AgentHttpClient,
+    enabled: bool,
+    headless: bool,
+) -> Result<serde_json::Value, AppError> {
+    agent_config_request(
+        client,
+        "PATCH",
+        "/v1/config/browser",
+        Some(serde_json::json!({ "enabled": enabled, "headless": headless })),
+    )
+    .await
+}
+
 pub(crate) async fn apply_global_model(
     client: &agent_http::AgentHttpClient,
     model: serde_json::Value,
@@ -2958,6 +2972,15 @@ async fn apply_startup_desktop_config(
     }
     if let Err(e) = apply_desktop_agent_config(client, patch).await {
         eprintln!("[admAgent] 启动配置对齐失败: {}", e);
+    }
+    if let Err(e) = apply_browser_agent_config(
+        client,
+        settings.agent_browser_enabled.unwrap_or(false),
+        settings.agent_browser_headless.unwrap_or(true),
+    )
+    .await
+    {
+        eprintln!("[admAgent] 启动浏览器配置对齐失败: {}", e);
     }
     push_pending_agent_model(app, client).await;
 }

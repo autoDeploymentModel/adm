@@ -43,7 +43,11 @@ pub async fn save_settings(
             || old.agent_proxy != settings.agent_proxy
             || old.agent_allow_all_tools != settings.agent_allow_all_tools
             || old.agent_project_memory_sync.unwrap_or(true)
-                != settings.agent_project_memory_sync.unwrap_or(true);
+                != settings.agent_project_memory_sync.unwrap_or(true)
+            || old.agent_browser_enabled.unwrap_or(false)
+                != settings.agent_browser_enabled.unwrap_or(false)
+            || old.agent_browser_headless.unwrap_or(true)
+                != settings.agent_browser_headless.unwrap_or(true);
         let json = serde_json::to_string_pretty(&settings)
             .map_err(|e| AppError::msg(format!("序列化配置失败: {}", e)))?;
         dbg_log!("[DEBUG] Writing config.json to: {:?}", config_path);
@@ -84,6 +88,27 @@ pub async fn save_settings(
                         }
                     }
                     Err(e) => agent_sync_error = Some(format!("配置已保存到本地，同步 Agent 失败: {}", e)),
+                }
+                match crate::pages::agent::apply_browser_agent_config(
+                    &client,
+                    settings.agent_browser_enabled.unwrap_or(false),
+                    settings.agent_browser_headless.unwrap_or(true),
+                )
+                .await
+                {
+                    Ok(value) => {
+                        if value
+                            .get("reload_errors")
+                            .and_then(|v| v.as_array())
+                            .is_some_and(|a| !a.is_empty())
+                        {
+                            agent_sync_error =
+                                Some("浏览器配置已写入，部分工作区需重启 Agent".to_string());
+                        }
+                    }
+                    Err(e) => {
+                        agent_sync_error = Some(format!("配置已保存到本地，同步浏览器设置失败: {}", e));
+                    }
                 }
             }
         }

@@ -31,3 +31,11 @@
 - `options.lsp_managed_runtime`：`ask`（默认；首次下载/升级需确认）/ `auto`（已批准版本自动执行）/ `off`（禁止托管下载，只用用户配置或系统安装）。
 - `options.lsp_runtime_preference`：`system`（默认，优先系统 Node/Python）/ `managed`（强制托管 runtime；Node 已支持，Python 仍走系统安装）。
 - `lsp_install_dir`：托管安装根目录；为空时使用 `<GlobalCacheDir>/lsp`。
+
+## 内置浏览器（browser）设置
+
+- **入口与存储**：Agent 设置 → 基础设置新增“启用浏览器工具”（`template.js` 的 `settings-browser-enabled`）与“无头浏览器模式”（`settings-browser-headless`）。`agent_browser_enabled` 默认关（`true` 才启用），`agent_browser_headless` 默认开；分别写入 ADM `config.json` 的 `Settings.agent_browser_enabled` / `agent_browser_headless`（Rust `Option<bool>`，ADM-Go 对应 `AgentBrowserEnabled` / `AgentBrowserHeadless`）。
+- **写入链路**：`save_settings` → `agent.rs::apply_browser_agent_config` → `PATCH /v1/config/browser {"enabled": <bool>, "headless": <bool>}`（Wails 端 `ApplyBrowserConfig` 同形）；服务未运行时返回 `agent_sync_error`，下次 Agent 启动时 `apply_startup_desktop_config` 再对齐。
+- **生效时机**：`enabled` 的实际变化会让服务端对已初始化工作区重建工具集，agent 下一轮即可看到/失去 `browser` 工具；`headless` 只影响新启动的浏览器，已启动实例需 `browser action=close` 后重新 `start`，或等 `idle_timeout_sec` 空闲回收。`start` 的 `headless` 参数可临时覆盖。
+- **前置条件**：启用后仍需本机安装 Chrome/Chromium/Edge；找不到时 `browser` 返回 `missing_dependency`，不会自动下载。
+- **双端同步**：ADM 与 ADM-Go 必须同一次改动实现，行为差异需在主题文档记录。

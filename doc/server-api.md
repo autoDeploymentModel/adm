@@ -1280,6 +1280,68 @@ POST /v1/workspaces/{id}/config/provider-key
 
 ---
 
+### 5.7 内置浏览器配置
+
+```
+GET /v1/config/browser
+PATCH /v1/config/browser
+```
+
+仅接受本机（loopback）请求。`GET` 返回当前有效配置；`PATCH` 为部分更新，省略的字段保持不变。
+
+**GET 响应**（`config.BrowserConfigView`）：
+
+```json
+{
+  "revision": 42,
+  "browser": {
+    "allowed_hosts": ["localhost", "127.0.0.1", "::1"],
+    "idle_timeout_sec": 300,
+    "max_sessions": 3,
+    "max_console_entries": 200,
+    "max_network_entries": 200,
+    "managed_download": "ask",
+    "managed_deps": "ask"
+  }
+}
+```
+
+响应字段带 `omitempty`：`false`/空值可能省略；`enabled` 缺失等价 `false`，`headless` 缺失等价 `true`（默认无头），显式 `false` 才显示窗口。
+
+**PATCH 请求体**（`config.BrowserPatch`，全部字段可选）：
+
+| 字段 | 类型 | 默认/约束 | 说明 |
+|------|------|-----------|------|
+| `enabled` | bool | `false` | 是否注册 `browser` 工具；默认关闭 |
+| `headless` | bool | `true` | 新启动的浏览器是否无头 |
+| `executable` | string | 自动探测 | Chrome/Chromium 路径；空则按 `CHROME_PATH` → `ADM_BROWSER_EXE` → 平台候选 → rod 探测 |
+| `allowed_hosts` | string[] | 本机三项 | 允许导航的 host；支持 `*.example.com`；`["*"]` 表示全部 |
+| `allow_file` | bool | `false` | 是否允许 `file://` |
+| `idle_timeout_sec` | int | `300` | 空闲回收秒数 |
+| `max_sessions` | int | `3`，范围 `1-10` | 并发浏览器会话上限，超限按 LRU 关闭 |
+| `no_sandbox` | bool | `false` | 传给 Chrome 的 `--no-sandbox`，仅限受信任的 Linux root/容器 |
+| `max_console_entries` | int | `200` | console/异常环形缓冲条数 |
+| `max_network_entries` | int | `200` | network 环形缓冲条数 |
+| `profile_dir` | string | 临时目录 | 持久化 profile；相对路径按工作区解析 |
+| `managed_download` | string | `ask` | Chrome for Testing 下载策略：`ask`/`auto`/`off` |
+| `managed_deps` | string | `ask` | Linux 缺失库处理策略：`ask`/`auto`/`off` |
+
+非法枚举或 `max_sessions` 越界返回 `400`，错误码 `config:browser_invalid`。
+
+**PATCH 响应**：
+
+```json
+{
+  "revision": 43,
+  "changed": true,
+  "reload_errors": []
+}
+```
+
+PATCH 写配置并重载工作区配置快照；`enabled` 实际变化时会调用 `UpdateAgent` 重建已初始化工作区的工具集（失败会写入 `reload_errors`，不影响配置写入），无需额外 `/agent/update`。`headless` 只影响之后新启动的浏览器实例。
+
+---
+
 ## 6. LSP 接口
 
 ### 6.1 列出 LSP 客户端
@@ -2256,17 +2318,19 @@ GUI 准备退出或升级：
 | 48 | POST | `/v1/workspaces/{id}/config/compact` | 设置 Compact 模式 |
 | 49 | POST | `/v1/workspaces/{id}/config/reload` | 从磁盘重载配置（不写文件） |
 | 50 | POST | `/v1/workspaces/{id}/config/provider-key` | 设置 API Key |
-| 51 | GET | `/v1/workspaces/{id}/project/needs-init` | 检查项目初始化 |
-| 52 | POST | `/v1/workspaces/{id}/project/init` | 标记已初始化 |
-| 53 | GET | `/v1/workspaces/{id}/project/init-prompt` | 初始化提示 |
-| 54 | GET | `/v1/workspaces/{id}/skills` | Skills 列表 |
-| 55 | POST | `/v1/workspaces/{id}/skills/read` | 读取 Skill |
-| 56 | POST | `/v1/workspaces/{id}/mcp/refresh-tools` | 刷新 MCP 工具 |
-| 57 | POST | `/v1/workspaces/{id}/mcp/read-resource` | 读取 MCP 资源 |
-| 58 | POST | `/v1/workspaces/{id}/mcp/get-prompt` | 获取 MCP Prompt |
-| 59 | GET | `/v1/workspaces/{id}/mcp/states` | MCP 状态 |
-| 60 | POST | `/v1/workspaces/{id}/mcp/refresh-prompts` | 刷新 MCP Prompts |
-| 61 | POST | `/v1/workspaces/{id}/mcp/refresh-resources` | 刷新 MCP Resources |
-| 62 | POST | `/v1/workspaces/{id}/mcp/docker/enable` | 启用 Docker MCP |
-| 63 | POST | `/v1/workspaces/{id}/mcp/docker/disable` | 禁用 Docker MCP |
-| 64 | GET | `/v1/docs/` | Swagger 文档 |
+| 51 | GET | `/v1/config/browser` | 读取 browser 配置 |
+| 52 | PATCH | `/v1/config/browser` | 更新 browser 配置 |
+| 53 | GET | `/v1/workspaces/{id}/project/needs-init` | 检查项目初始化 |
+| 54 | POST | `/v1/workspaces/{id}/project/init` | 标记已初始化 |
+| 55 | GET | `/v1/workspaces/{id}/project/init-prompt` | 初始化提示 |
+| 56 | GET | `/v1/workspaces/{id}/skills` | Skills 列表 |
+| 57 | POST | `/v1/workspaces/{id}/skills/read` | 读取 Skill |
+| 58 | POST | `/v1/workspaces/{id}/mcp/refresh-tools` | 刷新 MCP 工具 |
+| 59 | POST | `/v1/workspaces/{id}/mcp/read-resource` | 读取 MCP 资源 |
+| 60 | POST | `/v1/workspaces/{id}/mcp/get-prompt` | 获取 MCP Prompt |
+| 61 | GET | `/v1/workspaces/{id}/mcp/states` | MCP 状态 |
+| 62 | POST | `/v1/workspaces/{id}/mcp/refresh-prompts` | 刷新 MCP Prompts |
+| 63 | POST | `/v1/workspaces/{id}/mcp/refresh-resources` | 刷新 MCP Resources |
+| 64 | POST | `/v1/workspaces/{id}/mcp/docker/enable` | 启用 Docker MCP |
+| 65 | POST | `/v1/workspaces/{id}/mcp/docker/disable` | 禁用 Docker MCP |
+| 66 | GET | `/v1/docs/` | Swagger 文档 |
