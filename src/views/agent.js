@@ -534,7 +534,7 @@ function bindEvents() {
 
   // 设置项即时生效：任一字段变更立即应用并持久化（无保存/取消按钮）。
   // 推理强度已移到工具栏模型选择右侧（reasoning.js 自行处理改值+推送）
-  ["settings-debug-logging", "settings-temperature", "settings-vision-model", "settings-allow-all-tools", "settings-browser-enabled", "settings-browser-headless", "settings-concurrent-sessions"].forEach(function(id) {
+  ["settings-debug-logging", "settings-temperature", "settings-vision-model", "settings-allow-all-tools", "settings-browser-enabled", "settings-browser-headless"].forEach(function(id) {
     $input(id).addEventListener("change", applySettings);
   });
 
@@ -576,8 +576,6 @@ function bindEvents() {
     S.settings.agent_browser_enabled = $input("settings-browser-enabled").checked;
     // 无头浏览器模式：写入 config.json 的 agent_browser_headless，由 Rust 同步到 admAgent 的 browser.headless
     S.settings.agent_browser_headless = $input("settings-browser-headless").checked;
-    // 同目录多会话并行：纯桌面端发送策略（服务端本就按会话分发），无需同步服务端
-    S.settings.agent_concurrent_sessions = $input("settings-concurrent-sessions").checked;
     // 调试模式：先同步后端开关（实时生效 + 开启时首次截断日志），再随 settings 持久化。
     // 后端切换失败（如日志文件创建失败）时必须回滚状态，否则会把 debug_logging=true
     // 写盘，造成“勾选着、配置为开、实际没记录”的假开启态（且跨重启延续）。

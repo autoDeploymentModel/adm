@@ -532,7 +532,7 @@ class Store {
     return (ws && sessionId) ? (ws.runs.get(sessionId) || null) : null;
   }
 
-  // 正在运行的会话数（并发上限判定；排队轮次不计入）
+  // 正在运行的会话数（并行运行提示用；排队轮次不计入）
   runningCount(wsId) {
     var ws = this.workspaces.get(wsId);
     return ws ? ws.runs.size : 0;

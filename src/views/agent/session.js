@@ -714,11 +714,8 @@ export async function selectConversation(convId) {
     if (stateEl) {
       stateEl.innerHTML = '<span class="status-state-dot busy"></span>' + escapeHtml(otherNames[0]) + " " + _t("运行中");
     }
-    // 同目录多会话并行开关决定当前会话能否直接开跑，提示语必须区分，
-    // 否则关闭开关时用户会以为消息会像以前一样排队
-    showInfo(S.settings.agent_concurrent_sessions === true
-      ? _t("同工作区已有会话在运行（") + otherNames.join(_t("、")) + _t("）：当前会话可正常发送并与之并行执行")
-      : _t("会话「") + otherNames[0] + _t("」正在运行，且已关闭「同目录多会话并行」：当前会话需等其结束后才能发送"));
+    // 同目录多会话并行始终允许：提示当前会话可与之并行执行
+    showInfo(_t("同工作区已有会话在运行（") + otherNames.join(_t("、")) + _t("）：当前会话可正常发送并与之并行执行"));
   }
 
   var wsId = S.serverInfo.workspace_id;

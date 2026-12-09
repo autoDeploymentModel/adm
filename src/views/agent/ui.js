@@ -218,12 +218,10 @@ export function updateSendButton() {
   } else {
     btn.textContent = _t("📤 发送");
     btn.classList.remove("cancel");
-    // 当前会话空闲但同工作区其它会话在跑：按「同目录多会话并行」开关给出不同提示
+    // 当前会话空闲但同工作区其它会话在跑：提示本条消息将与之并行执行
     var others = (S.runs || []).filter(function(r) { return r.sessionId !== S.currentConvId && !r.queued; }).length;
     if (others > 0) {
-      btn.title = S.settings.agent_concurrent_sessions === true
-        ? tV("同工作区另有 {n} 个会话在运行：本条消息将与之并行执行（同目录并行，注意多个会话改同一文件可能相互覆盖）", { n: others })
-        : _t("同工作区另有会话在运行：已关闭「同目录多会话并行」，本条消息会被拒绝，请等其结束后再发送");
+      btn.title = tV("同工作区另有 {n} 个会话在运行：本条消息将与之并行执行（同目录并行，注意多个会话改同一文件可能相互覆盖）", { n: others });
     } else {
       btn.title = "";
     }

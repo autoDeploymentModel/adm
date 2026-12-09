@@ -41,9 +41,6 @@ export function updateSettingsUI() {
   // 无头浏览器模式（默认开：关闭后 agent 启动的浏览器显示窗口）
   $input("settings-browser-headless").checked = S.settings.agent_browser_headless !== false;
 
-  // 同目录多会话并行（默认关：开启后才允许同一工作目录内多会话并行）
-  $input("settings-concurrent-sessions").checked = S.settings.agent_concurrent_sessions === true;
-
   // 温度
   tempInput.value = S.settings.agent_temperature || "";
 
@@ -137,7 +134,6 @@ export async function saveSettings() {
     s.debug_logging = S.settings.debug_logging || false;
     s.agent_vision_model = normalizeVisionKey(S.settings.agent_vision_model) || BUILTIN_VISION_KEY;
     s.agent_allow_all_tools = S.settings.agent_allow_all_tools === true;
-    s.agent_concurrent_sessions = S.settings.agent_concurrent_sessions === true;
     // 压缩时自动提取记忆规则（默认开：只有显式 false 才关闭），
     // 后端 save_settings 会同步进 admAgent.json 的 options.project_memory_sync
     s.agent_project_memory_sync = S.settings.agent_project_memory_sync !== false;

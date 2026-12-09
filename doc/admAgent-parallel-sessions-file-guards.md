@@ -1,7 +1,7 @@
 # admAgent 改造：同目录多会话并行的写保护（已实现）
 
-> 桌面端「同目录多会话并行」（`src/views/agent/*`，开关 `agent_concurrent_sessions` **默认关**，
-> 需在 Agent 设置→基础设置手动开启；并发上限 3）不需要
+> 桌面端同目录多会话并行（`src/views/agent/*`，始终允许，原 `agent_concurrent_sessions`
+> 设置开关与并发上限均已移除）不需要
 > admAgent 改动即可运行——服务端运行态本就按会话隔离（`activeRequests`/`messageQueue`/`cancelMark`/
 > `sessionMu` 均以 sessionID 为键，见 `internal/agent/agent.go`，子 Agent 早已在同目录并发运行）。
 >
@@ -91,7 +91,7 @@
 - `bash`（`sed -i` / `cat >` / `rm` / `git checkout` / 格式化工具）、`download`、MCP 工具都不登记写入，
   无法拦截同目录并发写入。P3 之后这类写入会在 bash 结果里列出被改的已读文件，且编辑锚点仍精确匹配时
   直接应用；但 `download`/MCP 工具仍无提示，只能依靠模型「先读后写」的纪律、上面的软提示，以及桌面端
-  「并发上限 3 + 默认提示『多个会话改同一文件可能相互覆盖』」降低概率。
+  默认提示『多个会话改同一文件可能相互覆盖』降低概率。
 - `lsp_replace_symbol` / `lsp_rename` 通过 LSP workspace edit 写文件，同样不取 P1 的锁
   （LSP 侧自行应用编辑；同一文件的并发 LSP 编辑不在本次范围内）。
 

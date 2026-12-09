@@ -50,16 +50,6 @@ function getModelReadiness() {
   return null;
 }
 
-// 同目录多会话并行的并发上限：本地模型共享同一推理实例、云端共享额度，
-// 放开会导致互相拖慢与额度挤兑，故按工作区内「正在运行的会话数」设硬上限
-var MAX_CONCURRENT_RUNS = 3;
-
-// 是否允许同一工作目录内多个会话并行运行（Agent 设置「同目录多会话并行」，默认关）。
-// 关闭时在其它会话运行期间拒绝新会话发送，避免多个会话同时改同一目录下的文件
-function allowConcurrentRuns() {
-  return S.settings.agent_concurrent_sessions === true;
-}
-
 // 停止当前会话的运行（独立「停止」按钮调用；发送按钮不再承担取消职责）。
 // 只停止当前会话：同工作区并行运行的其它会话不受影响。
 export async function cancelCurrentRun() {
@@ -171,23 +161,9 @@ async function sendText(overrideText, filesOverride, expectedTarget) {
   var foldIn = decisionMode === "text" && !!(S.isSending && S.activeRun && S.activeRun.sessionId === sessionId);
   if (foldIn) log.debug("SEND", "sendMessage: 当前会话运行中 → 折叠插入（无 run_id）");
   // 运行归属判定：同会话已在运行 → 本条（决策轮 / 分批发送等不可折叠）按会话 FIFO 排队；
-  // 其它会话在运行 → 同目录多会话并行（受设置开关与并发上限约束）。
-  // 与并发闸门紧邻判定：中间不能插入 await，否则闸门会基于过期状态放行/拒绝
+  // 其它会话在运行 → 同目录多会话并行（始终允许，不再设并发上限）。
   var sameSessionRunning = !foldIn && store.hasRun(workspaceId, sessionId);
   var otherRunning = !foldIn && !sameSessionRunning && store.isBusy(workspaceId);
-  // 并发闸门必须在附件/PDF 转换之前判定：达到上限或关闭并行时应尽早拒绝，
-  // 否则已转换好的 PDF 批次会连同剩余页一起被静默丢弃
-  if (otherRunning) {
-    if (!allowConcurrentRuns()) {
-      showWarning(_t("当前工作区已有其它会话在运行。请等它结束，或到 Agent 设置开启「同目录多会话并行」后重试"));
-      return { ok: false, reason: "concurrency_disabled" };
-    }
-    var runningNow = store.runningCount(workspaceId);
-    if (runningNow >= MAX_CONCURRENT_RUNS) {
-      showWarning(tV("同一工作目录最多同时运行 {n} 个会话（当前 {cur} 个），请等某个会话结束后再发送", { n: MAX_CONCURRENT_RUNS, cur: runningNow }));
-      return { ok: false, reason: "concurrency_limit" };
-    }
-  }
 
   var input = /** @type {HTMLTextAreaElement} */ (document.getElementById("agent-input"));
   var text = (overrideText != null ? String(overrideText) : input.value).trim();
