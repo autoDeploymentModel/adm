@@ -20,6 +20,7 @@ export var ERROR_NOT_FOUND = "not_found";    // 资源不存在
 export var ERROR_CONTEXT_OVERFLOW = "context_overflow"; // 上下文超出模型支持的长度
 export var ERROR_CANCEL = "cancel";          // 已取消
 export var ERROR_STEP_CAP = "step_cap";      // 步数触顶（模型仍在干活但本轮预算耗尽，非故障）
+export var ERROR_NO_PROGRESS_GUARD = "no_progress_guard"; // 连续多步只读/验证未改动文件，守卫暂停本轮（可发「继续」恢复）
 export var ERROR_THINKING_UNSUPPORTED = "thinking_unsupported"; // 模型不支持关闭思考（需用户切回思考档）
 export var ERROR_DOCKER_INSTALL = "docker_install"; // Docker Desktop 自动安装失败（引导用户手动安装）
 export var ERROR_ENGINE_CRASH = "engine_crash"; // 本地推理引擎因 GPU 故障崩溃（如 Vulkan DeviceLost）
@@ -116,6 +117,9 @@ var CANCEL_RE = /canceled|cancelled|已取消/i;
 // 步数触顶哨兵：服务端 errStepCap 文案固定含 "max_steps_reached"（有单测锁定），
 // 是前后端契约，改服务端文案必须保留该 token。
 var STEP_CAP_RE = /max_steps_reached/i;
+// 无写空转守卫哨兵：服务端 errNoProgressGuard 文案固定含 "no_progress_guard"
+// （internal/agent/log_events.go 分类为 loop_guard，有单测锁定），不是 provider 故障。
+var NO_PROGRESS_GUARD_RE = /no_progress_guard/i;
 // 思考参数不支持哨兵：服务端在 provider 拒绝 reasoning_effort=none 与
 // thinking.disabled 两种写法时返回该 token（internal/llm/client.go 的
 // "thinking mode unsupported" 分支，有单测锁定）。必须早于网络类匹配：被包裹的
@@ -149,6 +153,7 @@ export function classifyError(err) {
   // 2) 兜底：按 message 文本关键词匹配（兼容老错误/无 type 字段的情况）
   var text = getErrorMessage(err);
   if (STEP_CAP_RE.test(text)) return ERROR_STEP_CAP;
+  if (NO_PROGRESS_GUARD_RE.test(text)) return ERROR_NO_PROGRESS_GUARD;
   if (THINKING_UNSUPPORTED_RE.test(text)) return ERROR_THINKING_UNSUPPORTED;
   if (DOCKER_INSTALL_RE.test(text)) return ERROR_DOCKER_INSTALL;
   if (ENGINE_CRASH_RE.test(text)) return ERROR_ENGINE_CRASH;
@@ -177,6 +182,7 @@ var FRIENDLY_ZH = {
   context_overflow: "上下文超出模型支持的长度，任务中断",
   cancel: "操作已取消",
   step_cap: "本轮已达步数上限，任务暂停",
+  no_progress_guard: "连续多步未改动任何文件，本轮已暂停；发送「继续」可接着做",
   thinking_unsupported: "本模型不支持关闭思考，请切回思考模式",
   docker_install: "Docker 自动安装失败，请手动安装后重试：https://www.docker.com/products/docker-desktop/",
   engine_crash: "推理引擎因显卡驱动重置退出，任务中断。请重新启动模型；若反复出现请降低上下文大小或只选独立显卡",
@@ -193,6 +199,7 @@ var FRIENDLY_EN = {
   context_overflow: "Context length exceeded. Task interrupted.",
   cancel: "Operation canceled.",
   step_cap: "Step limit reached. Task paused.",
+  no_progress_guard: "No file changes for too many consecutive steps. Turn paused — send \"continue\" to resume.",
   thinking_unsupported: "This model cannot disable reasoning. Please switch reasoning back on.",
   docker_install: "Automatic Docker installation failed. Please install Docker Desktop manually and retry: https://www.docker.com/products/docker-desktop/",
   engine_crash: "The inference engine crashed after a GPU driver reset (DeviceLost). Task interrupted. Restart the model; if it keeps happening, lower the context size or use the discrete GPU only.",

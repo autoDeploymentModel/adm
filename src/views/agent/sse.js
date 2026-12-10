@@ -2,7 +2,7 @@
 import { t as _t } from "../../i18n.js";
 import { S, invoke, listen, store } from "./store.js";
 import { api } from "./api.js";
-import { getErrorMessage, classifyError, friendlyError, ERROR_STEP_CAP, ERROR_CANCEL } from "./error.js";
+import { getErrorMessage, classifyError, friendlyError, ERROR_STEP_CAP, ERROR_NO_PROGRESS_GUARD, ERROR_CANCEL } from "./error.js";
 import { updateSendButton, updateStatusBar, startSendSafetyTimer, clearSendSafetyTimer, showError, showWarning, showInfo, showNotice, reportError, updateContextUsage } from "./ui.js";
 import { renderMessages, renderTodos, scheduleRenderMessages } from "./render.js";
 import { loadConversations, refreshMessages, refreshConversationMeta, renderConversationList, selectConversation, syncWxFollowSession } from "./session.js";
@@ -244,6 +244,9 @@ function notifyBackgroundRunError(payload, eventWsId) {
   } else if (bgInner.cancelled || classifyError(bgInner.error) === ERROR_CANCEL) {
     // 取消不是运行故障：跳过气泡（与 active workspace「本轮对话已取消」分支同语义）
     console.log("[agent] 后台工作区运行取消，跳过错误气泡:", bgInner.session_id || "");
+  } else if (classifyError(bgInner.error) === ERROR_NO_PROGRESS_GUARD) {
+    // 无写空转守卫是主动暂停，不是运行故障：用独立前缀，避免"运行出错"误导。
+    appendErrorBubble(bgInner.error, { prefix: _t("后台工作区已暂停: "), wsId: eventWsId, sessionId: bgInner.session_id });
   } else {
     appendErrorBubble(bgInner.error, { prefix: _t("后台工作区运行出错: "), wsId: eventWsId, sessionId: bgInner.session_id });
   }
@@ -505,6 +508,11 @@ function onRunCompleteSSEEvent(ev, ctx) {
     showError(_t("本轮对话已取消"));
     // 取消后状态栏切回就绪（排队接管时新运行即将开始，保持 busy 由 run_start 接管）
     if (action.status === "ready") setReadyIfIdle();
+  } else if (action.kind === "no_progress_guard") {
+    // 无写空转守卫是主动暂停，不是故障：常驻黄条提示可「继续」，不标红状态栏、
+    // 也不叠加上下文接近上限的 error hint。
+    setReadyIfIdle();
+    showNotice(friendlyError(actualData.error), "warn", true);
   } else if (action.kind === "error") {
     var ctxHint = (S.contextUsage.max > 0 && S.contextUsage.used >= S.contextUsage.max * 0.9)
       ? _t("（上下文已接近上限 ") + S.contextUsage.used + "/" + S.contextUsage.max + _t("，建议新建会话继续）") : "";
@@ -619,6 +627,9 @@ function classifyRunComplete(actualData, tookOverQueued) {
     }
     if (classifyError(ad.error) === ERROR_STEP_CAP) {
       return { kind: "step_cap", status: "ready" };
+    }
+    if (classifyError(ad.error) === ERROR_NO_PROGRESS_GUARD) {
+      return { kind: "no_progress_guard", status: "ready" };
     }
     return { kind: "error", status: "error" };
   }

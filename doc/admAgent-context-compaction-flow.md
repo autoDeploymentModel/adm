@@ -164,7 +164,7 @@
   - 远档：`Compress aggressively: keep only what the six sections ask for…`（保留率 0.15）
   - 近档：`Compress lightly: preserve exact paths, commands, error text, identifiers, pending steps…`（保留率 0.4）
 - 每档 `summaryTarget = subsetTokens × ratio`，被摘要上限夹住，下限 512，作为 `MaxTokens`。
-- 请求结构：`[system: 提示前缀 + summary.md] + 该档消息 + [user: 档位指令]`；**不带工具 schema**。请求显式携带 `reasoning_effort: none`（客户端会探测 `thinking.disabled` 变体；两者都被拒绝时去掉参数重试），避免 reasoning token 占用 `MaxTokens` 把 6 小节从尾部截断。实测 `deepseek-v4.1-flash` 24 轮：禁用时 24/24 个 tier 块 6 小节完整；不禁用时 22/24 完整，reasoning 额外占 0.5k–2k token，平均耗时高约 35%。流式 delta 直接 Append 到摘要消息并逐次 `Update`（中断也能留下已生成部分）。
+- 请求结构：`[system: 提示前缀 + summary.md] + 该档消息 + [user: 档位指令]`；**不带工具 schema**。请求显式携带 `reasoning_effort: none`（客户端会探测 `thinking.disabled` 变体；两者都被拒绝时先降级 `reasoning_effort: low`，low 也被拒才在 summarize 侧去掉参数重试），避免 reasoning token 占用 `MaxTokens` 把 6 小节从尾部截断。实测 `deepseek-v4.1-flash` 24 轮：禁用时 24/24 个 tier 块 6 小节完整；不禁用时 22/24 完整，reasoning 额外占 0.5k–2k token，平均耗时高约 35%。流式 delta 直接 Append 到摘要消息并逐次 `Update`（中断也能留下已生成部分）。
 - 未完待办：`buildSummaryPrompt(currentSession.Todos)` 把实时列表（含状态）并入**每档** user prompt，要求写进「6. 下一步」并用 `todos` 工具接力。`Session.Todos` 独立于消息历史，压缩不会清空或改写它；恢复回合开始时 `todoStateReminder` 会把未完项重新注入（`todos` 工具在目录中时），之后每 3 次变更再注入 `todoProgressReminder`，因此摘要文本即使漏写待办，状态仍不会丢。
 - 取消 → 删除摘要消息后返回；其他错误 → 摘要消息 `AddFinish(Error)` 并返回错误。
 
