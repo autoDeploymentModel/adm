@@ -667,6 +667,7 @@ var DISCARD_NOTICE_TEXT = {
   discard_reasoning_overrun: "模型思考量超出本轮上限，已丢弃该段思考并重新生成",
   discard_reasoning_timeout: "模型思考超过 300 秒仍无输出，已丢弃该段思考并重新生成",
   discard_stream_interrupted: "生成流被中断，已丢弃该段内容并重试",
+  discard_repetition: "检测到模型重复输出相同内容，已丢弃该段并尝试纠正",
 };
 // 最近一次收到服务端丢弃 token 通知的时刻（用于抑制内容兜底提示）
 var lastDiscardNoticeAt = 0;
