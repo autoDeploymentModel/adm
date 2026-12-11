@@ -21,6 +21,8 @@ export var ERROR_CONTEXT_OVERFLOW = "context_overflow"; // 上下文超出模型
 export var ERROR_CANCEL = "cancel";          // 已取消
 export var ERROR_STEP_CAP = "step_cap";      // 步数触顶（模型仍在干活但本轮预算耗尽，非故障）
 export var ERROR_NO_PROGRESS_GUARD = "no_progress_guard"; // 连续多步只读/验证未改动文件，守卫暂停本轮（可发「继续」恢复）
+export var ERROR_REPETITION_GUARD = "repetition_guard"; // 连续多步重复同一组工具调用，守卫暂停本轮（可发「继续」恢复）
+export var ERROR_JOB_WAIT_GUARD = "job_wait_guard"; // 等待后台任务轮询超限，守卫暂停本轮（任务仍在后台跑）
 export var ERROR_THINKING_UNSUPPORTED = "thinking_unsupported"; // 模型不支持关闭思考（需用户切回思考档）
 export var ERROR_DOCKER_INSTALL = "docker_install"; // Docker Desktop 自动安装失败（引导用户手动安装）
 export var ERROR_ENGINE_CRASH = "engine_crash"; // 本地推理引擎因 GPU 故障崩溃（如 Vulkan DeviceLost）
@@ -120,6 +122,15 @@ var STEP_CAP_RE = /max_steps_reached/i;
 // 无写空转守卫哨兵：服务端 errNoProgressGuard 文案固定含 "no_progress_guard"
 // （internal/agent/log_events.go 分类为 loop_guard，有单测锁定），不是 provider 故障。
 var NO_PROGRESS_GUARD_RE = /no_progress_guard/i;
+// 重复操作守卫哨兵：服务端在模型连续重复相同工具调用时结束本轮，新文案固定含
+// "repetition_guard"（旧 sidecar 为 "repetition guard"，桌面端与 sidecar 可能
+// 版本不同步，正则同时接受空格/下划线/连字符）。
+// 必须早于网络类匹配：这是主动暂停，不是 provider 故障。
+var REPETITION_GUARD_RE = /repetition[_\s-]?guard/i;
+// 后台任务等待守卫哨兵：等待超过墙钟预算或连续快速轮询超限后结束本轮，
+// 新文案固定含 "job_wait_guard"（旧 sidecar 为 "job wait guard"）；任务仍在
+// 后台运行，同样属于主动暂停。
+var JOB_WAIT_GUARD_RE = /job[_\s-]?wait[_\s-]?guard/i;
 // 思考参数不支持哨兵：服务端在 provider 拒绝 reasoning_effort=none 与
 // thinking.disabled 两种写法时返回该 token（internal/llm/client.go 的
 // "thinking mode unsupported" 分支，有单测锁定）。必须早于网络类匹配：被包裹的
@@ -154,6 +165,8 @@ export function classifyError(err) {
   var text = getErrorMessage(err);
   if (STEP_CAP_RE.test(text)) return ERROR_STEP_CAP;
   if (NO_PROGRESS_GUARD_RE.test(text)) return ERROR_NO_PROGRESS_GUARD;
+  if (REPETITION_GUARD_RE.test(text)) return ERROR_REPETITION_GUARD;
+  if (JOB_WAIT_GUARD_RE.test(text)) return ERROR_JOB_WAIT_GUARD;
   if (THINKING_UNSUPPORTED_RE.test(text)) return ERROR_THINKING_UNSUPPORTED;
   if (DOCKER_INSTALL_RE.test(text)) return ERROR_DOCKER_INSTALL;
   if (ENGINE_CRASH_RE.test(text)) return ERROR_ENGINE_CRASH;
@@ -183,6 +196,8 @@ var FRIENDLY_ZH = {
   cancel: "操作已取消",
   step_cap: "本轮已达步数上限，任务暂停",
   no_progress_guard: "连续多步未改动任何文件，本轮已暂停；发送「继续」可接着做",
+  repetition_guard: "模型连续多步重复相同的操作，本轮已暂停；发送「继续」可接着做",
+  job_wait_guard: "模型等待后台任务超过等待上限，本轮已暂停；任务仍在后台运行，发送「继续」可继续等待",
   thinking_unsupported: "本模型不支持关闭思考，请切回思考模式",
   docker_install: "Docker 自动安装失败，请手动安装后重试：https://www.docker.com/products/docker-desktop/",
   engine_crash: "推理引擎因显卡驱动重置退出，任务中断。请重新启动模型；若反复出现请降低上下文大小或只选独立显卡",
@@ -200,6 +215,8 @@ var FRIENDLY_EN = {
   cancel: "Operation canceled.",
   step_cap: "Step limit reached. Task paused.",
   no_progress_guard: "No file changes for too many consecutive steps. Turn paused — send \"continue\" to resume.",
+  repetition_guard: "The model repeated the same operations for several steps. Turn paused — send \"continue\" to resume.",
+  job_wait_guard: "The model waited on a background job past the limit. Turn paused — the job keeps running; send \"continue\" to keep waiting.",
   thinking_unsupported: "This model cannot disable reasoning. Please switch reasoning back on.",
   docker_install: "Automatic Docker installation failed. Please install Docker Desktop manually and retry: https://www.docker.com/products/docker-desktop/",
   engine_crash: "The inference engine crashed after a GPU driver reset (DeviceLost). Task interrupted. Restart the model; if it keeps happening, lower the context size or use the discrete GPU only.",

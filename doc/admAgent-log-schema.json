@@ -50,7 +50,7 @@
       "type": "object",
       "required": ["code"],
       "properties": {
-        "code": {"enum": ["provider_auth", "provider_rate_limit", "provider_timeout", "provider_unavailable", "provider_invalid_request", "provider_context_overflow", "provider_stream_interrupted", "reasoning_overrun", "tool_timeout", "tool_cancelled", "tool_permission_denied", "tool_validation", "tool_not_found", "tool_execution", "tool_loop", "max_steps", "empty_output", "compaction_failed", "stale_read", "must_read", "hook_blocked", "hook_error", "lsp_unavailable", "lsp_error", "mcp_unavailable", "mcp_error", "sse_disconnected", "server_exited", "ipc_error", "config_invalid", "config_reload_failed", "session_gone", "summarize_cooldown", "storage_error", "log_write_failed", "disk_full", "panic", "internal_error", "unknown"]},
+        "code": {"enum": ["provider_auth", "provider_rate_limit", "provider_timeout", "provider_unavailable", "provider_invalid_request", "provider_context_overflow", "provider_stream_interrupted", "reasoning_overrun", "tool_timeout", "tool_cancelled", "tool_permission_denied", "tool_validation", "tool_not_found", "tool_execution", "tool_loop", "loop_guard", "max_steps", "empty_output", "compaction_failed", "stale_read", "must_read", "hook_blocked", "hook_error", "lsp_unavailable", "lsp_error", "mcp_unavailable", "mcp_error", "sse_disconnected", "server_exited", "ipc_error", "config_invalid", "config_reload_failed", "session_gone", "summarize_cooldown", "storage_error", "log_write_failed", "disk_full", "panic", "internal_error", "unknown"]},
         "retryable": {"type": "boolean"}, "status": {"type": "integer"},
         "provider": {"type": "string"}, "text": {"type": "string", "maxLength": 500}
       },

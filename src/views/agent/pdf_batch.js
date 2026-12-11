@@ -167,7 +167,7 @@ export function registerPlans(plans, sessionId, workspaceId, firstRunId) {
 /**
  * run_complete 钩子：本会话批次运行结束后自动发送下一批。
  * @param {string} sessionId 完成运行的会话
- * @param {string} kind classifyRunComplete 的结果（ok / step_cap / no_progress_guard / cancelled / error / empty_output）
+ * @param {string} kind classifyRunComplete 的结果（ok / step_cap / no_progress_guard / repetition_guard / job_wait_guard / cancelled / error / empty_output）
  * @param {string} runId 完成的 run_id
  * @param {boolean} tookOverQueued 是否有同会话排队运行接管（此时等它结束再推进）
  */
@@ -182,7 +182,9 @@ export function onRunComplete(sessionId, kind, runId, tookOverQueued) {
     var why = kind === "cancelled" ? _t("本轮已取消，PDF 剩余批次已停止")
       : kind === "step_cap" ? _t("本轮步数触顶，PDF 剩余批次已停止")
         : kind === "no_progress_guard" ? _t("本轮因连续无写暂停，PDF 剩余批次已停止")
-          : _t("本轮出错，PDF 剩余批次已停止");
+          : kind === "repetition_guard" ? _t("本轮因重复操作暂停，PDF 剩余批次已停止")
+            : kind === "job_wait_guard" ? _t("本轮因等待后台任务超限暂停，PDF 剩余批次已停止")
+              : _t("本轮出错，PDF 剩余批次已停止");
     abort(why);
     return;
   }

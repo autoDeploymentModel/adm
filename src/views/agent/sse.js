@@ -2,7 +2,7 @@
 import { t as _t } from "../../i18n.js";
 import { S, invoke, listen, store } from "./store.js";
 import { api } from "./api.js";
-import { getErrorMessage, classifyError, friendlyError, ERROR_STEP_CAP, ERROR_NO_PROGRESS_GUARD, ERROR_CANCEL } from "./error.js";
+import { getErrorMessage, classifyError, friendlyError, ERROR_STEP_CAP, ERROR_NO_PROGRESS_GUARD, ERROR_REPETITION_GUARD, ERROR_JOB_WAIT_GUARD, ERROR_CANCEL } from "./error.js";
 import { updateSendButton, updateStatusBar, startSendSafetyTimer, clearSendSafetyTimer, showError, showWarning, showInfo, showNotice, reportError, updateContextUsage } from "./ui.js";
 import { renderMessages, renderTodos, scheduleRenderMessages } from "./render.js";
 import { loadConversations, refreshMessages, refreshConversationMeta, renderConversationList, selectConversation, syncWxFollowSession } from "./session.js";
@@ -40,6 +40,21 @@ var RUN_COMPLETE_FALLBACK_DELAY_MS = 15000;
 var RUN_COMPLETE_FALLBACK_MAX_TRIES = 4;
 var runCompleteFallbackTimer = null;
 var runCompleteFallbackTries = 0;
+// 暂停守卫的 agent_event 错误由 run_complete 分支统一展示。若 run_complete
+// 丢失，下面的兜底收尾用这里缓存的文案补一条黄色提示，避免静默停止。
+var suppressedGuardNotices = {};
+function rememberSuppressedGuardNotice(sessionId, runId, err) {
+  if (!sessionId) return;
+  suppressedGuardNotices[sessionId] = { runId: runId || "", err: err };
+  if (Object.keys(suppressedGuardNotices).length > 20) suppressedGuardNotices = {};
+}
+function takeSuppressedGuardNotice(sessionId, runId) {
+  var n = sessionId && suppressedGuardNotices[sessionId];
+  if (!n) return null;
+  if (runId && n.runId && n.runId !== runId) return null;
+  delete suppressedGuardNotices[sessionId];
+  return n.err;
+}
 
 function clearRunCompleteFallback() {
   if (runCompleteFallbackTimer) { clearTimeout(runCompleteFallbackTimer); runCompleteFallbackTimer = null; }
@@ -123,6 +138,10 @@ function scheduleRunCompleteFallbackCheck(wsId, sessionId, runId) {
     log.warn("SSE", "run_complete 未到达且服务端已空闲，兜底收尾 session=" + sessionId + " run=" + (runId || ""));
     var fallbackDecisionMode = S.runStats && S.runStats.sessionId === sessionId ? S.runStats.decisionMode : null;
     store.completeRun(wsId, sessionId);
+    // run_complete 丢失时，暂停守卫的原因只能靠 agent_event 缓存补提示，
+    // 否则用户看到的是无说明的静默停止。
+    var guardErr = takeSuppressedGuardNotice(sessionId, runId);
+    if (guardErr) showNotice(friendlyError(guardErr), "warn", true);
     // run_complete 丢失的兜底收尾同样要推进 PDF 批次泵（见 pdf_batch.js）
     reconcilePdfBatching();
     updateSendButton();
@@ -244,8 +263,10 @@ function notifyBackgroundRunError(payload, eventWsId) {
   } else if (bgInner.cancelled || classifyError(bgInner.error) === ERROR_CANCEL) {
     // 取消不是运行故障：跳过气泡（与 active workspace「本轮对话已取消」分支同语义）
     console.log("[agent] 后台工作区运行取消，跳过错误气泡:", bgInner.session_id || "");
-  } else if (classifyError(bgInner.error) === ERROR_NO_PROGRESS_GUARD) {
-    // 无写空转守卫是主动暂停，不是运行故障：用独立前缀，避免"运行出错"误导。
+  } else if (classifyError(bgInner.error) === ERROR_NO_PROGRESS_GUARD ||
+    classifyError(bgInner.error) === ERROR_REPETITION_GUARD ||
+    classifyError(bgInner.error) === ERROR_JOB_WAIT_GUARD) {
+    // 循环守卫是主动暂停，不是运行故障：用独立前缀，避免"运行出错"误导。
     appendErrorBubble(bgInner.error, { prefix: _t("后台工作区已暂停: "), wsId: eventWsId, sessionId: bgInner.session_id });
   } else {
     appendErrorBubble(bgInner.error, { prefix: _t("后台工作区运行出错: "), wsId: eventWsId, sessionId: bgInner.session_id });
@@ -457,6 +478,8 @@ function onRunCompleteSSEEvent(ev, ctx) {
     console.log("[agent] 忽略迟到的 run_complete:", actualData.run_id || sid);
     return;
   }
+  // 正常到达的 run_complete 会走下面的暂停分支展示提示，缓存不再需要。
+  takeSuppressedGuardNotice(sid, actualData.run_id || "");
   // 非子 Agent 的当前会话 run_complete 到达：解除丢失兜底。
   // 注意必须放在 $$ 判断之后：子 Agent 完成事件可能晚于父 agent_finished 到达，
   // 若提前解除，父运行的布防会被误清，本轮完成事件丢失时将失去兜底。
@@ -508,8 +531,8 @@ function onRunCompleteSSEEvent(ev, ctx) {
     showError(_t("本轮对话已取消"));
     // 取消后状态栏切回就绪（排队接管时新运行即将开始，保持 busy 由 run_start 接管）
     if (action.status === "ready") setReadyIfIdle();
-  } else if (action.kind === "no_progress_guard") {
-    // 无写空转守卫是主动暂停，不是故障：常驻黄条提示可「继续」，不标红状态栏、
+  } else if (action.kind === "no_progress_guard" || action.kind === "repetition_guard" || action.kind === "job_wait_guard") {
+    // 循环守卫是主动暂停，不是故障：常驻黄条提示可「继续」，不标红状态栏、
     // 也不叠加上下文接近上限的 error hint。
     setReadyIfIdle();
     showNotice(friendlyError(actualData.error), "warn", true);
@@ -631,6 +654,12 @@ function classifyRunComplete(actualData, tookOverQueued) {
     if (classifyError(ad.error) === ERROR_NO_PROGRESS_GUARD) {
       return { kind: "no_progress_guard", status: "ready" };
     }
+    if (classifyError(ad.error) === ERROR_REPETITION_GUARD) {
+      return { kind: "repetition_guard", status: "ready" };
+    }
+    if (classifyError(ad.error) === ERROR_JOB_WAIT_GUARD) {
+      return { kind: "job_wait_guard", status: "ready" };
+    }
     return { kind: "error", status: "error" };
   }
   if (ad.empty_output) {
@@ -693,9 +722,18 @@ function onAgentEventSSEEvent(ev) {
     armRunCompleteFallback((S.activeRun && S.activeRun.workspaceId) || S.activeWsId, actualData.session_id || "", actualData.run_id || "");
   }
   if (actualData && actualData.error) {
-    if (classifyError(actualData.error) === ERROR_STEP_CAP) {
-      // 步数触顶：服务端会同时发 agent_event error + run_complete error（与输出退化
-      // 场景同机制），提示统一由 run_complete 分支的决策卡呈现，这里不弹错误气泡
+    var agentErrCls = classifyError(actualData.error);
+    if (agentErrCls === ERROR_STEP_CAP) {
+      // 步数触顶：服务端会同时发 agent_event error + run_complete error，
+      // 提示统一由 run_complete 分支的决策卡呈现，这里不弹错误气泡
+      return;
+    }
+    if (agentErrCls === ERROR_NO_PROGRESS_GUARD || agentErrCls === ERROR_REPETITION_GUARD ||
+      agentErrCls === ERROR_JOB_WAIT_GUARD) {
+      // 循环守卫：run_complete 分支展示黄色暂停条；缓存一份给丢失兜底路径。
+      if (S.isSending && S.activeRun && S.activeRun.sessionId === actualData.session_id) {
+        rememberSuppressedGuardNotice(actualData.session_id, actualData.run_id, actualData.error);
+      }
       return;
     }
     console.warn("[agent] agent_event 错误:", JSON.stringify(actualData).substring(0, 500));
