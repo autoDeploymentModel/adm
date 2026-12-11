@@ -30,6 +30,7 @@
 | --- | --- |
 | 前端 `src/`、`jsconfig`、类型声明 | `pnpm typecheck` |
 | `admAgent/` Go 代码 | 在 `admAgent/` 内 `go build ./...` + `go test ./internal/... -count=1`；单测用 `-run 'TestName'` |
+| 配置结构 / `json` 或 `jsonschema` tag / provider 类型（`internal/config/config.go`、`protocol.go`、`discover`） | 在 `admAgent/` 内 `go run . schema > schema.json`（生成产物，勿手改）；随后 `go test ./internal/cmd/ -run 'TestSchema' -count=1` |
 | Go 改动要在 ADM 内生效 | `admAgent/build.ps1` → `pnpm agent:push`（重编并推送 sidecar，缺一不生效） |
 | agent 行为回归 | `admAgent/scripts/eval.sh` / `eval.ps1`（手动，退出码 0 通过 / 1 回归 / 2 跳过）；判分器自测 `go test ./internal/eval/ -count=1` |
 | Rust / 打包 / CI | `pnpm tauri build`；跨平台 `pnpm tauri:build:windows` / `:macos` / `:linux` |
