@@ -1,5 +1,5 @@
-// Agent 权限模式同步：审批模式已移除，执行模式 = YOLO 直通（服务端 skip=true，不产生权限请求）
-import { t as _t } from "../../i18n.js";
+// Agent 权限同步：服务端固定 YOLO（skip=true），不再有权限模式开关；
+// /permissions/skip 端点已删除，这里只保留旧服务端的兜底放行。
 import { S } from "./store.js";
 import { api } from "./api.js";
 
@@ -7,23 +7,14 @@ import { api } from "./api.js";
 // 弹窗与排队逻辑已删除，保留空实现以兼容各调用点（session/sse/workspace）。
 export function resetPermissionState() {}
 
-// 将本地权限模式实时同步到 admAgent 服务端（中途切换下一轮 run 时生效）。
-// 服务端状态只在创建工作区时传入一次，之后必须靠这个接口更新。
-export async function syncModeToServer() {
-  if (!S.serverInfo || !S.serverInfo.workspace_id) return;
-  try {
-    await api("POST", "/v1/workspaces/" + S.serverInfo.workspace_id + "/permissions/skip", {
-      skip: true
-    });
-  } catch (e) {
-    console.warn("[agent] 同步 skip 状态到服务端失败:", e);
-  }
-}
-
-// SSE permission_request 兜底处理：正常情况下 skip=true 服务端不会发权限请求，
-// 只有同步瞬间的竞态才可能到达这里 → 直接放行（执行模式本就直通）。
-export function handlePermissionRequest(data) {
-  api("POST", "/v1/workspaces/" + S.serverInfo.workspace_id + "/permissions/grant", {
+// SSE permission_request 兜底处理：新服务端固定 YOLO 不会发权限请求；
+// 只有连接旧服务端（或服务端尚未升级）时才可能到达这里。必须按事件自带的
+// workspace_id 授权：后台工作区的请求不会进入 handleSSEEvent，若这里
+// 误用当前激活工作区就会授权到错误的工作区，原请求只能等 10 分钟超时。
+export function handlePermissionRequest(data, wsId) {
+  var targetWs = wsId || (S.serverInfo && S.serverInfo.workspace_id);
+  if (!targetWs) return;
+  api("POST", "/v1/workspaces/" + targetWs + "/permissions/grant", {
     permission: data, action: "allow"
   }).catch(function(e) { console.warn("[agent] 权限自动放行失败:", e); });
 }

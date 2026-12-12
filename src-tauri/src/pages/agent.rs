@@ -3227,7 +3227,7 @@ fn summarize_sse_event(payload: &serde_json::Value) -> Option<String> {
                 None
             }
         }
-        // 权限请求 / 结果：Plan/Yolo 下一般直通，出现即值得记。
+        // 权限请求 / 结果：服务端固定 YOLO 后一般直通，出现即值得记。
         "permission_request" => Some(format!("< permission_request tool={} session={}", field("tool_name"), field("session_id"))),
         "permission_notification" => Some(format!("< permission_notification granted={}", field("granted"))),
         // session 快照（context_tokens/is_busy 每次 token 变化都推）、file/lsp/

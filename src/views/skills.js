@@ -888,7 +888,7 @@ async function refreshData() {
         const matched = arr.find(function (w) { return w.path === workdir; });
         wsId = matched ? matched.id : "";
         if (!wsId && workdir) {
-          const nw = await api("POST", "/v1/workspaces", { path: workdir, yolo: true });
+          const nw = await api("POST", "/v1/workspaces", { path: workdir });
           wsId = nw && nw.id ? nw.id : "";
         }
       }

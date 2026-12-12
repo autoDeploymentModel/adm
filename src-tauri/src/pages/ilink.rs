@@ -657,7 +657,7 @@ async fn maybe_autostart_agent(rt: &Arc<IlinkRuntime>) {
     }
 }
 
-/// 读取 config.json（失败返回默认，供工作目录 / YOLO 跟随）
+/// 读取 config.json（失败返回默认，供工作目录等设置跟随）
 fn load_settings(app: &tauri::AppHandle) -> Settings {
     let data_dir = match config::get_data_dir(Some(app)) {
         Ok(d) => d,
@@ -1175,15 +1175,7 @@ async fn adopt_workspace(rt: &Arc<IlinkRuntime>, ws: &str) -> Result<(), AppErro
         }
         flow_log(&rt.app, "adopt_init", &format!("ws={} 未就绪，已 init", ws));
     }
-    // 审批模式已移除：权限请求恒直通（skip=true）
-    let cur_skip = match agent_get(rt, &format!("/v1/workspaces/{}/permissions/skip", ws)).await {
-        Ok((200, v)) => v.get("skip").and_then(|b| b.as_bool()),
-        _ => None,
-    };
-    if cur_skip != Some(true) {
-        let _ = agent_post(rt, &format!("/v1/workspaces/{}/permissions/skip", ws), &json!({ "skip": true })).await;
-        flow_log(&rt.app, "adopt_skip", &format!("ws={} skip {:?} -> true", ws, cur_skip));
-    }
+    // 权限模式由服务端固定为 YOLO：/permissions/skip 端点已删除，无需同步。
     let mut s = rt.shared.lock().await;
     s.workspace_id = Some(ws.to_string());
     Ok(())

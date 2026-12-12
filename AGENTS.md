@@ -69,6 +69,7 @@
 - [`doc/admAgent-undo-anchor-plan.md`](doc/admAgent-undo-anchor-plan.md) — 每轮 / 跨轮撤销（**待审核，未落地**）
 - [`doc/admAgent-browser-tool-plan.md`](doc/admAgent-browser-tool-plan.md) — 浏览器操作与调试工具：服务端内置 `browser` 工具 + CDP（**待审核，未落地**）
 - [`doc/admAgent-ai-logging-plan.md`](doc/admAgent-ai-logging-plan.md) — 双 JSONL 文件日志系统实施规格：`adm-desktop.jsonl` / `admAgent.jsonl`（已落地；schema 见 `doc/admAgent-log-schema.json`）
+- [`doc/admAgent-reasoning-lazy-render-plan.md`](doc/admAgent-reasoning-lazy-render-plan.md) — 推理内容前端懒渲染：思考期只显示摘要、展开时才建 DOM；设置「实时思考」可切回实时模式（已落地）
 
 ## 4. 代码地图
 

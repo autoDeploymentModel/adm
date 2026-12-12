@@ -1,5 +1,5 @@
 // 消息渲染（增量 DOM 对齐）与 Todo 列表
-import { t as _t } from "../../i18n.js";
+import { t as _t, tV } from "../../i18n.js";
 import { S, store } from "./store.js";
 import { renderMarkdown, formatTime, splitSystemInfo, isFullyAtBottom } from "./utils.js";
 import { updateScrollBottomBtn, reportError, updateSessionStats } from "./ui.js";
@@ -239,6 +239,78 @@ function flushMarkdownText(pe, st) {
     pe.innerHTML = renderMarkdown(text);
     ref._admMdFence = endsInOpenFence(text);
   }
+}
+
+// ===== 推理内容懒渲染 =====
+// 默认（设置「实时思考」关闭）：思考期间只显示摘要，正文延后到用户展开时才构建；
+// 开启设置后回到旧行为（思考时自动展开 + 逐字追加）。方案见
+// doc/admAgent-reasoning-lazy-render-plan.md。
+function liveReasoningEnabled() {
+  return !!(S.settings && S.settings.agent_live_reasoning === true);
+}
+
+// 更新推理摘要：思考中不显示字数；结束后显示「思考过程 · N 字」。
+// 只有状态/字数变化才写 DOM，流式 delta 不会反复写摘要。
+function updateReasoningSummary(details) {
+  var ref = /** @type {any} */ (details);
+  var st = ref._admThink;
+  var summary = ref._admSummary;
+  if (!st || !summary) return;
+  var kind = st.thinking ? "thinking" : (st.text ? "done" : "empty");
+  // 思考中摘要文案恒定，不随 delta 重算；结束后按字数变化更新
+  if (st.summaryKind === kind && (kind === "thinking" || st.summaryLen === st.text.length)) return;
+  st.summaryKind = kind;
+  st.summaryLen = st.text.length;
+  var text;
+  if (kind === "thinking") text = "💭 " + _t("正在思考中…");
+  else if (kind === "empty") text = "💭 " + _t("推理过程");
+  else text = "💭 " + tV("思考过程 · {n} 字", { n: st.text.length.toLocaleString() });
+  if (summary.textContent !== text) summary.textContent = text;
+  details.classList.toggle("msg-reasoning-empty", kind === "empty");
+}
+
+// 按需构建推理正文。built 且非 dirty 时直接复用；用户收起后的增量只置 dirty，
+// 再次展开时用最新全文重建（避免收起期间继续排版长文本）。
+function ensureReasoningBody(details) {
+  var ref = /** @type {any} */ (details);
+  var st = ref._admThink;
+  if (!st || (st.built && !st.dirty)) return;
+  var body = ref._admBody;
+  if (!body) {
+    body = document.createElement("div");
+    body.className = "msg-reasoning-body";
+    details.appendChild(body);
+    ref._admBody = body;
+  }
+  var text = st.text || "";
+  var bodyRef = /** @type {any} */ (body);
+  if (st.thinking) {
+    // 纯思考期走纯文本：推理正文里 Markdown 触发字符密集，整段渲染会反复重排/闪屏
+    body.textContent = text;
+    bodyRef._admMdPlain = true;
+    bodyRef._admMdFence = false;
+  } else {
+    body.innerHTML = renderMarkdown(text);
+    bodyRef._admMdPlain = false;
+    bodyRef._admMdFence = endsInOpenFence(text);
+  }
+  bodyRef._admMdText = text;
+  st.built = true;
+  st.dirty = false;
+}
+
+// 设置切换：实时思考开启时，把当前仍在思考的推理块补建正文并展开，
+// 避免等到下一个 delta 才生效（关闭时不销毁已展开内容，见方案文档）。
+export function applyLiveReasoningMode() {
+  if (!liveReasoningEnabled()) return;
+  var area = document.getElementById("agent-msg-area");
+  if (!area) return;
+  area.querySelectorAll("details.msg-reasoning").forEach(function(d) {
+    var st = /** @type {any} */ (d)._admThink;
+    if (!st || !st.thinking) return;
+    /** @type {HTMLDetailsElement} */ (d).open = true;
+    ensureReasoningBody(d);
+  });
 }
 
 // ===== 消息渲染 =====
@@ -913,7 +985,11 @@ function alignMessagesInContainer(container, items, allowDecision, decisionCardK
         if (/** @type {any} */ (el)._admDetailsState) {
           fresh.querySelectorAll("details.msg-reasoning[data-key]").forEach(function(d) {
             var us = /** @type {any} */ (el)._admDetailsState[d.getAttribute("data-key")];
-            if (us !== undefined) /** @type {HTMLDetailsElement} */ (d).open = us;
+            if (us !== undefined) {
+              /** @type {HTMLDetailsElement} */ (d).open = us;
+              // 重建后的推理块正文是空的：恢复为展开时必须补建，否则展开后空白
+              if (us) ensureReasoningBody(d);
+            }
           });
         }
         fresh.querySelectorAll("details[data-key]").forEach(function(d) { if (openKeys[d.getAttribute("data-key")]) /** @type {HTMLDetailsElement} */ (d).open = true; });
@@ -1158,38 +1234,43 @@ function updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKe
         scheduleMarkdownText(pe, d.text || "");
         break;
       case "reasoning":
-        // 推理正文的渲染模式随思考状态切换：
-        //   纯思考流式（box 展开、用户正在看）→ 纯文本追加，不做 Markdown 解析。
-        //   原因：推理正文里 ` * _ > 等 Markdown 触发字符很密集，若走 Markdown 节流，
-        //   几乎每个 80ms 窗口都要整段 innerHTML 重建（旧实现），大段斜体文本反复
-        //   重排/重绘即表现为推理容器框闪屏；纯文本追加只让一个文本节点变长。
-        //   思考结束（开始正文 / 工具调用收尾 / finish）→ 一次性转 Markdown（通常与
-        //   折叠同时发生，不可见；用户手动展开时只重排一次）。
-        var rcEl = pe.lastElementChild;
+        // 推理正文默认懒渲染：思考期只更新摘要，正文等到用户展开才建；
+        // 设置「实时思考」开启时回到旧行为（思考时自动展开 + 逐字追加）。
+        // 正文渲染模式仍随思考状态切换：思考期纯文本追加（Markdown 触发字符密集，
+        // 整段渲染会反复重排/闪屏），思考结束一次性转 Markdown。
         var thinkingNow = msgThinkingOpen(msg.parts);
-        if (rcEl && rcEl.tagName !== "SUMMARY") {
-          var thinkingText = d.thinking || "";
-          var rcRef = /** @type {any} */ (rcEl);
-          if (rcRef._admMdPlain && !thinkingNow) {
-            cancelScheduledMarkdown(rcEl);
-            rcRef._admMdPlain = false;
-            rcRef._admMdText = thinkingText;
-            rcRef._admMdFence = endsInOpenFence(thinkingText);
-            rcEl.innerHTML = renderMarkdown(thinkingText);
-          } else {
-            // 仅当 DOM 仍是纯文本（空或单个文本节点）才进入纯文本模式，
-            // 避免把后续增量追加进已有 Markdown 结构里
-            var plainDom = rcEl.childNodes.length === 0 ||
-              (rcEl.childNodes.length === 1 && rcEl.firstChild && rcEl.firstChild.nodeType === 3);
-            rcRef._admMdPlain = thinkingNow && plainDom;
-            scheduleMarkdownText(rcEl, thinkingText);
-          }
-        }
-        // 结构未变的就地更新不会触发全量重建，思考状态转换时在此同步折叠/展开；
-        // 用户已有手动选择（msg 级状态表）则不覆盖
+        var peRef = /** @type {any} */ (pe);
+        var think = peRef._admThink;
+        if (!think) return false;
+        think.text = d.thinking || "";
+        think.thinking = thinkingNow;
+        updateReasoningSummary(pe);
         var rKey = el.getAttribute("data-msgid") + ":" + i;
         var rState = el._admDetailsState ? el._admDetailsState[rKey] : undefined;
-        if (rState === undefined) pe.open = thinkingNow;
+        if (liveReasoningEnabled()) {
+          if (!think.built) ensureReasoningBody(pe);
+          if (rState === undefined) pe.open = thinkingNow;
+        }
+        if (!think.built) { think.dirty = true; break; }
+        if (!pe.open) { think.dirty = true; break; }
+        var rcEl = peRef._admBody;
+        if (!rcEl) { think.dirty = true; break; }
+        var rcRef = /** @type {any} */ (rcEl);
+        if (rcRef._admMdPlain && !thinkingNow) {
+          // 思考结束且正文已展开：一次性转 Markdown（与旧行为一致）
+          cancelScheduledMarkdown(rcEl);
+          rcRef._admMdPlain = false;
+          rcRef._admMdText = think.text;
+          rcRef._admMdFence = endsInOpenFence(think.text);
+          rcEl.innerHTML = renderMarkdown(think.text);
+        } else {
+          // 仅当 DOM 仍是纯文本（空或单个文本节点）才进入纯文本模式，
+          // 避免把后续增量追加进已有 Markdown 结构里
+          var plainDom = rcEl.childNodes.length === 0 ||
+            (rcEl.childNodes.length === 1 && rcEl.firstChild && rcEl.firstChild.nodeType === 3);
+          rcRef._admMdPlain = thinkingNow && plainDom;
+          scheduleMarkdownText(rcEl, think.text);
+        }
         break;
       case "tool_call":
         var ts = pe.firstElementChild; // summary
@@ -1375,38 +1456,35 @@ function buildPartElement(part, partIdx, role, msgKey, msgEl, thinkingOpen, resu
       var details = document.createElement("details");
       details.className = "msg-reasoning";
       details.setAttribute("data-key", partKey);
-      // 默认：仅当消息处于“纯思考中”状态（无正文、无 finish part）才展开，
-      // 其余（思考结束开始写正文 / 已完成 / 历史）折叠；用户手动 toggle 过则采用用户选择
+      // 默认折叠（用户手动 toggle 过则沿用其选择）；仅设置「实时思考」开启时
+      // 按思考状态自动展开。正文不在构建期创建，用户展开时由 ensureReasoningBody 生成。
       var userState = msgEl && msgEl._admDetailsState ? msgEl._admDetailsState[partKey] : undefined;
-      details.open = (userState !== undefined) ? userState : thinkingOpen;
+      var liveReasoning = liveReasoningEnabled();
+      details.open = (userState !== undefined) ? userState : (liveReasoning && !!thinkingOpen);
+      var detailsRef = /** @type {any} */ (details);
+      detailsRef._admThink = {
+        text: partData.thinking || "",
+        thinking: !!thinkingOpen,
+        built: false,
+        dirty: true,
+        summaryKind: "",
+        summaryLen: -1
+      };
+      detailsRef._admSummary = document.createElement("summary");
+      detailsRef._admSummary.className = "msg-reasoning-summary";
+      details.appendChild(detailsRef._admSummary);
+      updateReasoningSummary(details);
       (function(d, key, mEl) {
         d.addEventListener("toggle", function() {
-          if (!mEl) return;
-          if (!mEl._admDetailsState) mEl._admDetailsState = {};
-          mEl._admDetailsState[key] = d.open;
+          if (mEl) {
+            if (!mEl._admDetailsState) mEl._admDetailsState = {};
+            mEl._admDetailsState[key] = d.open;
+          }
+          if (d.open) ensureReasoningBody(d);
         });
       })(details, partKey, msgEl);
-      var summary = document.createElement("summary");
-      summary.textContent = "💭 " + _t("推理过程");
-      summary.style.cssText = "cursor:pointer;font-size:12px;color:var(--c-text-3);";
-      details.appendChild(summary);
-      var reasoningContent = document.createElement("div");
-      reasoningContent.style.cssText = "padding:8px;color:var(--c-text-3);font-style:italic;font-size:12px;white-space:pre-wrap;";
-      var reasoningText = partData.thinking || "";
-      var reasoningRef = /** @type {any} */ (reasoningContent);
-      // 纯思考流式（框展开）按纯文本渲染，思考结束后才做 Markdown 解析；
-      // 历史 / 已结束的推理直接按 Markdown 渲染
-      if (thinkingOpen) {
-        reasoningContent.textContent = reasoningText;
-        reasoningRef._admMdPlain = true;
-        reasoningRef._admMdFence = false;
-      } else {
-        reasoningContent.innerHTML = renderMarkdown(reasoningText);
-        reasoningRef._admMdPlain = false;
-        reasoningRef._admMdFence = endsInOpenFence(reasoningText);
-      }
-      reasoningRef._admMdText = reasoningText;
-      details.appendChild(reasoningContent);
+      // 实时模式与“恢复为展开”的节点立即构建；默认懒渲染下保持空正文。
+      if (liveReasoning || details.open) ensureReasoningBody(details);
       return details;
 
     case "tool_call":

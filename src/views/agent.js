@@ -9,10 +9,9 @@ import { api } from "./agent/api.js";
 import { generateUUID, isFullyAtBottom, autoResize, $input, modelContextWindow } from "./agent/utils.js";
 import { updateStatusBar, updateContextUsage, updateSendButton, exitManualScrollMode, startSendSafetyTimer, clearSendSafetyTimer, showError, showWarning, showInfo, showConfirm, showCopyPasteMenu, updateScrollBottomBtn, reportError, showInitProgress, hideInitProgress } from "./agent/ui.js";
 import { loadConversations, selectConversation, newConversation, clearAllConversations, toggleOutlinePanel, setOutlinePanelOpen, renderConversationList } from "./agent/session.js";
-import { syncWorkingIndicator, onAreaScroll, scrollChatToBottom, beginSelectGuard, endSelectGuard, resetSelectGuard } from "./agent/render.js";
+import { syncWorkingIndicator, onAreaScroll, scrollChatToBottom, beginSelectGuard, endSelectGuard, resetSelectGuard, renderMessages, applyLiveReasoningMode } from "./agent/render.js";
 import { sendMessage, cancelCurrentRun, sendMessageWithFiles } from "./agent/send.js";
 import { setupSSEListener, cancelScheduledLoadTools, cancelRunCompleteFallback, cancelDiscardFallback } from "./agent/sse.js";
-import { syncModeToServer } from "./agent/permission.js";
 import { loadTools, activateToolsTab } from "./agent/tools.js";
 import { switchModel, refreshServerProviders, resolveAgentModel, updateModelDropdown, updateModelBtn, refreshAgentInfo, setAddCloudModelHandler, reconcileAgentModelOnStartup, adoptServerModelFromInfo } from "./agent/model.js";
 import { enableAutoCompact, updateWorkspaceSelector, toggleWorkDirDropdown, closeWorkDirDropdown, validateWorkDirs } from "./agent/workspace.js";
@@ -181,9 +180,7 @@ async function _doInit(seq) {
           console.warn("[agent] 获取 agentInfo 失败:", e);
         }
       })(),
-      // 把本地权限模式（skip 直通）同步到服务端（复用已有工作区时服务端保留的是旧状态，可能与本地不一致）
-      // + 全局默认开启自动压缩（Compact 模式）
-      syncModeToServer().catch(function(e) { console.warn("[agent] syncModeToServer 失败:", e); }),
+      // 全局默认开启自动压缩（Compact 模式）；权限模式由服务端固定 YOLO，无需同步。
       enableAutoCompact().catch(function(e) { console.warn("[agent] enableAutoCompact 失败:", e); }),
     ]);
   }
@@ -263,7 +260,6 @@ async function setupWorkspace(workdir) {
         if (!S.workspaceInfo) {
           const newWs = await api("POST", "/v1/workspaces", {
             path: workdir,
-            yolo: true, // 审批模式已移除：权限请求直通
             client_id: S.clientId
           });
           S.workspaceInfo = { id: newWs.id, path: newWs.path, name: newWs.path.split(/[\\/]/).pop() };
@@ -534,7 +530,7 @@ function bindEvents() {
 
   // 设置项即时生效：任一字段变更立即应用并持久化（无保存/取消按钮）。
   // 推理强度已移到工具栏模型选择右侧（reasoning.js 自行处理改值+推送）
-  ["settings-debug-logging", "settings-temperature", "settings-vision-model", "settings-allow-all-tools", "settings-browser-enabled", "settings-browser-headless"].forEach(function(id) {
+  ["settings-debug-logging", "settings-temperature", "settings-vision-model", "settings-allow-all-tools", "settings-browser-enabled", "settings-browser-headless", "settings-live-reasoning"].forEach(function(id) {
     $input(id).addEventListener("change", applySettings);
   });
 
@@ -576,6 +572,10 @@ function bindEvents() {
     S.settings.agent_browser_enabled = $input("settings-browser-enabled").checked;
     // 无头浏览器模式：写入 config.json 的 agent_browser_headless，由 Rust 同步到 admAgent 的 browser.headless
     S.settings.agent_browser_headless = $input("settings-browser-headless").checked;
+    // 实时思考：默认关（推理正文懒渲染，展开时才建 DOM），开启后恢复思考时自动展开 + 逐字追加
+    var liveReasoning = $input("settings-live-reasoning").checked;
+    var liveReasoningChanged = liveReasoning !== (S.settings.agent_live_reasoning === true);
+    S.settings.agent_live_reasoning = liveReasoning;
     // 调试模式：先同步后端开关（实时生效 + 开启时首次截断日志），再随 settings 持久化。
     // 后端切换失败（如日志文件创建失败）时必须回滚状态，否则会把 debug_logging=true
     // 写盘，造成“勾选着、配置为开、实际没记录”的假开启态（且跨重启延续）。
@@ -591,6 +591,10 @@ function bindEvents() {
       reportError(e, { prefix: _t("开启调试日志失败: ") });
     }
     await saveSettings();
+    if (liveReasoningChanged) {
+      renderMessages();
+      applyLiveReasoningMode();
+    }
     updateModelBtn();
     var selectedKey = S.settings.agent_default_provider || "local";
     var resolved = resolveAgentModel(selectedKey);

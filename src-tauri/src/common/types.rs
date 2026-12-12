@@ -159,6 +159,11 @@ pub agent_browser_enabled: Option<bool>,
 /// Chrome/Chromium 会显示窗口，同步写入 admAgent.json 的 browser.headless。
 #[serde(default, skip_serializing_if = "Option::is_none")]
 pub agent_browser_headless: Option<bool>,
+/// 推理内容是否实时渲染：默认关闭（None = false）。关闭时思考期间只显示摘要，
+/// 用户展开推理块时才建 DOM；开启后恢复思考时自动展开 + 逐字追加。
+/// 只影响桌面端渲染，不同步 admAgent.json。
+#[serde(default, skip_serializing_if = "Option::is_none")]
+pub agent_live_reasoning: Option<bool>,
 /// 桌面端模型配置（model/reasoning/temperature）尚未成功推送到 Agent 服务端。
 /// 启动时仅在该标志为 true 时回推；否则以服务端 model_cfg 为准。
 #[serde(default)]

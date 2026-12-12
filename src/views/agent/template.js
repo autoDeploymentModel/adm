@@ -860,6 +860,21 @@ export const template = `
     border-bottom-right-radius: 2px;
   }
 
+  /* 推理块：摘要常显，正文默认不建，展开时才由 ensureReasoningBody 生成 */
+  .msg-reasoning-summary {
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--c-text-3);
+  }
+  .msg-reasoning-body {
+    padding: 8px;
+    color: var(--c-text-3);
+    font-style: italic;
+    font-size: 12px;
+    white-space: pre-wrap;
+  }
+  .msg-reasoning.msg-reasoning-empty { display: none; }
+
   .msg.assistant {
     background: var(--c-raise-2);
     color: var(--c-text);
@@ -2185,6 +2200,16 @@ export const template = `
               <span>${_t("不显示浏览器窗口")}</span>
             </div>
             <div class="param-desc">${_t("默认开启：agent 在后台使用无头浏览器调试网页，不弹窗口；关闭后下一次启动浏览器会显示窗口，便于围观操作过程。写入 admAgent.json 的 browser.headless，仅影响新启动的浏览器会话")}</div>
+          </div>
+        </div>
+        <div class="param-row">
+          <div class="param-label">${_t("实时思考")}</div>
+          <div class="param-input">
+            <div class="checkbox-wrap">
+              <input type="checkbox" id="settings-live-reasoning">
+              <span>${_t("思考时自动展开并实时显示推理内容")}</span>
+            </div>
+            <div class="param-desc">${_t("默认关闭：思考期间只显示“正在思考中…”，点击展开时才渲染推理内容；开启后恢复思考时自动展开与逐字追加（长思考会明显增加渲染开销）")}</div>
           </div>
         </div>
       </div>

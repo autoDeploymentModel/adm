@@ -116,7 +116,7 @@ GUI 客户端通过 `GET /v1/workspaces/{id}/events` 订阅 Server-Sent Events�
 |-----------|-------------------|------|
 | `lsp_event` | `LSPEvent` | LSP 状态/诊断变更 |
 | `mcp_event` | `MCPEvent` | MCP 客户端状态变更 |
-| `permission_request` | `PermissionRequest` | 权限请求（等待用户授权） |
+| `permission_request` | `PermissionRequest` | 权限请求（固定 YOLO 下不再产生；仅旧服务端兼容） |
 | `permission_notification` | `PermissionNotification` | 权限处理结果通知 |
 | `message` | `Message` | 消息创建/更新/删除 |
 | `session` | `Session` | 会话创建/更新/删除 |
@@ -202,7 +202,7 @@ Agent 运行过程中产生的事件，包括错误、响应和摘要通知。
 
 #### PermissionRequest（权限请求）
 
-当 Agent 执行需要用户授权的操作时，会通过此事件通知 GUI 弹出权限确认对话框。
+服务端固定 YOLO 后正常不会发出此事件；连接旧服务端时，GUI 应按事件自带的 workspace_id 自动授权（后台工作区也处理），避免阻塞到工具超时。
 
 ```json
 {
@@ -491,7 +491,6 @@ GET /v1/workspaces
   {
     "id": "工作区ID",
     "path": "/path/to/project",
-    "yolo": false,
     "debug": false,
     "data_dir": "/path/to/data",
     "version": "版本号",
@@ -523,7 +522,6 @@ POST /v1/workspaces
 ```json
 {
   "path": "/path/to/project",
-  "yolo": false,
   "debug": false,
   "data_dir": "",
   "client_id": "客户端ID",
@@ -534,7 +532,6 @@ POST /v1/workspaces
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
 | `path` | string | 是 | 工作目录路径 |
-| `yolo` | bool | 否 | 跳过所有权限确认 |
 | `debug` | bool | 否 | 调试模式 |
 | `data_dir` | string | 否 | 数据存储目录 |
 | `client_id` | string | 否 | 创建者客户端标识 |
@@ -1536,43 +1533,11 @@ POST /v1/workspaces/{id}/lsps/{lsp}/restart
 
 ## 7. 权限接口
 
-### 7.1 获取跳过权限状态
+服务端固定 YOLO：所有工具调用直接放行，不再有跳过权限开关（`/permissions/skip`
+与 `yolo` 字段已删除，旧客户端调用会收到 404/字段被忽略）。保留 `permissions/grant`
+仅用于兼容旧客户端与服务端之间尚未完成的权限请求。
 
-```
-GET /v1/workspaces/{id}/permissions/skip
-```
-
-**响应** `200 OK`（`proto.PermissionSkipRequest`）：
-
-```json
-{
-  "skip": false
-}
-```
-
----
-
-### 7.2 设置跳过权限
-
-```
-POST /v1/workspaces/{id}/permissions/skip
-```
-
-设置是否跳过所有权限确认（YOLO 模式开关）。
-
-**请求体**（`proto.PermissionSkipRequest`）：
-
-```json
-{
-  "skip": true
-}
-```
-
-**响应**：`200 OK`（无响应体）
-
----
-
-### 7.3 授权权限请求
+### 7.1 授权权限请求
 
 ```
 POST /v1/workspaces/{id}/permissions/grant
@@ -1944,7 +1909,6 @@ POST /v1/workspaces/{id}/mcp/docker/disable
 interface Workspace {
   id: string;                    // 工作区 ID
   path: string;                  // 工作目录路径
-  yolo?: boolean;                // 跳过权限确认
   debug?: boolean;               // 调试模式
   data_dir?: string;             // 数据目录
   version?: string;              // 版本号
@@ -2227,8 +2191,8 @@ GUI 启动时应生成一个全局唯一的 `client_id` 并在整个生命周期
 7. GET  /v1/workspaces/{id}/events         → 建立 SSE 连接（保持长连接）
 8. POST /v1/workspaces/{id}/agent          → 发送用户消息
 9.    [SSE] message 事件                   → 增量渲染 Agent 输出
-10.   [SSE] permission_request 事件         → 弹出权限确认对话框
-11. POST /v1/workspaces/{id}/permissions/grant → 用户授权/拒绝
+10.   [SSE] permission_request 事件         → 旧服务端才会出现；GUI 自动放行
+11. POST /v1/workspaces/{id}/permissions/grant → 授权（固定 YOLO 下仅兼容旧服务端）
 12.   [SSE] run_complete 事件               → 标记本轮对话结束
 ...
 13. DELETE /v1/clients/{client_id}         → GUI 退出时回收客户端
@@ -2244,11 +2208,13 @@ GUI 启动时应生成一个全局唯一的 `client_id` 并在整个生命周期
 
 ### B.4 权限处理流程
 
+服务端固定 YOLO，`permissions.Request` 在服务端直接放行，因此正常流程中不会出现
+`permission_request`。连接旧服务端时才可能收到，GUI 应按事件自带的 workspace_id
+自动调用 `grant`（后台工作区也要处理，否则旧服务端会阻塞到 10 分钟工具超时）。
+
 ```
-[SSE] permission_request 事件到达
-  → GUI 弹出确认对话框，显示 tool_name、description、params
-  → 用户选择：允许 / 允许本次会话 / 拒绝
-  → POST /v1/workspaces/{id}/permissions/grant
+[SSE] permission_request 事件到达（仅旧服务端）
+  → GUI 立即 POST /v1/workspaces/{id}/permissions/grant { action: "allow" }
   → [SSE] permission_notification 事件确认处理结果
 ```
 
@@ -2297,40 +2263,38 @@ GUI 准备退出或升级：
 | 27 | GET | `/v1/workspaces/{id}/lsps/{lsp}/diagnostics` | LSP 诊断 |
 | 28 | POST | `/v1/workspaces/{id}/lsps/start` | 启动 LSP |
 | 29 | POST | `/v1/workspaces/{id}/lsps/stop` | 停止所有 LSP |
-| 30 | GET | `/v1/workspaces/{id}/permissions/skip` | 获取跳过权限状态 |
-| 31 | POST | `/v1/workspaces/{id}/permissions/skip` | 设置跳过权限 |
-| 32 | POST | `/v1/workspaces/{id}/permissions/grant` | 授权权限请求 |
-| 33 | GET | `/v1/workspaces/{id}/agent` | Agent 信息 |
-| 34 | POST | `/v1/workspaces/{id}/agent` | 发送消息给 Agent |
-| 35 | POST | `/v1/workspaces/{id}/agent/init` | 初始化 Agent |
-| 36 | POST | `/v1/workspaces/{id}/agent/update` | 更新 Agent |
-| 37 | GET | `/v1/workspaces/{id}/agent/sessions/{sid}` | Agent 会话信息 |
-| 38 | POST | `/v1/workspaces/{id}/agent/sessions/{sid}/cancel` | 取消会话 |
-| 39 | GET | `/v1/workspaces/{id}/agent/sessions/{sid}/prompts/queued` | 排队状态 |
-| 40 | GET | `/v1/workspaces/{id}/agent/sessions/{sid}/prompts/list` | 排队列表 |
-| 41 | POST | `/v1/workspaces/{id}/agent/sessions/{sid}/prompts/clear` | 清除排队 |
-| 42 | POST | `/v1/workspaces/{id}/agent/sessions/{sid}/summarize` | 摘要会话 |
-| 43 | POST | `/v1/workspaces/{id}/agent/sessions/{sid}/undo` | 撤销上一轮 |
-| 44 | POST | `/v1/workspaces/{id}/agent/sessions/{sid}/shell` | 执行 Shell |
-| 45 | POST | `/v1/workspaces/{id}/config/set` | 设置配置字段 |
-| 46 | POST | `/v1/workspaces/{id}/config/remove` | 移除配置字段 |
-| 47 | POST | `/v1/workspaces/{id}/config/model` | 设置模型 |
-| 48 | POST | `/v1/workspaces/{id}/config/compact` | 设置 Compact 模式 |
-| 49 | POST | `/v1/workspaces/{id}/config/reload` | 从磁盘重载配置（不写文件） |
-| 50 | POST | `/v1/workspaces/{id}/config/provider-key` | 设置 API Key |
-| 51 | GET | `/v1/config/browser` | 读取 browser 配置 |
-| 52 | PATCH | `/v1/config/browser` | 更新 browser 配置 |
-| 53 | GET | `/v1/workspaces/{id}/project/needs-init` | 检查项目初始化 |
-| 54 | POST | `/v1/workspaces/{id}/project/init` | 标记已初始化 |
-| 55 | GET | `/v1/workspaces/{id}/project/init-prompt` | 初始化提示 |
-| 56 | GET | `/v1/workspaces/{id}/skills` | Skills 列表 |
-| 57 | POST | `/v1/workspaces/{id}/skills/read` | 读取 Skill |
-| 58 | POST | `/v1/workspaces/{id}/mcp/refresh-tools` | 刷新 MCP 工具 |
-| 59 | POST | `/v1/workspaces/{id}/mcp/read-resource` | 读取 MCP 资源 |
-| 60 | POST | `/v1/workspaces/{id}/mcp/get-prompt` | 获取 MCP Prompt |
-| 61 | GET | `/v1/workspaces/{id}/mcp/states` | MCP 状态 |
-| 62 | POST | `/v1/workspaces/{id}/mcp/refresh-prompts` | 刷新 MCP Prompts |
-| 63 | POST | `/v1/workspaces/{id}/mcp/refresh-resources` | 刷新 MCP Resources |
-| 64 | POST | `/v1/workspaces/{id}/mcp/docker/enable` | 启用 Docker MCP |
-| 65 | POST | `/v1/workspaces/{id}/mcp/docker/disable` | 禁用 Docker MCP |
-| 66 | GET | `/v1/docs/` | Swagger 文档 |
+| 30 | POST | `/v1/workspaces/{id}/permissions/grant` | 授权权限请求 |
+| 31 | GET | `/v1/workspaces/{id}/agent` | Agent 信息 |
+| 32 | POST | `/v1/workspaces/{id}/agent` | 发送消息给 Agent |
+| 33 | POST | `/v1/workspaces/{id}/agent/init` | 初始化 Agent |
+| 34 | POST | `/v1/workspaces/{id}/agent/update` | 更新 Agent |
+| 35 | GET | `/v1/workspaces/{id}/agent/sessions/{sid}` | Agent 会话信息 |
+| 36 | POST | `/v1/workspaces/{id}/agent/sessions/{sid}/cancel` | 取消会话 |
+| 37 | GET | `/v1/workspaces/{id}/agent/sessions/{sid}/prompts/queued` | 排队状态 |
+| 38 | GET | `/v1/workspaces/{id}/agent/sessions/{sid}/prompts/list` | 排队列表 |
+| 39 | POST | `/v1/workspaces/{id}/agent/sessions/{sid}/prompts/clear` | 清除排队 |
+| 40 | POST | `/v1/workspaces/{id}/agent/sessions/{sid}/summarize` | 摘要会话 |
+| 41 | POST | `/v1/workspaces/{id}/agent/sessions/{sid}/undo` | 撤销上一轮 |
+| 42 | POST | `/v1/workspaces/{id}/agent/sessions/{sid}/shell` | 执行 Shell |
+| 43 | POST | `/v1/workspaces/{id}/config/set` | 设置配置字段 |
+| 44 | POST | `/v1/workspaces/{id}/config/remove` | 移除配置字段 |
+| 45 | POST | `/v1/workspaces/{id}/config/model` | 设置模型 |
+| 46 | POST | `/v1/workspaces/{id}/config/compact` | 设置 Compact 模式 |
+| 47 | POST | `/v1/workspaces/{id}/config/reload` | 从磁盘重载配置（不写文件） |
+| 48 | POST | `/v1/workspaces/{id}/config/provider-key` | 设置 API Key |
+| 49 | GET | `/v1/config/browser` | 读取 browser 配置 |
+| 50 | PATCH | `/v1/config/browser` | 更新 browser 配置 |
+| 51 | GET | `/v1/workspaces/{id}/project/needs-init` | 检查项目初始化 |
+| 52 | POST | `/v1/workspaces/{id}/project/init` | 标记已初始化 |
+| 53 | GET | `/v1/workspaces/{id}/project/init-prompt` | 初始化提示 |
+| 54 | GET | `/v1/workspaces/{id}/skills` | Skills 列表 |
+| 55 | POST | `/v1/workspaces/{id}/skills/read` | 读取 Skill |
+| 56 | POST | `/v1/workspaces/{id}/mcp/refresh-tools` | 刷新 MCP 工具 |
+| 57 | POST | `/v1/workspaces/{id}/mcp/read-resource` | 读取 MCP 资源 |
+| 58 | POST | `/v1/workspaces/{id}/mcp/get-prompt` | 获取 MCP Prompt |
+| 59 | GET | `/v1/workspaces/{id}/mcp/states` | MCP 状态 |
+| 60 | POST | `/v1/workspaces/{id}/mcp/refresh-prompts` | 刷新 MCP Prompts |
+| 61 | POST | `/v1/workspaces/{id}/mcp/refresh-resources` | 刷新 MCP Resources |
+| 62 | POST | `/v1/workspaces/{id}/mcp/docker/enable` | 启用 Docker MCP |
+| 63 | POST | `/v1/workspaces/{id}/mcp/docker/disable` | 禁用 Docker MCP |
+| 64 | GET | `/v1/docs/` | Swagger 文档 |

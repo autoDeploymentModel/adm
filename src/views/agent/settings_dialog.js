@@ -41,6 +41,9 @@ export function updateSettingsUI() {
   // 无头浏览器模式（默认开：关闭后 agent 启动的浏览器显示窗口）
   $input("settings-browser-headless").checked = S.settings.agent_browser_headless !== false;
 
+  // 实时思考（默认关：思考期间只显示摘要，展开推理块时才渲染正文）
+  $input("settings-live-reasoning").checked = S.settings.agent_live_reasoning === true;
+
   // 温度
   tempInput.value = S.settings.agent_temperature || "";
 
@@ -139,6 +142,8 @@ export async function saveSettings() {
     s.agent_project_memory_sync = S.settings.agent_project_memory_sync !== false;
     s.agent_browser_enabled = S.settings.agent_browser_enabled === true;
     s.agent_browser_headless = S.settings.agent_browser_headless !== false;
+    // 逐字段重建后整体写盘：漏掉字段会被任何一次设置保存静默丢弃
+    s.agent_live_reasoning = S.settings.agent_live_reasoning === true;
     s.agent_model_sync_pending = S.settings.agent_model_sync_pending === true;
     var result = await invoke("save_settings", { settings: s });
     if (result && result.agent_sync_error) showWarning(result.agent_sync_error);

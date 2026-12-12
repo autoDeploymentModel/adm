@@ -9,7 +9,7 @@ import { renderMessages, renderTodos } from "./render.js";
 import { loadConversations, renderConversationList, syncWxFollowSession } from "./session.js";
 import { loadTools } from "./tools.js";
 import { refreshAgentInfo, refreshServerProviders, updateModelDropdown } from "./model.js";
-import { resetPermissionState, syncModeToServer } from "./permission.js";
+import { resetPermissionState } from "./permission.js";
 import { reconcilePdfBatching } from "./pdf_batch.js";
 import { updateDecisionModeUI } from "./decision_mode.js";
 
@@ -138,9 +138,9 @@ export async function switchToWorkspace(wsId, wsPath) {
     // app.WithDeferredAgentInit），这里是该工作区唯一一次真实构建。
     try { await api("POST", "/v1/workspaces/" + wsId + "/agent/init"); } catch (_) {}
 
-    // 以下三项彼此独立：并行发出，不再逐个 await（原来 3 次串行往返）
+    // 以下两项彼此独立：并行发出，不再逐个 await（原来 3 次串行往返）
+    // 权限模式由服务端固定 YOLO，不需要再同步 /permissions/skip。
     await Promise.all([
-      syncModeToServer().catch(function(e) { console.warn("[agent] 同步权限模式失败:", e); }),
       enableAutoCompact().catch(function(e) { console.warn("[agent] 开启自动压缩失败:", e); }),
       (async function() {
         var info = await api("GET", "/v1/workspaces/" + wsId + "/agent");

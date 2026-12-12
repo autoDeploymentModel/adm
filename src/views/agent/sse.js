@@ -237,6 +237,11 @@ function onSSEEventReceived(event) {
     // 更新不会进入 handleSSEEvent，但 summary_message_id 的落库事件仍需送达
     // compact.js 收尾（否则压缩态一直挂到 HTTP 返回或兜底超时）
     notifyBackgroundCompactFinished(payload);
+    // 权限请求也必须兜底：handleSSEEvent（含权限自动放行）只处理当前 tab，
+    // 后台工作区等待授权时若被丢弃，服务端会一直卡到工具超时。
+    if (evType0 === "permission_request") {
+      handlePermissionRequest(normalizeSSEPayload(payload).actualData, eventWsId);
+    }
   }
 
   // 当前 tab 的事件继续走原有 UI 处理逻辑
@@ -684,7 +689,7 @@ function isChildAgentRunComplete(actualData) {
 }
 
 function onPermissionRequestSSEEvent(ev) {
-  // 审批弹窗已移除：skip=true 下正常不会收到，竞态到达时自动放行
+  // 服务端固定 YOLO 后正常不会收到；旧服务端到达时按当前工作区放行。
   handlePermissionRequest(ev.actualData);
 }
 
