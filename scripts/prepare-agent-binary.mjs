@@ -43,6 +43,15 @@ function platformSpec(triple) {
   return null;
 }
 
+// Windows 自带 bsdtar 同时支持 zip / tar.gz；bash 环境里 `tar` 可能解析到 Git 自带的
+// GNU tar，它把 "D:\a\..." 的盘符当成远端主机名（Cannot connect to D: resolve failed）。
+// 因此 Windows 固定用 System32\tar.exe，不依赖 PATH 顺序。
+function tarCommand() {
+  if (process.platform !== "win32") return "tar";
+  const systemTar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+  return fs.existsSync(systemTar) ? systemTar : "tar";
+}
+
 /** 版本号比较（"0.1.10" > "0.1.9"），非数字段按字符串比较兜底 */
 function compareVersion(a, b) {
   const pa = a.split(/[.-]/);
@@ -120,8 +129,8 @@ function main() {
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "adm-agent-"));
   try {
-    // Windows 10+ 自带 bsdtar，zip / tar.gz 均可解；macOS 系统 tar 解 tar.gz 天然保留执行位
-    execFileSync("tar", ["-xf", archivePath, "-C", tmpDir], { stdio: "inherit" });
+    // macOS 系统 tar 解 tar.gz 天然保留执行位
+    execFileSync(tarCommand(), ["-xf", archivePath, "-C", tmpDir], { stdio: "inherit" });
 
     const binPath = findBinary(tmpDir, spec.binName);
     if (!binPath) {
