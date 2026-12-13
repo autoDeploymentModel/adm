@@ -27,6 +27,7 @@ export var ERROR_THINKING_UNSUPPORTED = "thinking_unsupported"; // 模型不支�
 export var ERROR_DOCKER_INSTALL = "docker_install"; // Docker Desktop 自动安装失败（引导用户手动安装）
 export var ERROR_ENGINE_CRASH = "engine_crash"; // 本地推理引擎因 GPU 故障崩溃（如 Vulkan DeviceLost）
 export var ERROR_ENGINE_DOWN = "engine_down";   // 本地推理引擎未运行（端口连接被拒，多为崩溃后未重启）
+export var ERROR_PROXY_DOWN = "proxy_down";     // 代理端口连接被拒（agent_proxy 未启动），不是本地推理引擎
 export var ERROR_UNKNOWN = "unknown";        // 其它
 
 /**
@@ -147,8 +148,15 @@ var DOCKER_INSTALL_RE = /docker desktop 安装失败|docker\.dmg|docker\.app|手
 //   "decode() failed: vk::Device::waitForFences: ErrorDeviceLost" 带回，
 //   随后进程退出（见 doc/rust-backend.md 的崩溃自动重启）。
 // - engine_down：本地端口连接被拒，说明引擎进程已不在（崩溃后未重启/被手动关闭）。
-// 两者必须早于 NETWORK_RE，否则只会显示笼统的“连接失败”，用户不知道该重启模型。
+// - proxy_down：错误发生在 agent_proxy 指向的本地代理上（Go 的 "proxyconnect tcp:
+//   dial tcp 127.0.0.1:1080: connectex ..." 或 socks 的 "socks connect ...:
+//   connection refused"）。这里的 127.0.0.1 是代理地址而不是引擎地址；
+//   httpproxy 会绕过本地/私网目标（internal/httpproxy/proxy.go），
+//   引擎请求永远不会走代理。代理类错误必须先于 engine_down 判定，否则代理没
+//   启动会被误报成“本地推理引擎未在运行”，把用户引去重启模型。
+// 三类都必须早于 NETWORK_RE，否则只会显示笼统的“连接失败”，用户不知道具体该修哪里。
 var ENGINE_CRASH_RE = /devicelost|device[\s_-]?lost|vk::device|ggml_assert|cuda error/i;
+var PROXY_DOWN_RE = /(?:proxyconnect|socks[ _-]?connect)[^"]*(?:actively refused|connection refused|connectex|no connection could be made|ECONNREFUSED)/i;
 var ENGINE_DOWN_RE = /(?:127\.0\.0\.1|localhost|\[::1\])[^"]*(?:actively refused|connection refused|connectex|no connection could be made|ECONNREFUSED)/i;
 
 /**
@@ -170,6 +178,7 @@ export function classifyError(err) {
   if (THINKING_UNSUPPORTED_RE.test(text)) return ERROR_THINKING_UNSUPPORTED;
   if (DOCKER_INSTALL_RE.test(text)) return ERROR_DOCKER_INSTALL;
   if (ENGINE_CRASH_RE.test(text)) return ERROR_ENGINE_CRASH;
+  if (PROXY_DOWN_RE.test(text)) return ERROR_PROXY_DOWN;
   if (ENGINE_DOWN_RE.test(text)) return ERROR_ENGINE_DOWN;
   if (USAGE_LIMIT_RE.test(text)) return ERROR_USAGE_LIMIT;
   if (RATE_LIMIT_RE.test(text)) return ERROR_RATE_LIMIT;
@@ -202,6 +211,7 @@ var FRIENDLY_ZH = {
   docker_install: "Docker 自动安装失败，请手动安装后重试：https://www.docker.com/products/docker-desktop/",
   engine_crash: "推理引擎因显卡驱动重置退出，任务中断。请重新启动模型；若反复出现请降低上下文大小或只选独立显卡",
   engine_down: "本地推理引擎未在运行，任务中断。请到「模型列表」重新启动模型后再发送",
+  proxy_down: "代理连接失败，任务中断。请检查「设置 → 网络代理」中的代理是否可用，或关闭代理后重试",
   unknown: "操作失败，任务中断",
 };
 var FRIENDLY_EN = {
@@ -221,6 +231,7 @@ var FRIENDLY_EN = {
   docker_install: "Automatic Docker installation failed. Please install Docker Desktop manually and retry: https://www.docker.com/products/docker-desktop/",
   engine_crash: "The inference engine crashed after a GPU driver reset (DeviceLost). Task interrupted. Restart the model; if it keeps happening, lower the context size or use the discrete GPU only.",
   engine_down: "The local inference engine is not running. Task interrupted. Restart the model in Model List and send again.",
+  proxy_down: "Proxy connection failed. Task interrupted. Check the proxy under Settings → Network Proxy, or disable it and retry.",
   unknown: "Operation failed. Task interrupted.",
 };
 
