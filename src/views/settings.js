@@ -1055,17 +1055,25 @@ export default {
     document.getElementById("confirm-cancel-btn").addEventListener("click", function() { closeConfirmDialog(false); });
     document.getElementById("confirm-ok-btn").addEventListener("click", function() { closeConfirmDialog(true); });
 
-    // 语言切换：保存到 Settings.language + localStorage，并立即重建当前视图生效
+    // 语言切换：保存到 Settings.language + localStorage，并立即重建当前视图生效。
+    // save_settings 必须按 { settings } 传参并整体回传 load_settings 的结果：
+    // 传裸设置对象时 Tauri 会报缺少 settings 参数；Wails 桥会把缺失值解码成零值
+    // Settings 并整份写盘，agent_workdirs 等工作目录配置会被清空。
+    // load_settings 失败时直接放弃保存，不能用空对象兜底（同样会整份覆盖）。
     const langSelect = document.getElementById("ui-lang-select");
     if (langSelect) {
       langSelect.value = getLanguage();
       langSelect.addEventListener("change", async function () {
         const lang = this.value;
         try {
-          let current = {};
-          try { current = await invoke()("load_settings"); } catch (_) {}
-          await invoke()("save_settings", Object.assign({}, current, { language: lang }));
-        } catch (_) {}
+          const current = await invoke()("load_settings");
+          await invoke()("save_settings", { settings: Object.assign({}, current, { language: lang }) });
+        } catch (e) {
+          console.error("[settings] 保存语言设置失败:", e);
+          showToast(friendlyError(e, { prefix: "保存失败: " }), true);
+          langSelect.value = getLanguage();
+          return;
+        }
         setLanguage(lang);
         location.reload();
       });
