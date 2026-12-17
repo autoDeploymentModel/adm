@@ -957,19 +957,33 @@ function onResizeUpdateRoundMaxHeight() {
 // ② WebView2 输入处理挂起（上游回归，见 crbug 559347435）——此时定时器照常运行、
 // 不会产生停顿记录。每秒采样一次时间漂移，>2s 写入调试日志（仅调试模式可见）。
 var stallWatchdogTimer = 0;
+var stallWatchdogCleanup = null;
+function isThrottledWatchdogDrift(drift) {
+  if (drift < 5000) return false;
+  var rem = drift % 60000;
+  return rem <= 2000 || rem >= 58000;
+}
 function startStallWatchdog() {
   stopStallWatchdog();
-  // 记录 WebView 内核版本（UA 内含 Edg/<ver>）：偶发输入卡死若确认为上游回归，
-  // 便于按运行时版本判断是否已修复
   try { log.info("PERF", "WebView UA: " + navigator.userAgent); } catch (_) {}
   var last = Date.now();
+  function resetBaseline() { last = Date.now(); }
+  function onVisibilityChange() { resetBaseline(); }
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  window.addEventListener("focus", resetBaseline);
+  window.addEventListener("blur", resetBaseline);
+  stallWatchdogCleanup = function() {
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+    window.removeEventListener("focus", resetBaseline);
+    window.removeEventListener("blur", resetBaseline);
+  };
   stallWatchdogTimer = setInterval(function() {
     var now = Date.now();
     var drift = now - last - 1000;
     last = now;
-    // 机器休眠 / 系统时钟跳变后定时器会补发一次，漂移可达数小时（实测 7.7 小时）。
-    // 那不是主线程阻塞，记成停顿纯属误报，只会淹没真正有价值的秒级记录。
-    if (drift > 60000) return;
+    if (document.hidden || document.visibilityState !== "visible") return;
+    if (typeof document.hasFocus === "function" && !document.hasFocus()) return;
+    if (drift > 60000 || isThrottledWatchdogDrift(drift)) return;
     if (drift > 2000) {
       log.warn("PERF", "主线程停顿 " + Math.round(drift) + "ms（无此记录但界面无响应 = WebView2 输入卡死）");
     }
@@ -977,6 +991,7 @@ function startStallWatchdog() {
 }
 function stopStallWatchdog() {
   if (stallWatchdogTimer) { clearInterval(stallWatchdogTimer); stallWatchdogTimer = 0; }
+  if (stallWatchdogCleanup) { stallWatchdogCleanup(); stallWatchdogCleanup = null; }
 }
 
 export default {

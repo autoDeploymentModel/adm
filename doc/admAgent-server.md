@@ -121,3 +121,11 @@
 - **安全**：安装/修复端点只接受 manifest 内 name/version（修复另允许当前 active / previous 版本）；命令用 `exec.Command` 参数数组，不拼 shell；安装目录 0700；下载/日志不写代理凭据。默认仅本机访问，非 loopback 需 token（P0 未实现 token，沿用现有 server 访问边界）。
 - **CLI**：`admAgent lsp list|doctor|install|repair|uninstall|jobs|cancel`，与 API 共用 `internal/lsp/managed`。
 - **已知未完成**：离线 pack、API token、自动修复触发；SSE、单主过滤、桌面切换与 Node 托管 runtime 已接入。
+- **进程崩溃自动重启（2026-12-17）**：`lsp.Manager` 为每个 `StateReady` 客户端运行 `watchHealth` 巡检（`Client.HealthCheck` 用空 `workspace/didChangeWatchedFiles` 通知探活）。进程失联记 `lsp.server.crashed`，按 1s/2s/4s 退避自动 `Restart`（`Client.Restart` 重开 openFiles），10 分钟内最多 3 次；成功发 `lsp.server.ready`/`lsp.server.restarted` 并回调，失败/耗尽置 `StateError` 并回调 `startup_failed`（预算耗尽的终态只回调一次）。`StartByName`/`RestartByName`/`KillAll`/`StopAll` 与 watcher 共用 per-server `lockStart`，`lsp_restart` 工具经 `Manager.RestartClient` 同样持锁，手动停/重启前 `stopHealthWatch`，避免自动复活。
+
+## 2026-12-17 日志复盘修复（服务端）
+
+- **分层压缩不拆散工具调用/结果对**：切档改为 `splitCompressibleTiers`，落在 `Tool` 消息上时后移到工具块边界；摘要调用走 `preparePromptForSummary`（只读、不清理 orphan、不写库），只有主循环对完整历史的 `preparePrompt` 才允许清理并删除 orphan 消息。
+- **取消优先于流中断重试**：`llm.Client.streamWithRetry`/`doStream`/`isRetryable` 对 `context.Canceled`/`DeadlineExceeded` 直接返回且不触发 `Retry` 回调；`runMainLoopWithLLM` 在错误分类前判断 `genCtx.Err()`，中断消息删除改用 `context.WithoutCancel` + 5s 超时，取消不再记 `stream interrupted` WARN 或重试。
+- **压缩续跑不提前发 `agent_finished`**：`sessionAgent.Run` 把同 `RunID` 的 summarize 恢复调用重新入队时置 `summaryResumeQueued`，跳过中间 `notify.TypeAgentFinished`；终态由实际结束的递归 Run 发一次，避免前端 15s×4 兜底误报耗尽。
+- **`/config/reload` 无变化早退**：`ConfigStore.reloadFromDiskLocked` 以 `configSourceFingerprint` 对比所有配置源（含 workspace 配置）；指纹相同返回 `rebuilt=false`，不 `setConfig`、不递增 revision、不重建 agents，只记 debug `config.reload.skip`。`Load` 在成功后写入初值。

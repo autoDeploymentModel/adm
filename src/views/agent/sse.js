@@ -119,18 +119,24 @@ function scheduleRunCompleteFallbackCheck(wsId, sessionId, runId) {
     runCompleteFallbackTimer = null;
     var currentRun = S.activeRun;
     if (!S.isSending || !currentRun || currentRun.sessionId !== sessionId) return; // 正常收尾或已取消
-    if (runCompleteFallbackTries >= RUN_COMPLETE_FALLBACK_MAX_TRIES) {
-      log.warn("SSE", "run_complete 兜底重试耗尽，交给 180s 安全计时器 session=" + sessionId.slice(0, 8));
-      return;
-    }
-    runCompleteFallbackTries++;
+    var sess = null;
     try {
       // 只看本会话是否仍忙：同工作区其它会话的并行运行与本会话的收尾无关，
       // 不能像旧版那样用工作区级 is_busy 判定（会无限续期）
-      var sess = await api("GET", "/v1/workspaces/" + wsId + "/sessions/" + sessionId);
-      if (sess && sess.is_busy) { scheduleRunCompleteFallbackCheck(wsId, sessionId, runId); return; }
+      sess = await api("GET", "/v1/workspaces/" + wsId + "/sessions/" + sessionId);
     } catch (_) {
-      // 查询失败不认定为空闲，稍后重试
+      // 查询失败不认定为空闲，稍后重试；仅查询失败消耗重试次数
+      runCompleteFallbackTries++;
+      if (runCompleteFallbackTries >= RUN_COMPLETE_FALLBACK_MAX_TRIES) {
+        log.warn("SSE", "run_complete 兜底查询重试耗尽，交给 180s 安全计时器 session=" + sessionId.slice(0, 8));
+        return;
+      }
+      scheduleRunCompleteFallbackCheck(wsId, sessionId, runId);
+      return;
+    }
+    if (sess && sess.is_busy) {
+      // 服务端仍在运行（压缩后自动续跑等）：不消耗兜底重试次数，继续等待真实 run_complete
+      runCompleteFallbackTries = 0;
       scheduleRunCompleteFallbackCheck(wsId, sessionId, runId);
       return;
     }

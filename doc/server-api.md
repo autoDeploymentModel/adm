@@ -1241,7 +1241,7 @@ POST /v1/workspaces/{id}/config/compact
 POST /v1/workspaces/{id}/config/reload
 ```
 
-无请求体。让该工作区的 `ConfigStore` 重新读盘（全局 `admAgent.json` + 工作区配置），成功后向订阅方推送一次 `config_changed` 事件。
+无请求体。让该工作区的 `ConfigStore` 重新读盘（全局 `admAgent.json` + 工作区配置），成功后向订阅方推送一次 `config_changed` 事件。2026-12-17 起先比较全部配置源指纹：未变化时直接 no-op（不递增 `Revision`、不重建 agent、不推送事件、不写 `config.reload` info 日志）。
 
 用途：其他工作区通过 `config/set scope:0` 往全局配置写入了 provider/模型时，只有**写入方**的工作区触发了 autoReload；桌面端切回目标工作区时用本端点补齐，**不写文件**。旧做法是回写同一个 `api_key` 借 `config/set` 的副作用强制重载——每次切换都要付一次配置文件写 + 全量解析 + flock，切工作目录卡顿有它一份。
 
@@ -1527,7 +1527,7 @@ POST /v1/workspaces/{id}/lsps/{lsp}/start
 POST /v1/workspaces/{id}/lsps/{lsp}/restart
 ```
 
-按名称启动/重启单个 LSP，替代桌面端伪造 `__lsp_start__.<ext>` 路径。显式请求绕过 `options.auto_lsp`、root markers 与 30s 不可用冷却（只保留 server 自身 `disabled` 检查），安装/修复后立即启动不会被自动启动门禁静默拦下。响应 `200 OK`（无响应体）。
+按名称启动/重启单个 LSP，替代桌面端伪造 `__lsp_start__.<ext>` 路径。显式请求绕过 `options.auto_lsp`、root markers 与 30s 不可用冷却（只保留 server 自身 `disabled` 检查），安装/修复后立即启动不会被自动启动门禁静默拦下。响应 `200 OK`（无响应体）。服务端每 5s 对 ready 客户端探活，进程异常退出时按 1s/2s/4s 退避自动重启（10 分钟内最多 3 次；事件 `lsp.server.crashed` / `lsp.server.auto_restart` / `lsp.server.restarted`），预算耗尽置 `StateError`；手动 stop/restart 会先停止该客户端 watcher。`lsp_restart` 工具经管理器 per-server 锁重启，与自动重启串行；预算耗尽的终态 `startup_failed` 只回调一次。
 
 ---
 

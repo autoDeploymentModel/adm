@@ -438,3 +438,10 @@ user    = 被动召回块（Rail 3，ephemeral，不落库）
 - 行为与调优结论的**权威摘要**仍在 `doc/admAgent-server.md` 第 7 节；
 - 事实块 / `#N` 编号的设计与实施记录在 `doc/admAgent-fact-block-and-recall-refs-plan.md`；
 - 本文是**流程级**说明（谁在什么时机做什么、参数从哪来、失败怎么收），用于审核；三处若出现不一致，以代码为准并同步修正文档。
+
+## 13. 2026-12-17 日志复盘修正
+
+- 两档切分统一走 `splitCompressibleTiers`：切点落在 `message.Tool` 时顺延到完整工具块之后，保证同一次 assistant tool_call 与对应 tool_result 不会被分到不同 tier。
+- `summarizeInto` 改用 `preparePromptForSummary`（只读构建，不执行 orphan 清理/删除/落库）；orphan 清理只保留在完整历史的主循环 `preparePrompt`，避免摘要子集把真实配对消息误判为孤儿而删除。
+- 取消（`context.Canceled`）优先于 `ErrStreamInterrupted` 分支：中断清理使用脱离取消的 5s 超时 context；LLM 层取消后不再重试、不再写 `Provider request failed, retrying`。
+- 同 `RunID` 的压缩恢复重排队跳过中间 `notify.TypeAgentFinished`；前端只在服务端确认空闲后收尾，`is_busy=true` 时不消耗兜底重试次数。
