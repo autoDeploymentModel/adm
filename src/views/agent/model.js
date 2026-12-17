@@ -129,17 +129,32 @@ export async function switchModel(providerKey, displayName, ctxLen) {
 // 避免 run_complete 的旧响应把切换模型后的 agentInfo 覆盖回旧模型）
 export async function refreshAgentInfo() {
   if (!S.serverInfo || !S.serverInfo.workspace_id) return null;
+  var wsId = S.serverInfo.workspace_id;
   var seq = ++S.agentInfoSeq;
   try {
-    var info = await api("GET", "/v1/workspaces/" + S.serverInfo.workspace_id + "/agent");
+    var info = await api("GET", "/v1/workspaces/" + wsId + "/agent");
     if (seq !== S.agentInfoSeq) return null; // 已有更新的请求，丢弃旧响应
-    store.setAgentInfo(S.serverInfo.workspace_id, info);
+    // 服务端 workspace 没有 coordinator 时 /agent 返回 is_ready=false、model 为空
+    // （服务端创建工作区走延迟初始化）。此时 model.ctx_size 读成 0，上下文用量 max
+    // 保持 0（顶部显示 0 / 0）。/agent/init 幂等，缺 coordinator 时补齐后再取一次。
+    if (!info || info.is_ready === false || !(info.model && info.model.id)) {
+      try { await api("POST", "/v1/workspaces/" + wsId + "/agent/init"); } catch (_) {}
+      if (seq !== S.agentInfoSeq) return null;
+      info = await api("GET", "/v1/workspaces/" + wsId + "/agent");
+      if (seq !== S.agentInfoSeq) return null;
+    }
+    store.setAgentInfo(wsId, info);
+    var wsState = store.workspaces.get(wsId);
+    var usage = wsState ? wsState.contextUsage : { used: 0, estimated: false };
     var ctxLen = modelContextWindow(info && info.model);
     if (ctxLen) {
-      store.setContextUsage(S.serverInfo.workspace_id, S.contextUsage.used, ctxLen, S.contextUsage.estimated);
-      updateContextUsage();
+      store.setContextUsage(wsId, usage.used, ctxLen, usage.estimated);
     }
-    updateModelBtn();
+    // 等待期间可能已切到其它工作区：状态池按 wsId 写入即可，UI 只能刷仍激活的工作区
+    if (S.serverInfo && S.serverInfo.workspace_id === wsId) {
+      if (ctxLen) updateContextUsage();
+      updateModelBtn();
+    }
     return info;
   } catch (_) { return null; }
 }

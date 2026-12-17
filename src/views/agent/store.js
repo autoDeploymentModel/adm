@@ -54,6 +54,10 @@ class WorkspaceState {
     this.runStatsBySession = new Map();
     this.contextUsage = { used: 0, max: 0, estimated: false };
     this.agentInfo = null;
+    // 是否在本页完成过首访初始化（/agent/init + agentInfo/上下文窗口拉取）。
+    // 不能用「状态池里有没有这个 workspace」判断：SSE 事件（lsp_event 等）可能在切换前
+    // 先触发 registerWorkspace 建出空状态，见 workspace.js 的 switchToWorkspace。
+    this.agentInitialized = false;
   }
 
   // 派生视图同步：activeRun / queuedRun / runStats / isSending 一律由登记表算出，
@@ -102,6 +106,7 @@ class WorkspaceState {
       runStatsAll: this.runStatsList(),
       contextUsage: _frozenObj(this.contextUsage),
       agentInfo: this.agentInfo ? _frozenObj(this.agentInfo) : null,
+      agentInitialized: this.agentInitialized,
     };
   }
 
@@ -135,6 +140,7 @@ class WorkspaceState {
     }, this);
     this.contextUsage = snap.contextUsage ? Object.assign({}, snap.contextUsage) : { used: 0, max: 0, estimated: false };
     this.agentInfo = snap.agentInfo ? Object.assign({}, snap.agentInfo) : null;
+    this.agentInitialized = snap.agentInitialized === true;
     this.syncDerived();
   }
 }
@@ -383,6 +389,19 @@ class Store {
     ws.agentInfo = info;
     this.workspacesObj[wsId] = ws.snapshot();
     if (wsId === this.activeWsId) this.bindToS();
+  }
+
+  // 该工作区是否在本页已完成首访初始化（不等同于状态池里有条目）
+  isAgentInitialized(wsId) {
+    var ws = this.workspaces.get(wsId);
+    return !!(ws && ws.agentInitialized);
+  }
+
+  markAgentInitialized(wsId) {
+    var ws = this.workspaces.get(wsId);
+    if (!ws) return;
+    ws.agentInitialized = true;
+    this.workspacesObj[wsId] = ws.snapshot();
   }
 
   // ===== 运行状态（按会话登记） =====

@@ -4,7 +4,6 @@ import { S, invoke, store } from "./store.js";
 import { api } from "./api.js";
 import { updateContextUsage, exitManualScrollMode, clearErrorNotices, reportError, clearSendSafetyTimer, updateStatusBar, updateSendButton, showConfirm, showInitProgress, hideInitProgress } from "./ui.js";
 import { log } from "./log.js";
-import { modelContextWindow } from "./utils.js";
 import { renderMessages, renderTodos } from "./render.js";
 import { loadConversations, renderConversationList, syncWxFollowSession } from "./session.js";
 import { loadTools } from "./tools.js";
@@ -72,9 +71,12 @@ export async function switchToWorkspace(wsId, wsPath) {
   var switchStart = performance.now();
   log.debug("WS", "workspace.switchTo: " + wsId + " path=" + wsPath);
 
-  // 在 setActive 之前判断是否首次访问：
-  // store.setActive → registerWorkspace 会创建空快照，之后 S.workspaces[wsId] 永远 truthy
-  var isFirstVisit = !store.workspaces.has(wsId);
+  // 首访判定不能看 store.workspaces.has(wsId)：新建工作区的 SSE 事件（lsp_event 等）
+  // 会在切换前先到达，store.handleSSEEvent 会 registerWorkspace 建出空状态，首访会被
+  // 误判为热切换并跳过 /agent/init。服务端因此没有 coordinator，GET /agent 返回空
+  // model（ctx_size=0），上下文用量 max 一直是 0（工具栏显示 0 / 0）。
+  // 以「本页是否完成过首访初始化」为准。
+  var isFirstVisit = !store.isAgentInitialized(wsId);
 
   // Store 统一处理：保存旧 workspace 状态 + 切换 activeWsId + 恢复目标 workspace
   store.setActive(wsId);
@@ -140,23 +142,21 @@ export async function switchToWorkspace(wsId, wsPath) {
 
     // 以下两项彼此独立：并行发出，不再逐个 await（原来 3 次串行往返）
     // 权限模式由服务端固定 YOLO，不需要再同步 /permissions/skip。
+    // refreshAgentInfo 会在 coordinator 缺失（is_ready=false / model 为空）时自行补调 /agent/init
     await Promise.all([
       enableAutoCompact().catch(function(e) { console.warn("[agent] 开启自动压缩失败:", e); }),
-      (async function() {
-        var info = await api("GET", "/v1/workspaces/" + wsId + "/agent");
-        store.setAgentInfo(wsId, info);
-        var ctxLen = modelContextWindow(info && info.model);
-        if (ctxLen) {
-          store.setContextUsage(wsId, S.contextUsage.used, ctxLen, S.contextUsage.estimated);
-        }
-      })().catch(function(e) { console.warn("[agent] 获取 agentInfo 失败:", e); })
+      refreshAgentInfo().then(function(info) {
+        if (!info) console.warn("[agent] 获取 agentInfo 失败");
+      })
     ]);
+    // 初始化完成后再标记，避免并发 SSE 事件提前注册的空状态被当成已初始化
+    store.markAgentInitialized(wsId);
 
     // SSE 监听是全局的（后端为每个 workspace 独立转发），不需要重新订阅
     // 会话列表是首屏主体：等它（内部会自动打开上次会话并按页加载其消息）
     await loadConversations();
+    updateStatusBar("ready", wsPath || null, S.contextUsage.used);
     updateContextUsage();
-    updateStatusBar("ready", wsPath || null, 0);
     updateSendButton();
     reconcilePdfBatching();
     syncWxFollowSession();

@@ -183,6 +183,8 @@ async function _doInit(seq) {
       // 全局默认开启自动压缩（Compact 模式）；权限模式由服务端固定 YOLO，无需同步。
       enableAutoCompact().catch(function(e) { console.warn("[agent] enableAutoCompact 失败:", e); }),
     ]);
+    // 当前工作区已完成首访初始化，之后切回走热切换（不再误判首访/重复 /agent/init）
+    store.markAgentInitialized(S.serverInfo.workspace_id);
   }
   if (seq !== S.initSeq) return;
 
@@ -294,7 +296,7 @@ async function setupWorkspace(workdir) {
       S.wsIdByPath[S.workspaceInfo.path] = S.workspaceInfo.id;
     }
     updateWorkspaceSelector();
-    updateStatusBar("ready", workdir, 0);
+    updateStatusBar("ready", workdir, S.contextUsage.used);
   } catch (_) {
     S.workspaceInfo = { path: "默认", name: _t("默认工作区") };
     if (S.serverInfo && S.serverInfo.workspace_id) {
