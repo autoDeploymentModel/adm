@@ -81,8 +81,9 @@
 
 ## 5. 运行时诊断
 
-- admAgent 日志：Windows `%LOCALAPPDATA%\admAgent\log\admAgent.jsonl`，macOS/Linux `~/.cache/admAgent/admAgent.jsonl`；跨重启追加，20MB+3 轮转。
-- 桌面日志：Windows `%LOCALAPPDATA%\ADM\logs\adm-desktop.jsonl`，macOS `~/Library/Application Support/com.adm.admapp/logs/adm-desktop.jsonl`，Linux `~/.local/share/com.adm.admapp/logs/adm-desktop.jsonl`。
+- **排查任何问题先取本地两份日志一起对照分析**：桌面端 `adm-desktop.jsonl`（UI/IPC/Rust 侧事件）+ 服务端 `admAgent.jsonl`（server/loop/LLM/工具侧事件），按同一时间段、trace/session/run 关联，不要只看其中一份下定论。
+- admAgent 日志：Windows `%LOCALAPPDATA%\admAgent\log\admAgent.jsonl`，macOS/Linux `~/.cache/admAgent/admAgent.jsonl`；`ADMAGENT_LOG_DIR` 可覆盖目录；跨重启追加，20MB+3 轮转。
+- 桌面日志：Windows `%LOCALAPPDATA%\ADM\logs\adm-desktop.jsonl`，macOS `~/Library/Application Support/com.adm.admapp/logs/adm-desktop.jsonl`，Linux `~/.local/share/com.adm.admapp/logs/adm-desktop.jsonl`；`ADM_LOG_DIR` 可覆盖目录。
 - panic 与恢复：panic 栈在同文件 `proc.panic`（`sensitive=true`）；启动恢复从 `proc.start/exit/heartbeat` 与未闭合 turn/tool 推断 `server_exit`。查询用 `admAgent logs`，打包用 `admAgent diagnose`。
 - 「对话中断」grep `llm.step.response|agent.turn.end|tool.call.end|sse.stream.detach`：`text_bytes=0` 但 `output_tokens` 很大 = 输出全漏进 reasoning（典型为 localModel 在 40k+ 上下文退化）。
 - 旧 `adm_api_debug.log` / `admAgent.log` / `admAgent-panic.log` 只读发现，不再续写。
