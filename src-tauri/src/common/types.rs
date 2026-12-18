@@ -143,6 +143,11 @@ pub agent_proxy: AgentProxyConfig,
 /// 包管理与系统管理命令变为可调用），同步写入 admAgent.json 的 options.bash_allow_all
 #[serde(default)]
 pub agent_allow_all_tools: bool,
+/// 是否启用 LSP：默认开启（None = true）。关闭后 admAgent 不再自动探测/启动 LSP，
+/// 并移除 lsp_* 工具与 <lsp> 提示段；同步写入 admAgent.json 的 options.auto_lsp。
+/// 默认开启，故用 `Option<bool>` 表达「未设置」：None 一律按开启处理。
+#[serde(default, skip_serializing_if = "Option::is_none")]
+pub agent_lsp_enabled: Option<bool>,
 /// 压缩上下文时自动提取记忆规则：关闭后 admAgent 每次上下文压缩不再把会话里的
 /// 约束/决策沉淀进跨会话项目记忆（已有条目保留并继续注入）。
 /// 同步写入 admAgent.json 的 options.project_memory_sync。

@@ -19,13 +19,25 @@ import { parseDecisionResult, updateDecisionModeUI } from "./decision_mode.js";
 
 // 流式 message updated 增量是调试日志的噪音大户（每条 delta 连打 3 行 debug，
 // 一轮长输出可产生上万行）：聚合降频，每条消息第 1 次与此后每 50 次 updated
-// 才写日志；created/deleted/DROPPED 告警不受影响，仍全量记录。
+// 才写日志；created/deleted 仍全量记录。会话不匹配丢弃（session mismatch）
+// 按「来源会话 vs 当前会话」降频写 debug，见 tickMismatchDrop。
 var MSG_DELTA_LOG_EVERY = 50;
 var msgDeltaCounts = {};
 function tickMessageDelta(msgId) {
   if (Object.keys(msgDeltaCounts).length > 500) msgDeltaCounts = {}; // 防长期运行无限增长
   var n = (msgDeltaCounts[msgId] = (msgDeltaCounts[msgId] || 0) + 1);
   return n === 1 || n % MSG_DELTA_LOG_EVERY === 0;
+}
+// 后台会话（并行会话 / 微信 Bot）运行期间，它的每条流式消息都会因 session mismatch
+// 被丢弃。这是工作区级 SSE 广播的常态，不是异常：按 warn 全量写曾把桌面日志冲到
+// 9,980 条/天。降为 debug，且每对会话只记首条与每 200 条（避免关掉 debug_logging 后
+// 仍靠 warn 刷盘）。
+var MSG_MISMATCH_LOG_EVERY = 200;
+var mismatchDropCounts = {};
+function tickMismatchDrop(key) {
+  if (Object.keys(mismatchDropCounts).length > 200) mismatchDropCounts = {};
+  var n = (mismatchDropCounts[key] = (mismatchDropCounts[key] || 0) + 1);
+  return n === 1 || n % MSG_MISMATCH_LOG_EVERY === 0;
 }
 // 当前这条增量事件是否应写日志（由外层监听器 tick 一次，内层 handler 只读）
 var curDeltaLogged = true;
@@ -460,7 +472,10 @@ function onMessageSSEEvent(ev) {
   // SSE 是工作区级广播：非当前打开会话的消息（如微信 Bot 会话的运行）不得进入当前消息列表，
   // 否则先被 push 显示、run_complete 后 refreshMessages 按当前会话拉取又被清掉（表现为消息闪现后消失）
   if (actualData.session_id && actualData.session_id !== S.currentConvId) {
-    log.warn("SSE", "message DROPPED (session mismatch): " + actualData.session_id + " vs " + S.currentConvId);
+    var mismatchKey = actualData.session_id + " vs " + S.currentConvId;
+    if (tickMismatchDrop(mismatchKey)) {
+      log.debug("SSE", "message DROPPED (session mismatch): " + mismatchKey);
+    }
     return;
   }
   if (innerType !== "updated" || curDeltaLogged) {

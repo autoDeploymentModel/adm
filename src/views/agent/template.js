@@ -2183,6 +2183,16 @@ export const template = `
           </div>
         </div>
         <div class="param-row">
+          <div class="param-label">${_t("启用 LSP")}</div>
+          <div class="param-input">
+            <div class="checkbox-wrap">
+              <input type="checkbox" id="settings-lsp-enabled">
+              <span>${_t("允许 agent 使用语言服务器（诊断、引用、定义、重命名等）")}</span>
+            </div>
+            <div class="param-desc">${_t("默认开启：按项目文件自动探测并启动 LSP，为 agent 注册 lsp_* 工具与诊断；关闭后会停止已运行的 LSP 并移除 lsp_* 工具，重新开启后随下一次文件操作自动恢复。写入 admAgent.json 的 options.auto_lsp；在 admAgent.json 中显式配置的 lsp 条目不受影响")}</div>
+          </div>
+        </div>
+        <div class="param-row">
           <div class="param-label">${_t("启用浏览器工具")}</div>
           <div class="param-input">
             <div class="checkbox-wrap">

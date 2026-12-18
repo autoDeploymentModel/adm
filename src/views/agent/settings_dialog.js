@@ -35,6 +35,9 @@ export function updateSettingsUI() {
   // 开启所有工具调用（关闭 admAgent 内置 bash 命令黑名单）
   $input("settings-allow-all-tools").checked = !!S.settings.agent_allow_all_tools;
 
+  // 启用 LSP（默认开：关闭后不再自动启动 LSP 并移除 lsp_* 工具）
+  $input("settings-lsp-enabled").checked = S.settings.agent_lsp_enabled !== false;
+
   // 启用浏览器工具（默认关：开启后才注册 browser 工具）
   $input("settings-browser-enabled").checked = S.settings.agent_browser_enabled === true;
 
@@ -137,6 +140,8 @@ export async function saveSettings() {
     s.debug_logging = S.settings.debug_logging || false;
     s.agent_vision_model = normalizeVisionKey(S.settings.agent_vision_model) || BUILTIN_VISION_KEY;
     s.agent_allow_all_tools = S.settings.agent_allow_all_tools === true;
+    // 启用 LSP（默认开：只有显式 false 才关闭），后端 save_settings 同步到 options.auto_lsp
+    s.agent_lsp_enabled = S.settings.agent_lsp_enabled !== false;
     // 压缩时自动提取记忆规则（默认开：只有显式 false 才关闭），
     // 后端 save_settings 会同步进 admAgent.json 的 options.project_memory_sync
     s.agent_project_memory_sync = S.settings.agent_project_memory_sync !== false;

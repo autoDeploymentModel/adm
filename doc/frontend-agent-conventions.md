@@ -11,6 +11,7 @@
 - trace 只使用契约键，发送动作带 `ws/session/run`，SSE 带 `ws/session/run/type/bytes`；不得把 prompt、工具入参、命令、响应正文塞进 attrs。
 - `window.onerror`、`unhandledrejection`、`reportError` 与 `ui.js reportError` 统一写 `ui.error`；message/stack 脱敏后可见，stack 上限 32KB。
 - `store.js` 的 `_log` 只是统一 logger 的薄封装；不要恢复内联 IPC 日志，否则会绕过批量、级别与脱敏。
+- **会话不匹配的 SSE 消息丢弃走 debug 降频**（`sse.js` `onMessageSSEEvent` 的 session mismatch 分支 + `tickMismatchDrop`）：工作区级广播下后台会话（并行会话 / 微信 Bot）流式运行会持续产生这类事件，属于设计内过滤而非告警；曾按 `log.warn` 全量记录，2026-12-18 一天 9,980 条（32 对会话）把桌面日志冲到 22MB/78k 行。现按「来源会话 vs 当前会话」聚合，第 1 条与每 200 条写一条 debug（`Settings.debug_logging` 关闭时完全不写），不要改回 `warn` 或去掉降频。
 
 ## 前端错误处理（Agent 视图，`src/views/agent/`）
 
@@ -53,6 +54,7 @@
   - **按轮懒渲染正文**（`render.js` 的 `renderMessages`）：默认只建每轮标题条（`.msg-round-header`，历史轮默认折叠），折叠轮**不建消息 DOM**——渲染循环里只有 `!el.classList.contains("msg-round-collapsed")` 的轮才调 `alignMessagesInContainer`（含决策卡片计算）。展开入口统一走"先置 `_admRoundOpen = true` 再 `renderMessages()`"：header 点击（`buildRoundNode`）、大纲跳转（`session.js` 的 `scrollToRound`）；展开前设 `S.manualScrollMode = true` 保住滚动位置。折叠只隐藏、不销毁已渲染内容，再次展开直接复用。运行中的末轮经 `applyRoundState`（`lastOpenRoundKey`）自动展开以显示流式输出。
   - **消息结构只在末尾新增 part 时原位补建**（`render.js` 的 `tryAppendMessageParts`）：reasoning→text、逐个加入 tool_call 都会改变 `msgStructSig`，旧实现一律 `buildMessageNode` + `replaceWith`，整条消息（含推理折叠框与已渲染正文）被销毁重建，流式期间表现为输出框闪烁/推理框塌陷。现在先校验已有 part 元素恰好是新 part 序列的前缀（类型与 `data-pk` 下标都一致）、且结构签名的 meta 段（model / provider 显示名）未变化（`updateMessageNode` 不重建 `.msg-meta`，meta 变化必须交回全量重建），是则直接把新 part 元素插到 `.msg-meta` 之前并刷新 `_admStruct`，随后仍走 `updateMessageNode` 同步文本与折叠状态；出现重排 / 隐藏（如 `Tool not found` 成对隐藏）等非纯追加场景才回退全量重建。
   - **轮标题按内容签名缓存**（`render.js` 的 `roundTitleText`）：流式期间 `renderMessages` 与大纲面板每个 rAF 都会取每轮标题，而 user 消息内容在运行中不变；按 `roundKey + 内容长度 + updated_at/created_at` 缓存，避免每帧对长正文重跑 `stripDecisionControlText` / `splitSystemInfo` / 空白压缩正则（长会话单帧渲染 16–87ms 的主要来源之一）。会话切换时随展开标记一起清空缓存。
+  - **渲染耗时 PERF 埋点阈值 50ms**（`render.js` 的 `logRenderPerf`）：仅调试模式（`log` 默认静默）输出 `PERF renderMessages <dur>ms msgs=<n>`。阈值原为 16ms（一帧），改 50ms（约 3 帧，用户可感知掉帧）：400–700 条消息的长会话正常整表渲染实测 16–53ms（2026-12-18 桌面日志 4 条 PERF 全落在此区间），每次展开都刷 warn 只会淹没真信号。
   - **「正在工作」指示器固定在消息区底部**（`render.js` 的 `syncWorkingIndicator` + `template.js` 的 `.working-indicator`）：指示器绝对定位挂在 `.msg-area-wrap`（`position:relative`）上，不参与 `.msg-area` / 轮的滚动——长输出或手动上滑时始终可见；同时给 `.msg-area` 加 `has-working-indicator` 预留底部留白（指示器不占流，避免遮住最新一行），运行结束时随指示器一起移除（`ui.js` 的 `updateSendButton` 空闲分支也要撤类）。**不要挂回轮 body / area 末尾**：那样会跟着对话滚动，且提示节点出现/消失时搬移元素会重播 `indicator-fade-in`（气泡闪烁）。
   - **消息元信息渲染在气泡顶部**（`render.js` 的 `buildMessageMeta` + `buildMessageNode` + `template.js` 的 `.msg-meta`）：模型名 · provider · 时间改为气泡的第一个元素（`margin-bottom:6px`），流式追加都发生在下方，不会再像放在底部那样被不断增长的内容推着走、跟着滚屏抖动。`tryAppendMessageParts` 追加新 part 时锚点只剩 `.msg-fold-badge`（meta 在顶部，不能再作为插入锚点）；meta 内容（model / provider 显示名）变化仍由结构签名的 meta 段校验交回全量重建。
   - **`run_complete` 收尾不再整表重拉会话列表**：改 `refreshConversationMeta(sid)` 定向 GET 单会话并就地更新列表项（不在列表则插顶，`updated_at` 变化后重排）。

@@ -516,11 +516,12 @@ export function renderMessages() {
   logRenderPerf(perfT0, S.messages.length);
 }
 
-// 渲染耗时埋点：仅在调试模式下输出（log 默认静默），超过一帧预算（16ms）时告警，
-// 便于在实际使用中定位长会话 / 长文本下的渲染瓶颈
+// 渲染耗时埋点：仅在调试模式下输出（log 默认静默），超过 50ms（约 3 帧，用户可感知掉帧）
+// 时才告警。阈值原为 16ms（一帧），但 400–700 条消息的长会话正常整表渲染实测就是
+// 16–53ms（2026-12-18 桌面日志 4 条 PERF 全落在此区间），每次展开都刷 warn 只会淹没真信号。
 function logRenderPerf(t0, msgCount) {
   var dur = performance.now() - t0;
-  if (dur > 16) log.warn("PERF", "renderMessages " + dur.toFixed(1) + "ms msgs=" + msgCount);
+  if (dur > 50) log.warn("PERF", "renderMessages " + dur.toFixed(1) + "ms msgs=" + msgCount);
 }
 
 // 滚轮向上是用户浏览意图的直接信号，立即进入手动模式。

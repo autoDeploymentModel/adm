@@ -42,6 +42,7 @@ pub async fn save_settings(
         let changed = old.agent_vision_model != settings.agent_vision_model
             || old.agent_proxy != settings.agent_proxy
             || old.agent_allow_all_tools != settings.agent_allow_all_tools
+            || old.agent_lsp_enabled.unwrap_or(true) != settings.agent_lsp_enabled.unwrap_or(true)
             || old.agent_project_memory_sync.unwrap_or(true)
                 != settings.agent_project_memory_sync.unwrap_or(true)
             || old.agent_browser_enabled.unwrap_or(false)
@@ -78,6 +79,7 @@ pub async fn save_settings(
                     "agent_proxy": settings.agent_proxy,
                     "options": {
                         "bash_allow_all": settings.agent_allow_all_tools,
+                        "auto_lsp": settings.agent_lsp_enabled.unwrap_or(true),
                         "project_memory_sync": settings.agent_project_memory_sync.unwrap_or(true)
                     }
                 });

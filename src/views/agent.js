@@ -532,7 +532,7 @@ function bindEvents() {
 
   // 设置项即时生效：任一字段变更立即应用并持久化（无保存/取消按钮）。
   // 推理强度已移到工具栏模型选择右侧（reasoning.js 自行处理改值+推送）
-  ["settings-debug-logging", "settings-temperature", "settings-vision-model", "settings-allow-all-tools", "settings-browser-enabled", "settings-browser-headless", "settings-live-reasoning"].forEach(function(id) {
+  ["settings-debug-logging", "settings-temperature", "settings-vision-model", "settings-allow-all-tools", "settings-lsp-enabled", "settings-browser-enabled", "settings-browser-headless", "settings-live-reasoning"].forEach(function(id) {
     $input(id).addEventListener("change", applySettings);
   });
 
@@ -570,6 +570,8 @@ function bindEvents() {
     S.settings.agent_vision_model = $input("settings-vision-model").value || BUILTIN_VISION_KEY;
     // 开启所有工具调用：关闭 admAgent 内置 bash 命令黑名单（写入 admAgent.json 的 options.bash_allow_all）
     S.settings.agent_allow_all_tools = $input("settings-allow-all-tools").checked;
+    // 启用 LSP：写入 config.json 的 agent_lsp_enabled，由后端同步到 admAgent 的 options.auto_lsp
+    S.settings.agent_lsp_enabled = $input("settings-lsp-enabled").checked;
     // 启用浏览器工具：写入 config.json 的 agent_browser_enabled，由 Rust 同步到 admAgent 的 browser.enabled
     S.settings.agent_browser_enabled = $input("settings-browser-enabled").checked;
     // 无头浏览器模式：写入 config.json 的 agent_browser_headless，由 Rust 同步到 admAgent 的 browser.headless

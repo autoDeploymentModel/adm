@@ -2963,6 +2963,7 @@ async fn apply_startup_desktop_config(
         "agent_proxy": settings.agent_proxy,
         "options": {
             "bash_allow_all": settings.agent_allow_all_tools,
+            "auto_lsp": settings.agent_lsp_enabled.unwrap_or(true),
             "project_memory_sync": settings.agent_project_memory_sync.unwrap_or(true)
         }
     });
@@ -4326,7 +4327,9 @@ struct LspFixCmd {
 
 /// LSP 名称 → 安装命令候选（按顺序探测包管理器，用第一个可用的）。
 /// 包名与"命令→二进制"均已核实；前端只能传 LSP 名称，命令固定在本表内，
-/// 避免任意命令执行。
+/// 避免任意命令执行。仅保留内置 LSP 裁剪后的 5 个主流服务器（与
+/// admAgent/internal/lsp/manager.go 的 bundledLSPAllowlist / autoStartAllowlist
+/// 同步）；yamlls / jsonls 由服务端托管 catalog 安装，不在此表。
 const LSP_FIX_TABLE: &[(&str, &[LspFixCmd])] = &[
     (
         "rust_analyzer",
@@ -4349,72 +4352,8 @@ const LSP_FIX_TABLE: &[(&str, &[LspFixCmd])] = &[
         ],
     ),
     (
-        "basedpyright",
-        &[
-            LspFixCmd { program: "pip", args: &["install", "basedpyright"], requires: "Python (pip)" },
-            LspFixCmd { program: "pip3", args: &["install", "basedpyright"], requires: "Python (pip3)" },
-        ],
-    ),
-    (
-        "pylsp",
-        &[
-            LspFixCmd { program: "pip", args: &["install", "python-lsp-server"], requires: "Python (pip)" },
-            LspFixCmd { program: "pip3", args: &["install", "python-lsp-server"], requires: "Python (pip3)" },
-        ],
-    ),
-    (
         "bashls",
         &[LspFixCmd { program: "npm", args: &["install", "-g", "bash-language-server"], requires: "Node.js (npm)" }],
-    ),
-    (
-        "svelte",
-        &[LspFixCmd { program: "npm", args: &["install", "-g", "svelte-language-server"], requires: "Node.js (npm)" }],
-    ),
-    (
-        "vue_ls",
-        &[LspFixCmd { program: "npm", args: &["install", "-g", "@vue/language-server"], requires: "Node.js (npm)" }],
-    ),
-    (
-        "intelephense",
-        &[LspFixCmd { program: "npm", args: &["install", "-g", "intelephense"], requires: "Node.js (npm)" }],
-    ),
-    (
-        "dockerls",
-        &[LspFixCmd { program: "npm", args: &["install", "-g", "dockerfile-language-server-nodejs"], requires: "Node.js (npm)" }],
-    ),
-    (
-        "sqlls",
-        &[LspFixCmd { program: "npm", args: &["install", "-g", "sql-language-server"], requires: "Node.js (npm)" }],
-    ),
-    (
-        "emmet_ls",
-        &[LspFixCmd { program: "npm", args: &["install", "-g", "emmet-ls"], requires: "Node.js (npm)" }],
-    ),
-    (
-        "taplo",
-        &[
-            LspFixCmd { program: "npm", args: &["install", "-g", "@taplo/cli"], requires: "Node.js (npm)" },
-            LspFixCmd { program: "cargo", args: &["install", "taplo-cli"], requires: "Rust (cargo)" },
-        ],
-    ),
-    (
-        "texlab",
-        &[LspFixCmd { program: "cargo", args: &["install", "texlab"], requires: "Rust (cargo)，编译需数分钟" }],
-    ),
-    (
-        "sqls",
-        &[LspFixCmd { program: "go", args: &["install", "github.com/sqls-server/sqls@latest"], requires: "Go (go)" }],
-    ),
-    (
-        "cmake",
-        &[
-            LspFixCmd { program: "pip", args: &["install", "cmake-language-server"], requires: "Python (pip)" },
-            LspFixCmd { program: "pip3", args: &["install", "cmake-language-server"], requires: "Python (pip3)" },
-        ],
-    ),
-    (
-        "solargraph",
-        &[LspFixCmd { program: "gem", args: &["install", "solargraph"], requires: "Ruby (gem)" }],
     ),
 ];
 
@@ -4433,20 +4372,7 @@ const LSP_FIX_BINS: &[(&str, &str)] = &[
     ("gopls", "gopls"),
     ("vtsls", "vtsls"),
     ("pyright", "pyright-langserver"),
-    ("basedpyright", "basedpyright-langserver"),
-    ("pylsp", "pylsp"),
     ("bashls", "bash-language-server"),
-    ("svelte", "svelteserver"),
-    ("vue_ls", "vue-language-server"),
-    ("intelephense", "intelephense"),
-    ("dockerls", "docker-langserver"),
-    ("sqlls", "sql-language-server"),
-    ("emmet_ls", "emmet-ls"),
-    ("taplo", "taplo"),
-    ("texlab", "texlab"),
-    ("sqls", "sqls"),
-    ("cmake", "cmake-language-server"),
-    ("solargraph", "solargraph"),
 ];
 
 fn lsp_fix_bin(lsp_name: &str) -> Option<&'static str> {
@@ -4456,7 +4382,7 @@ fn lsp_fix_bin(lsp_name: &str) -> Option<&'static str> {
         .map(|(_, b)| *b)
 }
 
-/// 串行化 LSP 安装：自动修复可能同时触发多个（.py 对应 pyright/pylsp…），
+/// 串行化 LSP 安装：自动修复可能同时触发多个（如 pyright 与其它语言服务），
 /// 并发跑包管理器会争用同一把全局锁与缓存（pip site-packages、npm 全局前缀），
 /// 有装一半互相破坏的风险。
 static LSP_FIX_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
