@@ -70,6 +70,7 @@
 - [`doc/admAgent-browser-tool-plan.md`](doc/admAgent-browser-tool-plan.md) — 浏览器操作与调试工具：服务端内置 `browser` 工具 + CDP（**待审核，未落地**）
 - [`doc/admAgent-ai-logging-plan.md`](doc/admAgent-ai-logging-plan.md) — 双 JSONL 文件日志系统实施规格：`adm-desktop.jsonl` / `admAgent.jsonl`（已落地；schema 见 `doc/admAgent-log-schema.json`）
 - [`doc/admAgent-reasoning-lazy-render-plan.md`](doc/admAgent-reasoning-lazy-render-plan.md) — 推理内容前端懒渲染：思考期只显示摘要、展开时才建 DOM；设置「实时思考」可切回实时模式（已落地）
+- [`doc/session-history/README.md`](doc/session-history/README.md) — 历史会话分类索引（`.admAgent/admAgent.db` 快照，按内容分 12 类，含 `index.json` 与时间线）
 
 ## 4. 代码地图
 
