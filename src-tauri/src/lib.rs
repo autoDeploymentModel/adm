@@ -74,8 +74,10 @@ pub(crate) fn cleanup_processes(app: &tauri::AppHandle) {
     }
 
     // 关闭 Agent 会话（只杀本进程拉起的 admAgent server 子进程；复用的共享
-    // server 不杀，由服务端在最后一个工作区被 teardown 时自行退出）
-    agent::kill_agent_session(&state);
+    // server 不杀，由服务端在最后一个工作区被 teardown 时自行退出）。
+    // iLink Bridge 用自己的 client_id 直连 SSE（不在 agent_sessions 里），退出时一并注销。
+    let bridge_client_ids: Vec<String> = ilink::active_client_id(app).into_iter().collect();
+    agent::kill_agent_session(&state, &bridge_client_ids);
 
     // 停止 docker 部署的模型容器（图片生成 / 语音合成；强杀进程时不会执行，改由启动时对账恢复）
     crate::pages::docker_model::cleanup_on_exit(&state);

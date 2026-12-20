@@ -266,6 +266,23 @@ fn new_uuid_like() -> String {
     )
 }
 
+/// 当前 Bridge 运行期使用的 SSE client_id；Bridge 未运行 / 正被修改时返回 None。
+/// Bridge 的 SSE 流用自己的 client_id 直连服务端（不经过 agent_sessions），
+/// 退出清理时需一并注销，否则该 stream claim 会拖住共享 server 的空闲关闭直到
+/// 服务端 detachGrace 过期。
+pub fn active_client_id(app: &tauri::AppHandle) -> Option<String> {
+    let managed = app.try_state::<IlinkManaged>()?;
+    let rt = managed.inner.lock().ok()?.runtime.clone()?;
+    for _ in 0..5 {
+        if let Ok(shared) = rt.shared.try_lock() {
+            let cid = shared.client_id.trim().to_string();
+            return if cid.is_empty() { None } else { Some(cid) };
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    None
+}
+
 /// 微信 ID 缩略展示：取 '@' 前部分的后 6 位
 fn short_wx_id(wx_id: &str) -> String {
     let head = wx_id.split('@').next().unwrap_or(wx_id);

@@ -2998,6 +2998,11 @@ async fn forward_sse_events(
     // 触发 server 自身退出 —— "连接一断，服务即死"）。
     let client = build_client(transport, Duration::from_secs(5))
         .map_err(|e| format!("创建 SSE 客户端失败: {}", e))?;
+    // 复用共享 server（无自有子进程）时无法用 try_wait 判死：连续建连失败达到阈值即
+    // 判定 server 已退出并通知前端自愈重启（与 ADM-Go 同阈值），否则前端只能一直报
+    // "admAgent server 未运行 / 连接失败"。3 次 × 3s 重连间隔可过滤短暂重启/抖动。
+    const SHARED_SERVER_DEATH_THRESHOLD: u32 = 3;
+    let mut shared_unreachable: u32 = 0;
 
     loop {
         if stop.load(Ordering::Relaxed) { return Ok(()); }
@@ -3007,11 +3012,24 @@ async fn forward_sse_events(
                 if stop.load(Ordering::Relaxed) { return Ok(()); }
                 // 连不上时检查 admAgent 进程是否已退出：已退出则通知前端自愈重启，
                 // 避免在死进程上无限空转、前端只能看到 "admAgent server 未运行"
-                if matches!(agent_exit_state(app), AgentExitState::Died { .. }) {
-                    println!("[agent] forward_sse_events: admAgent 进程已退出，通知前端自动重启");
-                    api_debug_log(|| "SSE ! admAgent 进程已退出，通知前端自动重启".to_string());
-                    let _ = app.emit("agent-server-died", serde_json::json!({}));
-                    return Ok(());
+                match agent_exit_state(app) {
+                    AgentExitState::Died { .. } => {
+                        println!("[agent] forward_sse_events: admAgent 进程已退出，通知前端自动重启");
+                        api_debug_log(|| "SSE ! admAgent 进程已退出，通知前端自动重启".to_string());
+                        let _ = app.emit("agent-server-died", serde_json::json!({}));
+                        return Ok(());
+                    }
+                    AgentExitState::Unknown => {
+                        shared_unreachable += 1;
+                        if shared_unreachable >= SHARED_SERVER_DEATH_THRESHOLD {
+                            println!("[agent] forward_sse_events: 共享 admAgent server 连续不可达，判定已退出，通知前端自动重启");
+                            crate::common::logging::emit(crate::common::logging::Level::Error, "desktop.server", "desktop.server.died", "Shared admAgent server unreachable", serde_json::json!({"evidence":"transport_unreachable","failures":shared_unreachable}), trace.clone(), "desktop").ok();
+                            api_debug_log(|| "SSE ! 共享 admAgent server 已退出，通知前端自动重启".to_string());
+                            let _ = app.emit("agent-server-died", serde_json::json!({}));
+                            return Ok(());
+                        }
+                    }
+                    AgentExitState::Alive => {}
                 }
                 println!("[agent] forward_sse_events 连接失败: {}", e);
                 crate::common::logging::emit(crate::common::logging::Level::Warn, "desktop.server", "desktop.server.unreachable", "admAgent server unreachable", serde_json::json!({"transport":transport.display(),"err":e}), trace.clone(), "desktop").ok();
@@ -3020,6 +3038,7 @@ async fn forward_sse_events(
                 tokio::time::sleep(Duration::from_secs(3)).await; continue;
             }
         };
+        shared_unreachable = 0;
         if !(200..300).contains(&status) {
             println!("[agent] forward_sse_events HTTP {}", status);
             tokio::time::sleep(Duration::from_secs(3)).await; continue;
@@ -3102,7 +3121,8 @@ enum AgentExitState {
     Unknown,
 }
 
-/// P0 只把 owned child 的实际退出判为 died；共享 server 的传输失败保持 unknown。
+/// 自有 child 的实际退出（try_wait）判为 died；共享 server（无 child）的传输失败保持
+/// unknown，由 forward_sse_events 按连续建连失败次数判死（evidence=transport_unreachable）。
 fn agent_exit_state(app: &tauri::AppHandle) -> AgentExitState {
     let state = app.state::<AppState>();
     let mut child = match state.agent_child.lock() { Ok(g) => g, Err(_) => return AgentExitState::Unknown };
@@ -3532,26 +3552,136 @@ pub async fn agent_subscribe_events(
 }
 
 
-pub fn kill_agent_session(state: &AppState) {
-    // 停止所有 workspace 的 SSE 任务
+/// 退出清理时对自有 admAgent 子进程的处理方式
+#[derive(Debug, PartialEq, Eq)]
+enum AgentExitAction {
+    /// 仍有其它客户端持有工作区（409）：留给服务端继续服务，不杀
+    LeaveShared,
+    /// 其它情况（服务端空闲关闭中 / 探测失败 / 旧版服务端）：等子进程自行退出，超时再强杀兜底
+    StopOwned,
+}
+
+/// `POST /v1/control {"command":"shutdown_if_idle"}` 的响应 → 退出动作。
+/// 只有明确的 409（backend.ErrServerNotIdle）才代表还有其它客户端在用这个共享 server。
+fn exit_action_for_control_status(status: Option<u16>) -> AgentExitAction {
+    if status == Some(409) {
+        AgentExitAction::LeaveShared
+    } else {
+        AgentExitAction::StopOwned
+    }
+}
+
+/// 退出前按服务端契约（doc/server-api.md B.1/B.5）注销本进程的 client 并请求空闲关闭。
+/// 返回 shutdown_if_idle 的状态码；请求失败 / 超时返回 None。
+/// 在独立线程 + 独立 current_thread runtime 中执行：退出清理可能位于 tokio worker
+/// 线程（如 install_app_update 调用 cleanup_processes），不能在那里嵌套 block_on。
+fn retire_clients_and_shutdown_if_idle(client_ids: Vec<String>) -> Option<u16> {
+    let (tx, rx) = std::sync::mpsc::channel::<Option<u16>>();
+    std::thread::spawn(move || {
+        let status = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(rt) => rt.block_on(async move {
+                let transport = AgentTransport::default_host();
+                let client = match build_client(&transport, Duration::from_secs(1)) {
+                    Ok(c) => c,
+                    Err(_) => return None,
+                };
+                for cid in &client_ids {
+                    let _ = tokio::time::timeout(
+                        Duration::from_millis(600),
+                        agent_http::send(&client, "DELETE", &format!("/v1/clients/{}", cid), None),
+                    ).await;
+                }
+                match tokio::time::timeout(
+                    Duration::from_millis(1200),
+                    agent_http::send(&client, "POST", "/v1/control", Some(serde_json::json!({"command": "shutdown_if_idle"}))),
+                ).await {
+                    Ok(Ok((status, _))) => Some(status),
+                    _ => None,
+                }
+            }),
+            Err(_) => None,
+        };
+        let _ = tx.send(status);
+    });
+    rx.recv_timeout(Duration::from_millis(2500)).ok().flatten()
+}
+
+fn force_kill_owned_agent_child(child: &mut tokio::process::Child) {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(pid) = child.id() {
+            let pid_str = pid.to_string();
+            let _ = platform::create_hidden_command("taskkill").args(["/PID", &pid_str, "/T", "/F"]).spawn();
+        }
+    }
+    let _ = child.start_kill();
+}
+
+/// 退出清理：停止所有 workspace 的 SSE 任务，按服务端契约注销本进程的 client 并请求
+/// 空闲关闭（共享 server 的生命周期由服务端管理——最后一个工作区释放后自行退出）。
+/// 仍有其它客户端持有工作区（409）时保留自有子进程继续运行，不再无条件强杀。
+/// `extra_client_ids`：不在 `agent_sessions` 里、但同属本进程的直连 SSE client
+/// （目前是 iLink Bridge 的 client_id），一并注销。
+pub fn kill_agent_session(state: &AppState, extra_client_ids: &[String]) {
+    // 停止所有 workspace 的 SSE 任务，并收集本进程持有的 client_id
+    let mut client_ids: Vec<String> = Vec::new();
     if let Ok(mut sessions) = state.agent_sessions.lock() {
         for (_, sess) in sessions.iter() {
             sess.sse_stop.store(true, Ordering::Relaxed);
             if let Some(task) = &sess.sse_task { task.abort(); }
+            if !sess.client_id.is_empty() && !client_ids.contains(&sess.client_id) {
+                client_ids.push(sess.client_id.clone());
+            }
         }
         sessions.clear();
     }
-    // 终止子进程
+    for cid in extra_client_ids {
+        let cid = cid.trim();
+        if !cid.is_empty() && !client_ids.iter().any(|c| c == cid) {
+            client_ids.push(cid.to_string());
+        }
+    }
     let old_child = state.agent_child.lock().ok().and_then(|mut g| g.take());
-    if let Some(mut child) = old_child {
-        #[cfg(target_os = "windows")]
-        {
-            if let Some(pid) = child.id() {
-                let pid_str = pid.to_string();
-                let _ = platform::create_hidden_command("taskkill").args(["/PID", &pid_str, "/T", "/F"]).spawn();
+    if old_child.is_none() && client_ids.is_empty() {
+        return;
+    }
+    let shutdown_status = retire_clients_and_shutdown_if_idle(client_ids);
+    let Some(mut child) = old_child else { return; };
+    match exit_action_for_control_status(shutdown_status) {
+        AgentExitAction::LeaveShared => {
+            let pid = child.id().unwrap_or(0);
+            crate::common::logging::emit(crate::common::logging::Level::Info, "desktop.server", "desktop.server.detach", "Leaving shared admAgent server running", serde_json::json!({"child_pid": pid, "reason": "other_clients"}), serde_json::Value::Null, "desktop").ok();
+            // 解除 kill_on_drop：Child 没有公开的 setter，forget 阻止 Drop 强杀子进程，
+            // 让共享 server 留在后台服务其它客户端（本进程退出后 OS 回收句柄）。
+            std::mem::forget(child);
+        }
+        AgentExitAction::StopOwned => {
+            // 服务端已接受空闲关闭（或注销最后一个 client 后自行关闭）：等它自行退出，
+            // 超时 / 未退出（探测失败、旧版不支持 shutdown_if_idle）再强杀兜底。
+            let mut exited = false;
+            for _ in 0..30 {
+                if matches!(child.try_wait(), Ok(Some(_))) { exited = true; break; }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if !exited {
+                let pid = child.id().unwrap_or(0);
+                crate::common::logging::emit(crate::common::logging::Level::Info, "desktop.server", "desktop.server.stop", "Stopping owned admAgent server", serde_json::json!({"child_pid": pid, "reason": "app_exit"}), serde_json::Value::Null, "desktop").ok();
+                force_kill_owned_agent_child(&mut child);
             }
         }
-        let _ = child.start_kill();
+    }
+}
+
+#[cfg(test)]
+mod exit_cleanup_tests {
+    use super::{exit_action_for_control_status, AgentExitAction};
+
+    #[test]
+    fn control_status_maps_to_exit_action() {
+        assert_eq!(exit_action_for_control_status(Some(409)), AgentExitAction::LeaveShared);
+        assert_eq!(exit_action_for_control_status(Some(200)), AgentExitAction::StopOwned);
+        assert_eq!(exit_action_for_control_status(Some(400)), AgentExitAction::StopOwned);
+        assert_eq!(exit_action_for_control_status(None), AgentExitAction::StopOwned);
     }
 }
 

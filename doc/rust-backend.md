@@ -10,7 +10,7 @@
 - `agent_debug_log_structured/batch/flush` 是新的 Tauri 命令；旧 `agent_debug_log(line)` 保留并转 `raw.line`。JS 的 `origin=ui` 必须带 `doc/ui_seq/ts_ms`，Rust 补实际进程 `proc/pid/boot/seq` 并派生 `ts`。
 - panic hook 走独立 emergency append，不拿普通 writer mutex，避免 panic-in-lock 死锁；stack 脱敏后写 `sensitive=true` 的 `proc.panic`。
 - sidecar spawn 只注入 `ADM_DESKTOP_LOG`，不覆盖 `ADMAGENT_LOG_DIR`；stdout/stderr 每行转 `raw.line`。复用 server 时 best-effort 调 `POST /v1/log/source`，旧 server 自动降级。
-- 死亡判定必须区分：owned child 的 `try_wait` 实际退出才写 `desktop.server.died evidence=child_exit`；网络失败只写 `desktop.server.unreachable`，共享 server 无 child 时保持 unknown；正常 stop 写 `desktop.server.stop`，不得写 died。
+- 死亡判定必须区分：owned child 的 `try_wait` 实际退出才写 `desktop.server.died evidence=child_exit`；单次网络失败只写 `desktop.server.unreachable`，共享 server 无 child 时保持 unknown；正常 stop 写 `desktop.server.stop`，不得写 died。**例外（复用的共享 server 自愈）**：`forward_sse_events` 在 `AgentExitState::Unknown`（无自有 child）时对连续建连失败计数（阈值 3 次 × 3s 重连间隔，ADM-Go 同阈值），达到后写 `desktop.server.died evidence=transport_unreachable` 并 emit `agent-server-died` 让前端自愈重启——否则共享 server 被外部杀掉/崩溃后前端永远只能看到「admAgent server 未运行 / 加载会话失败: 连接失败，任务中断」。`desktop.server.died.evidence` 因此新增 `transport_unreachable`（原枚举 `child_exit/pid_dead` 见日志计划，计划文档不随实现改写）。
 - HTTP 代理记录 method/path hash/bytes/status/dur_ms 与 `x-adm-req-id`，不记录请求/响应正文。SSE 记录 conn/attach 对应桌面 connect/disconnect/reconnect 与原因。
 - Agent 设置里的日志操作走 `pages/agent.rs` 的 `open_desktop_log_dir` / `open_server_log_dir` / `clear_all_logs`：桌面目录取 `logging::path()` 的父目录；服务端优先用本地 `GET /v1/health` 的 `log_file`（`live_server_log_path`，校验绝对路径 + `admAgent.jsonl` 文件名），不可达才回退与 Go `config.GlobalLogDir()` 一致的本地推算（Win `%LOCALAPPDATA%\admAgent\log`，macOS/Linux `~/.cache/admAgent`，`ADMAGENT_LOG_DIR` 覆盖且空值视为未设置）——只按本地环境推算会在复用外部启动的 server 时打开空目录、清空时漏掉真实日志。清空 = 对两侧主文件截断 + `.1..4` 轮转备份删除（`.lock` 与目录保留），且同时覆盖 health 自报路径与回退路径。主文件不删除是为了避开 Windows 删除挂起期间同名文件无法重建；两端 writer 都是 append 语义，截断后直接续写。
 
@@ -46,4 +46,8 @@
 
 ## 进程清理
 
-- **窗口关闭**：`on_window_event` 通过 `taskkill /F`（Windows）或 `kill -9` 杀死 llama-server 和 admAgent server。
+- **窗口关闭**：`on_window_event` 通过 `taskkill /F`（Windows）或 `kill -9` 杀死 llama-server。
+- **admAgent server 退出（`agent::kill_agent_session`，由 `cleanup_processes` 调用）**：先停止本进程所有 SSE 任务，再按服务端契约（`doc/server-api.md` B.1/B.5）对本进程持有的每个 `client_id` 调 `DELETE /v1/clients/{client_id}` 并 `POST /v1/control {"command":"shutdown_if_idle"}`（独立线程 + current_thread runtime + 短超时，避免在 tokio worker 线程里嵌套 `block_on`）。注销列表 = `agent_sessions` 里的 `client_id` + iLink Bridge 的 `BridgeShared.client_id`（`ilink::active_client_id`；Bridge 用自己的 client_id 直连 SSE，不在 `agent_sessions` 里，漏掉它会让 `shutdown_if_idle` 返回 409 并拖到 detachGrace=10s 才退出）。
+  - 返回 `409`（仍有其它客户端持有工作区）：不杀自有子进程——`std::mem::forget(child)` 解除 `kill_on_drop`，共享 server 留给其它客户端继续用，写 `desktop.server.detach`；服务端在最后一个工作区被 teardown 时自行退出（对应 `start_agent_server` 注释中的共享生命周期约定）。
+  - 其它情况（200 空闲关闭 / 注销后自行关闭 / 探测失败 / 旧版服务端）：等自有子进程自行退出（最多 1.5s），未退出再 `taskkill /T /F` + `start_kill` 兜底并写 `desktop.server.stop reason=app_exit`。
+  - 根因记录：桌面端原先退出时无条件强杀自有子进程，ADM 与 ADM-Go 同时运行时（后者按 `GET /v1/health` 复用前者拉起的 server），先退出的一方会杀掉共享 server，另一方正在进行的对话直接断流且只能反复报「admAgent server 未运行」。ADM-Go 的 `stopInternal` 对 `app_exit`/`tray_quit` 走同一套契约，`user_stop` 等显式停止保持强杀语义。
