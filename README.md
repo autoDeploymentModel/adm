@@ -179,3 +179,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+### 附加声明：抵制 Anthropic 公司
+
+本项目作者明确拒绝并抵制 **Anthropic 公司**（包括其关联公司、子公司及任何代表其行事的主体）以任何形式使用本项目的源代码、二进制文件、文档或衍生作品，用于模型训练、微调、蒸馏、数据采集或评测（包括但不限于 Claude 系列模型）。任何上述使用行为均视为对本项目作者意愿的违背。
