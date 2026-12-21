@@ -13,7 +13,6 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::bail;
-use crate::common::config;
 use crate::common::error::AppError;
 use crate::common::utils::download::download_with_resume;
 use crate::pages::agent::api_debug_log;
@@ -85,29 +84,14 @@ fn global_skills_dirs() -> Vec<PathBuf> {
 }
 
 /// 当前项目技能安装目录（ProjectSkillsDir 首选路径）：<workdir>/.agents/skills
-fn project_skills_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
-    let workdir = load_agent_workdir(app);
+/// workdir 来自服务端 GET /v1/settings/workdirs（不再直读 admAgent.json / config.json）。
+async fn project_skills_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let workdir = crate::pages::agent::fetch_default_workdir(app).await.ok()?;
+    let workdir = workdir.trim();
     if workdir.is_empty() {
         return None;
     }
     Some(PathBuf::from(workdir).join(".agents").join("skills"))
-}
-
-/// 读取 config.json 中的 agent_workdir（与 agent.rs 的 load_agent_workdir 同源）
-fn load_agent_workdir(app: &tauri::AppHandle) -> String {
-    let data_dir = match config::get_data_dir(Some(app)) {
-        Ok(d) => d,
-        Err(_) => return String::new(),
-    };
-    let config_path = data_dir.join("config.json");
-    if let Ok(json) = std::fs::read_to_string(&config_path) {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) {
-            if let Some(w) = value.get("agent_workdir").and_then(|v| v.as_str()) {
-                return w.to_string();
-            }
-        }
-    }
-    String::new()
 }
 
 // ===== 错误码前缀 =====
@@ -430,6 +414,7 @@ async fn install_zip_common(
     let skills_root = match target {
         "global" => global_skills_dir().ok_or_else(|| AppError::msg("无法确定全局技能目录"))?,
         "project" => project_skills_dir(app)
+            .await
             .ok_or_else(|| AppError::msg("未配置项目工作目录，无法安装到当前项目"))?,
         other => bail!("无效的安装位置: {}", other),
     };
@@ -643,7 +628,7 @@ pub async fn uninstall_skill(
             }
         }
         "project" => {
-            if let Some(dir) = project_skills_dir(&app) {
+            if let Some(dir) = project_skills_dir(&app).await {
                 let p = dir.join(&skill_name);
                 if p.exists() {
                     std::fs::remove_dir_all(&p)
@@ -725,13 +710,13 @@ pub async fn list_installed_skills(
     match target.as_deref() {
         Some("global") => scan(global_skills_dirs(), "user", &mut out),
         Some("project") => {
-            if let Some(dir) = project_skills_dir(&app) {
+            if let Some(dir) = project_skills_dir(&app).await {
                 scan(vec![dir], "project", &mut out);
             }
         }
         None => {
             scan(global_skills_dirs(), "user", &mut out);
-            if let Some(dir) = project_skills_dir(&app) {
+            if let Some(dir) = project_skills_dir(&app).await {
                 scan(vec![dir], "project", &mut out);
             }
         }

@@ -8,7 +8,7 @@
 - llama-server cli 启动参数文档  windows在`doc/llamacpp.txt`，  macos在 `doc/llamacpp-macos.txt`
 - admAgent 源码在 `admAgent` 目录下，可直接搜索和修改；改前先确认现状，行为/契约改动同步文档并跑 Go 构建/相关测试；大型改动按对应 `doc/*-plan.md` 执行。
 - **改动必须区分桌面端和 TUI / 服务端**：每次改动前必须先告知用户改动目标是桌面端（`src/` + `src-tauri/`）还是 TUI / 服务端（`admAgent/`），未经明确指示不混改两端。
-- **工作目录切换功能仅桌面端**：TUI 只显示当前工作目录（PrettyPath），不做切换/下拉/添加/删除。所有工作目录切换 UI 在桌面端实现。
+- **工作目录由服务端持有、切换 UI 仅桌面端**：工作目录列表存储在服务端 `admAgent.json.desktop.workdirs`（ADM 与 ADM-Go 共享，`/v1/settings/workdirs*` 读写，规则见 `doc/server-api.md`）；TUI 只显示当前工作目录（PrettyPath），不做切换/下拉/添加/删除。所有工作目录切换 UI 在桌面端实现（ADM 与 ADM-Go 同步）。
 
 ## 文档同步更新（强制）
 

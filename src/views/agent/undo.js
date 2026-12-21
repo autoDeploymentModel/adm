@@ -94,9 +94,7 @@ var gitCapabilityCache = {};
 
 async function undoCapability() {
   var path = (S.workspaceInfo && S.workspaceInfo.path) || "";
-  if (!path) {
-    try { path = (await invoke("get_agent_workdir")) || ""; } catch (_) { path = ""; }
-  }
+  if (!path) path = (S.settings && S.settings.agent_workdir) || "";
   if (!path) return null;
   if (gitCapabilityCache[path]) return gitCapabilityCache[path];
   try {

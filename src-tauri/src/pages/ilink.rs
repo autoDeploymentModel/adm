@@ -17,7 +17,6 @@ use crate::bail;
 use crate::common::agent_http::{self, AgentHttpClient, AgentTransport, build_client};
 use crate::common::config;
 use crate::common::error::AppError;
-use crate::common::types::Settings;
 use crate::pages::agent;
 
 use base64::Engine;
@@ -674,16 +673,9 @@ async fn maybe_autostart_agent(rt: &Arc<IlinkRuntime>) {
     }
 }
 
-/// 读取 config.json（失败返回默认，供工作目录等设置跟随）
-fn load_settings(app: &tauri::AppHandle) -> Settings {
-    let data_dir = match config::get_data_dir(Some(app)) {
-        Ok(d) => d,
-        Err(_) => return Settings::default(),
-    };
-    match std::fs::read_to_string(data_dir.join("config.json")) {
-        Ok(s) => serde_json::from_str::<Settings>(&s).unwrap_or_default(),
-        Err(_) => Settings::default(),
-    }
+/// 读取默认工作目录（服务端 /v1/settings/workdirs；不再读 config.json）。
+async fn load_default_workdir(app: &tauri::AppHandle) -> String {
+    crate::pages::agent::fetch_default_workdir(app).await.unwrap_or_default()
 }
 
 /// admAgent HTTP POST（返回 HTTP 状态码 + 宽容解析的 JSON）
@@ -905,8 +897,8 @@ async fn handle_command(rt: &Arc<IlinkRuntime>, from: &str, text: &str) {
         }
         "/status" => {
             let ws = backend_of(rt).await;
-            let s = load_settings(&rt.app);
-            let workdir = if s.agent_workdir.is_empty() { "（跟随 Agent 页）".to_string() } else { s.agent_workdir.clone() };
+            let workdir = load_default_workdir(&rt.app).await;
+            let workdir = if workdir.is_empty() { "（跟随 Agent 页）".to_string() } else { workdir };
             let mut lines = vec![
                 "📊 状态".to_string(),
                 format!("工作目录：{}", workdir),

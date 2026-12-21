@@ -321,6 +321,75 @@ function translateEn2Zh(text) {
   return out;
 }
 
+// /v1/settings* 与 /v1/config/* 的服务端错误 token（[settings:xxx] / [config:xxx]）→ 友好提示。
+// 服务端错误体形如 {"message":"[settings:invalid_field] 字段不存在"}；中英文各一份。
+var SETTINGS_ERR_ZH = {
+  invalid_field: "设置项无效或包含未知字段",
+  invalid_language: "语言设置无效（仅支持中文 / English）",
+  invalid_theme: "主题设置无效",
+  invalid_stats_sort: "统计排序字段无效",
+  invalid_decision_modes: "决策模式设置无效",
+  invalid_launch_params: "启动参数不合法",
+  workdirs_endpoint: "工作目录请通过工作目录接口修改",
+  workdir_missing: "工作目录不存在或不是文件夹",
+  workdir_not_found: "工作目录不在列表中",
+  workdir_default: "默认工作目录不可删除，请先把其它目录设为默认",
+  local_only: "仅允许本机访问配置接口",
+  read_failed: "读取 Agent 配置失败",
+  write_failed: "写入 Agent 配置失败",
+  invalid_vision_model: "多模态模型配置无效",
+  invalid_proxy: "代理配置无效（请检查地址、端口与协议）",
+  invalid_model: "模型配置无效",
+  invalid_provider: "模型提供方配置无效",
+  invalid_api_key: "API 密钥无效",
+  invalid_base_url: "Base URL 无效",
+  invalid_mcp: "MCP 配置无效",
+  invalid_lsp: "LSP 配置无效",
+  not_found: "配置项不存在",
+  reload_failed: "配置重载失败",
+};
+var SETTINGS_ERR_EN = {
+  invalid_field: "Invalid settings field or unknown key.",
+  invalid_language: "Invalid language (only zh / en are supported).",
+  invalid_theme: "Invalid theme.",
+  invalid_stats_sort: "Invalid stats sort field.",
+  invalid_decision_modes: "Invalid decision modes.",
+  invalid_launch_params: "Invalid launch parameters.",
+  workdirs_endpoint: "Workdirs must be changed via the workdirs endpoints.",
+  workdir_missing: "The workdir does not exist or is not a folder.",
+  workdir_not_found: "The workdir is not in the list.",
+  workdir_default: "The default workdir cannot be removed. Set another workdir as default first.",
+  local_only: "Settings API is only available from this machine.",
+  read_failed: "Failed to read Agent settings.",
+  write_failed: "Failed to write Agent settings.",
+  invalid_vision_model: "Invalid vision model setting.",
+  invalid_proxy: "Invalid proxy setting (check URL, port and scheme).",
+  invalid_model: "Invalid model configuration.",
+  invalid_provider: "Invalid provider configuration.",
+  invalid_api_key: "Invalid API key.",
+  invalid_base_url: "Invalid base URL.",
+  invalid_mcp: "Invalid MCP configuration.",
+  invalid_lsp: "Invalid LSP configuration.",
+  not_found: "Configuration not found.",
+  reload_failed: "Failed to reload configuration.",
+};
+
+function mapNamespacedSettingsError(text) {
+  var m = /\[(settings|config):([a-z_]+)\]\s*([\s\S]*)/i.exec(String(text || ""));
+  if (!m) return "";
+  var key = m[2].toLowerCase();
+  var zh = SETTINGS_ERR_ZH[key];
+  var en = SETTINGS_ERR_EN[key];
+  if (!zh && !en) return "";
+  var tail = (m[3] || "").trim();
+  if (getLanguage() === "zh") {
+    var detail = tail ? translateEn2Zh(tail) : "";
+    if (hasEnglish(detail)) detail = "";
+    return (zh || en) + (detail ? "：" + detail : "");
+  }
+  return (en || zh) + (tail ? " (" + tail + ")" : "");
+}
+
 /**
  * 生成语言感知的友好错误文本（供 UI 统一展示）。
  * - 中文界面：分类友好文案（+ 可完整翻译的错误细节），保证输出无英文；
@@ -334,9 +403,11 @@ export function friendlyError(err, opts) {
   opts = opts || {};
   var raw = getErrorMessage(err);
   if (!raw) return "";
-  var cls = classifyError(err);
   var prefix = opts.prefix ? t(opts.prefix) : "";
   var hint = opts.hint ? t(opts.hint) : "";
+  var mapped = mapNamespacedSettingsError(raw);
+  if (mapped) return prefix + mapped + hint;
+  var cls = classifyError(err);
   // 配额类错误固定文案（不附加原始错误，避免把英文报错带进提示）：
   //   quota         —— 余额不足 / 授权失败
   //   usage_limit   —— 月度使用配额限制（OpenCode/Go 等订阅服务的月度额度用尽）

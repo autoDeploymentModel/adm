@@ -68,6 +68,8 @@
 - [`doc/agent-decision-mode-server-plan.md`](doc/agent-decision-mode-server-plan.md) / [`doc/agent-decision-output-plan.md`](doc/agent-decision-output-plan.md) — 决策输出模式
 - [`doc/admAgent-undo-anchor-plan.md`](doc/admAgent-undo-anchor-plan.md) — 每轮 / 跨轮撤销（**待审核，未落地**）
 - [`doc/admAgent-browser-tool-plan.md`](doc/admAgent-browser-tool-plan.md) — 浏览器操作与调试工具：服务端内置 `browser` 工具 + CDP（**待审核，未落地**）
+- [`doc/agent-stats-page-plan.md`](doc/agent-stats-page-plan.md) — 底部栏「统计」页：服务端 `GET /v1/stats/overview` 聚合全部工作目录的对话轮次 / 累计用时 / 工具调用 / Token 估算（**已同步配置服务端化，待实施**）
+- [`doc/config-server-centralization-plan.md`](doc/config-server-centralization-plan.md) — 配置全面服务端化落地方案：桌面配置并入 `admAgent.json` 的 `desktop` 段 + `/v1/settings` 统一 API、工作目录上服务端、服务端常驻租约、双端薄客户端迁移（**已定稿，待实施**）
 - [`doc/admAgent-ai-logging-plan.md`](doc/admAgent-ai-logging-plan.md) — 双 JSONL 文件日志系统实施规格：`adm-desktop.jsonl` / `admAgent.jsonl`（已落地；schema 见 `doc/admAgent-log-schema.json`）
 - [`doc/admAgent-reasoning-lazy-render-plan.md`](doc/admAgent-reasoning-lazy-render-plan.md) — 推理内容前端懒渲染：思考期只显示摘要、展开时才建 DOM；设置「实时思考」可切回实时模式（已落地）
 - [`doc/session-history/README.md`](doc/session-history/README.md) — 历史会话分类索引（`.admAgent/admAgent.db` 快照，按内容分 12 类，含 `index.json` 与时间线）

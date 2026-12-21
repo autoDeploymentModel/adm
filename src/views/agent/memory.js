@@ -8,12 +8,12 @@ import { t as _t } from "../../i18n.js";
 import { S, invoke } from "./store.js";
 import { escapeHtml, $input } from "./utils.js";
 import { reportError, showChoice, showWarning } from "./ui.js";
+import { patchSettings } from "../../settings.js";
 
 // 压缩时自动提取记忆规则：服务端在每次上下文压缩时把会话里的 durable 约束/决策
-// 沉淀进 project_memory.json。开关写入 config.json 的 agent_project_memory_sync，
-// Rust 侧 save_settings 会把它同步进 admAgent.json 的 options.project_memory_sync
-// 并触发服务端热重载（与 options.bash_allow_all 同一套流程）。
-// 默认开启：字段缺失（旧配置 / load_settings 失败）视为开启，只有显式 false 才关闭。
+// 沉淀进 project_memory.json。开关由 /v1/settings 的 agent.project_memory_sync 持有
+// （admAgent.json 的 options.project_memory_sync）。
+// 默认开启：字段缺失视为开启，只有显式 false 才关闭。
 export function memoryAutoExtractEnabled() {
   return S.settings.agent_project_memory_sync !== false;
 }
@@ -194,16 +194,13 @@ function syncAutoExtractToggle() {
   if (box) box.checked = memoryAutoExtractEnabled();
 }
 
-// 切换「压缩时自动提取记忆规则」：先落 S，再持久化到 config.json（后端同步 admAgent.json）。
-// 写盘失败时回滚 UI 与内存态，避免出现「勾选着但没生效」的假状态。
+// 切换「压缩时自动提取记忆规则」：先落 S，再 PATCH /v1/settings agent.project_memory_sync。
+// 失败时回滚 UI 与内存态，避免出现「勾选着但没生效」的假状态。
 async function applyAutoExtract(enabled) {
   var prev = S.settings.agent_project_memory_sync;
   S.settings.agent_project_memory_sync = enabled;
   try {
-    var s = await invoke("load_settings");
-    s.agent_project_memory_sync = enabled;
-    var result = await invoke("save_settings", { settings: s });
-    if (result && result.agent_sync_error) showWarning(result.agent_sync_error);
+    await patchSettings({ agent: { project_memory_sync: enabled } });
   } catch (e) {
     S.settings.agent_project_memory_sync = prev;
     syncAutoExtractToggle();

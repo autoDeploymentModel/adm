@@ -341,6 +341,34 @@
       cursor: default;
     }
 
+    /* Agent 服务不可用横幅：不阻断页面切换，保留缓存主题/语言继续渲染 */
+    .agent-unavailable-banner {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10000;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      color: #fff;
+      background: rgba(190, 40, 40, 0.92);
+      border: 1px solid rgba(255,255,255,0.18);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+    }
+    .agent-unavailable-banner button {
+      background: rgba(255,255,255,0.16);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.35);
+      border-radius: 6px;
+      padding: 3px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
 
   </style>
   <script>
@@ -377,6 +405,12 @@
   </div>
 
   <div id="view-progress"></div>
+
+  <!-- Agent 服务不可用横幅：不阻断页面切换，点击重试 ensureServer + loadSettings -->
+  <div id="agent-unavailable-banner" class="agent-unavailable-banner">
+    <span id="agent-unavailable-text"></span>
+    <button type="button" id="agent-unavailable-retry"></button>
+  </div>
 
   <div id="app">
     <div id="view-root"></div>
@@ -449,10 +483,59 @@
     const t = _i18n.t;
     // 统一错误友好提示（语言感知：中文界面全中文，英文界面英文提示+原文）
     const _errMod = await import("./views/agent/error.js");
-    let _settingsLang = null;
-    try { _settingsLang = (await invoke("load_settings")).language; } catch (_) {}
-    _i18n.syncLanguageFromSettings({ language: _settingsLang });
+    const _settingsMod = await import("./settings.js");
+
+    // 启动顺序：缓存主题/语言首屏（头部已同步应用 adm-theme；语言读 adm_lang）→
+    // ensureServer + GET /v1/settings 覆盖服务端 ui.theme / ui.language → 路由渲染。
+    // 失败时保留缓存继续渲染并显示「Agent 服务不可用」横幅（不回退读写 config.json）。
+    _i18n.syncLanguageFromSettings(null);
     _i18n.applyToDOM(document);
+
+    const _agentBootHooks = {
+      timeoutMs: 12000,
+      retries: 1,
+      applyTheme: function (theme) { if (typeof window.applyTheme === "function") window.applyTheme(theme); },
+      syncLanguage: function (settings) { _i18n.syncLanguageFromSettings(settings); },
+      applyDom: function () { _i18n.applyToDOM(document); },
+      root: document,
+    };
+    const _initialBoot = await _settingsMod.bootSettings(_agentBootHooks);
+    if (!_initialBoot.ok) {
+      console.warn("[index] Agent 服务不可用，使用缓存主题/语言继续渲染:", _initialBoot.error);
+      showAgentUnavailableBanner(_initialBoot.error);
+    }
+
+    function showAgentUnavailableBanner(err) {
+      const banner = document.getElementById("agent-unavailable-banner");
+      if (!banner) return;
+      const txt = document.getElementById("agent-unavailable-text");
+      const btn = document.getElementById("agent-unavailable-retry");
+      if (txt) {
+        const detail = err && _errMod ? _errMod.getErrorMessage(err) : "";
+        txt.textContent = t("Agent 服务不可用") + (detail ? "：" + detail.slice(0, 120) : "");
+      }
+      if (btn) btn.textContent = t("点击重试");
+      banner.style.display = "flex";
+      if (btn && !btn.dataset.bound) {
+        btn.dataset.bound = "1";
+        btn.addEventListener("click", async function () {
+          btn.disabled = true;
+          btn.textContent = t("正在重试...");
+          const res = await _settingsMod.bootSettings(_agentBootHooks);
+          btn.disabled = false;
+          if (res.ok) {
+            banner.style.display = "none";
+            if (typeof window.__adm_onSettingsBootRetry === "function") {
+              try { window.__adm_onSettingsBootRetry(res.settings); } catch (e) { console.warn("[index] 重试后刷新页面失败:", e); }
+            }
+            return;
+          }
+          const detail = res.error && _errMod ? _errMod.getErrorMessage(res.error) : "";
+          if (txt) txt.textContent = t("Agent 服务不可用") + (detail ? "：" + detail.slice(0, 120) : "");
+          btn.textContent = t("点击重试");
+        });
+      }
+    }
 
     // 底部硬件栏（壳层常驻）禁用右键，屏蔽浏览器默认菜单
     document.getElementById("hardware-bar").addEventListener("contextmenu", function(e) { e.preventDefault(); });
@@ -1475,6 +1558,15 @@
         renderErrorInto(root, e);
       }
     }
+
+    // 启动失败横幅重试成功后：强制重挂当前路由，按最新服务端设置重新初始化页面
+    window.__adm_onSettingsBootRetry = function () {
+      if (window.__adm_state && window.__adm_state.agentBusy) return;
+      currentRouteKey = "";
+      renderRoute().catch(function (e) {
+        console.warn("[index] 重试后刷新当前页面失败:", e);
+      });
+    };
 
     window.addEventListener("hashchange", renderRoute);
 

@@ -156,16 +156,20 @@
 ### 步骤 6：建摘要消息并搬运旧摘要
 - `messages.Create(Role: Assistant, IsSummaryMessage: true)`（`agent.go:2158`）。
 - `carryForwardSummaries`（`agent.go:2785`）把旧摘要（剥掉 anchor/facts 块后）按新→旧拼起来，超预算从**最旧**开始裁（旧的已被压过最多次，且仍可在 Rail 3 取回）。预算 = `min(摘要上限, 尾部预算)`，下限 `摘要上限/2`。
-- 有旧摘要时先 Append + `Update`，并在其后加 `---` 分隔。
+- 有旧摘要时先 Append + `Update`，并在其后加 `---` 分隔。**格式**：旧摘要统一包在 `## 更早摘要（历史记录，原文保留）` 下面，内部的顶层 `## ` 标题降级为 `### `（`demoteCarriedHeadings`），这样历史摘要只作为嵌套历史块，不会在摘要顶层和本次六节摘要并排重复。
 
 ### 步骤 7：两档抽象压缩（`summarizeInto`，`agent.go:2504`）
 - 把 `compressibles` 对半切：`ancientMsgs`（较老）+ `midMsgs`（较新）。
-- 两档提示词都基于 `templates/summary.md`（固定 6 小节：1 目标 / 2 已确认 / 3 改动 / 4 检查 / 5 死路 / 6 下一步；只保留路径、命令、报错原文、改动与验证状态、死路和下一步；篇幅由该档 `summaryTarget` 动态给出：约 80%、下限 600 tokens、每节 6–12 条，不再写死 600），再追加档位指令：
-  - 远档：`Compress aggressively: keep only what the six sections ask for…`（保留率 0.15）
-  - 近档：`Compress lightly: preserve exact paths, commands, error text, identifiers, pending steps…`（保留率 0.4）
+- **输出格式（避免六节摘要重复两遍）**：
+  - 近档（`midMsgs`，较新）独占唯一的六节摘要：`templates/summary.md` + `buildSummaryPrompt`（固定 6 小节：1 目标 / 2 已确认 / 3 改动 / 4 检查 / 5 死路 / 6 下一步；只保留路径、命令、报错原文、改动与验证状态、死路和下一步；篇幅由该档 `summaryTarget` 动态给出：约 80%、下限 600 tokens、每节 6–12 条，不再写死 600）。
+  - 远档（`ancientMsgs`，较老）在存在近档时改用 `templates/summary_early.md` + `buildEarlySummaryPrompt`，只输出一个小节 `## 早期历史要点（已强压缩）`（要点列出目标/约束/决策、路径/命令/报错原文、死路），**不再重复输出六节标题**；只有历史极小、没有近档时远档才走六节契约。两档选择由 `ancientTierPrompts` / `recentTierPrompts` 统一产出。
+  - 旧摘要（上一版）仍原文搬运不送 LLM（防 summary-of-summary 失真），并由步骤 6 的 `## 更早摘要` + 标题降级隔离。
+- 保留率：远档 0.15、近档 0.4；该档提示词再追加档位指令：
+  - 远档：`Compress aggressively…`（压缩到 `## 早期历史要点（已强压缩）` 单小节）
+  - 近档：`Compress lightly: preserve exact paths, commands, error text, identifiers, pending steps…`（输出 6 小节摘要）
 - 每档 `summaryTarget = subsetTokens × ratio`，被摘要上限夹住，下限 512，作为 `MaxTokens`。
-- 请求结构：`[system: 提示前缀 + summary.md] + 该档消息 + [user: 档位指令]`；**不带工具 schema**。请求显式携带 `reasoning_effort: none`（客户端会探测 `thinking.disabled` 变体；两者都被拒绝时先降级 `reasoning_effort: low`，low 也被拒才在 summarize 侧去掉参数重试），避免 reasoning token 占用 `MaxTokens` 把 6 小节从尾部截断。实测 `deepseek-v4.1-flash` 24 轮：禁用时 24/24 个 tier 块 6 小节完整；不禁用时 22/24 完整，reasoning 额外占 0.5k–2k token，平均耗时高约 35%。流式 delta 直接 Append 到摘要消息并逐次 `Update`（中断也能留下已生成部分）。
-- 未完待办：`buildSummaryPrompt(currentSession.Todos)` 把实时列表（含状态）并入**每档** user prompt，要求写进「6. 下一步」并用 `todos` 工具接力。`Session.Todos` 独立于消息历史，压缩不会清空或改写它；恢复回合开始时 `todoStateReminder` 会把未完项重新注入（`todos` 工具在目录中时），之后每 3 次变更再注入 `todoProgressReminder`，因此摘要文本即使漏写待办，状态仍不会丢。
+- 请求结构：`[system: 提示前缀 + summary.md|summary_early.md] + 该档消息 + [user: 档位指令]`；**不带工具 schema**。请求显式携带 `reasoning_effort: none`（客户端会探测 `thinking.disabled` 变体；两者都被拒绝时先降级 `reasoning_effort: low`，low 也被拒才在 summarize 侧去掉参数重试），避免 reasoning token 占用 `MaxTokens` 把 6 小节从尾部截断。实测 `deepseek-v4.1-flash` 24 轮：禁用时 24/24 个 tier 块 6 小节完整；不禁用时 22/24 完整，reasoning 额外占 0.5k–2k token，平均耗时高约 35%。流式 delta 直接 Append 到摘要消息并逐次 `Update`（中断也能留下已生成部分）。
+- 未完待办：`buildSummaryPrompt(currentSession.Todos)` 把实时列表（含状态）并入六节摘要档的 user prompt（有近档时只在近档包含，远档「早期历史要点」不再重复列一遍 todos），要求写进「6. 下一步」并用 `todos` 工具接力。`Session.Todos` 独立于消息历史，压缩不会清空或改写它；恢复回合开始时 `todoStateReminder` 会把未完项重新注入（`todos` 工具在目录中时），之后每 3 次变更再注入 `todoProgressReminder`，因此摘要文本即使漏写待办，状态仍不会丢。
 - 取消 → 删除摘要消息后返回；其他错误 → 摘要消息 `AddFinish(Error)` 并返回错误。
 
 ### 步骤 8：摘要自身瘦身
@@ -224,7 +228,7 @@
 ## 5. 压缩后的上下文长什么样
 
 ```
-[0] user  = "---\n## Persistent Anchors…\n\n[Session Facts]…\n---\n" + 旧摘要 + 两档新摘要
+[0] user  = "---\n## Persistent Anchors…\n\n[Session Facts]…\n---\n" + 旧摘要（`## 更早摘要` 嵌套块）+ 早期历史要点 + 六节摘要（近档唯一一份）
 [1..n]    = 原始任务目标（首条 user）
 [n+1..]   = 原样保留的最近尾部（条数/预算见 §2）
 （被 MarkCompressed 的历史只在 DB 里，不进 wire）
@@ -294,7 +298,7 @@ user    = 被动召回块（Rail 3，ephemeral，不落库）
 按严重度排序，均为**当前实现的事实**，不是推测：
 
 - **R1 冷却与失败耦合**：时间戳在干活前写入（`agent.go:1988`）。一次因超大单条消息失败的压缩，会让该会话 30s 内无法再次压缩；叠加 `overGuard` 直接结束本轮，用户体验是"报错后必须等/重开"。是否有意为之？
-- **R2 两档压缩是两次独立 LLM 调用**（远档 + 近档），串行、各自带完整 system prompt。大历史下压缩墙钟 ≈ 2 次调用（本地模型 15–70s/次）。可否合并为一次多段提示？
+- **R2 两档压缩是两次独立 LLM 调用**（远档 + 近档），串行、各自带完整 system prompt（远档当前用 `summary_early.md` 单小节格式，近档用 `summary.md` 六节格式，故摘要里只有一份六节摘要）。大历史下压缩墙钟 ≈ 2 次调用（本地模型 15–70s/次）。可否合并为一次多段提示？
 - **R3 clamp 丢弃不归档**（已修归档部分）：`clampContextUnderLimit` 现在先 `ArchiveOriginal` 再 `MarkCompressed`。归档条目 `Turn=-1`，只能 `query`、不能 `expand`，所以这里丢掉的内容仍不可按 `#N` 精确定位；它只应命中"被摘要覆盖的尾部"，尾部预算算错时仍可能丢掉未总结的内容。
 - ~~R4 摘要逐 delta 落盘~~ **已核实为非问题**：`message.service.Update` 对非终态更新走 debounce（`message.go:233-289`），流式 delta 只在内存合并，终态才同步落盘，`FlushAll` 收尾。
 - **R5 `carryBudget` 下限可能高于尾部预算**：`carryBudget` 先取 `min(摘要上限, 尾部预算)`，再抬高到 `摘要上限/2`（`agent.go:2190-2196`）。小窗口下可能出现"搬运的旧摘要比尾部预算还大"，把落点顶高。

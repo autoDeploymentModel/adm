@@ -1,6 +1,7 @@
 // @ts-nocheck -- 历史视图暂未类型化（jsconfig checkJs 全局开启，新代码请勿加此标记）
 import { t as _t, setLanguage, getLanguage } from "../i18n.js";
 import { friendlyError } from "./agent/error.js";
+import { loadSettings, patchSettings } from "../settings.js";
 const template = `
 <style>
   /* 样式隔离约定：选择器限定在本视图容器内（id/class 带 settings- 前缀），
@@ -629,10 +630,7 @@ async function saveParams() {
   const params = getParamsFromForm();
   console.log("[settings] 保存参数:", JSON.stringify(params));
   try {
-    // 加载完整设置，仅替换 launch_params，保留 agent_workdirs 等所有其他字段
-    let s = await invoke()("load_settings");
-    s.launch_params = params;
-    await invoke()("save_settings", { settings: s });
+    await patchSettings({ launch_params: params });
     lastSavedTemperature = params.temperature;
     console.log("[settings] 保存成功");
     showToast(_t("设置已保存，重启模型后生效"));
@@ -672,11 +670,9 @@ async function saveProxy() {
     }
   }
   try {
-    let s = await invoke()("load_settings");
-    s.agent_proxy = proxy;
-    const result = await invoke()("save_settings", { settings: s });
-    if (result && result.agent_sync_error) {
-      showToast(result.agent_sync_error, true);
+    const result = await patchSettings({ agent: { proxy: proxy } });
+    if (result && result.reload_errors && result.reload_errors.length > 0) {
+      showToast(friendlyError(result.reload_errors.join("; "), { prefix: "代理设置已保存但部分工作区需重启: " }), true);
     } else {
       showToast(_t("代理设置已保存"));
     }
@@ -844,10 +840,21 @@ function renderThemeGrid() {
   grid.querySelectorAll(".theme-card").forEach(function (card) {
     card.addEventListener("click", function () {
       const id = card.dataset.themeId;
+      const prev = (typeof window.getTheme === "function" ? window.getTheme() : "vscode");
+      // 先本地立即生效 + 写缓存，再 PATCH /v1/settings；失败回滚缓存并提示
       if (typeof window.applyTheme === "function") window.applyTheme(id);
       grid.querySelectorAll(".theme-card").forEach(function (c) { c.classList.remove("active"); });
       card.classList.add("active");
-      showToast(_t("已切换主题"));
+      patchSettings({ ui: { theme: id } }).then(function () {
+        showToast(_t("已切换主题"));
+      }).catch(function (e) {
+        console.error("[settings] 保存主题设置失败:", e);
+        if (typeof window.applyTheme === "function") window.applyTheme(prev);
+        grid.querySelectorAll(".theme-card").forEach(function (c) {
+          c.classList.toggle("active", c.dataset.themeId === prev);
+        });
+        showToast(friendlyError(e, { prefix: "保存失败: " }), true);
+      });
     });
   });
 }
@@ -1055,23 +1062,19 @@ export default {
     document.getElementById("confirm-cancel-btn").addEventListener("click", function() { closeConfirmDialog(false); });
     document.getElementById("confirm-ok-btn").addEventListener("click", function() { closeConfirmDialog(true); });
 
-    // 语言切换：保存到 Settings.language + localStorage，并立即重建当前视图生效。
-    // save_settings 必须按 { settings } 传参并整体回传 load_settings 的结果：
-    // 传裸设置对象时 Tauri 会报缺少 settings 参数；Wails 桥会把缺失值解码成零值
-    // Settings 并整份写盘，agent_workdirs 等工作目录配置会被清空。
-    // load_settings 失败时直接放弃保存，不能用空对象兜底（同样会整份覆盖）。
+    // 语言切换：先写本地缓存立即生效，再 PATCH /v1/settings；失败回滚并提示。
     const langSelect = document.getElementById("ui-lang-select");
     if (langSelect) {
       langSelect.value = getLanguage();
       langSelect.addEventListener("change", async function () {
         const lang = this.value;
+        const prev = getLanguage();
         try {
-          const current = await invoke()("load_settings");
-          await invoke()("save_settings", { settings: Object.assign({}, current, { language: lang }) });
+          await patchSettings({ ui: { language: lang } });
         } catch (e) {
           console.error("[settings] 保存语言设置失败:", e);
           showToast(friendlyError(e, { prefix: "保存失败: " }), true);
-          langSelect.value = getLanguage();
+          langSelect.value = prev;
           return;
         }
         setLanguage(lang);
@@ -1086,14 +1089,18 @@ export default {
 
     (async function() {
       try {
-        const settings = await invoke()("load_settings");
+        const settings = await loadSettings();
         console.log("[settings] 加载设置成功, keys:", Object.keys(settings));
         const params = settings.launch_params || settings.launchParams;
         if (settings && params) fillFormFromParams(params);
         // 代理设置回填
-        const proxy = settings.agent_proxy || {};
+        const proxy = (settings.agent && settings.agent.proxy) || settings.agent_proxy || {};
         document.getElementById("proxy_enabled").checked = !!proxy.enabled;
         document.getElementById("proxy_url").value = proxy.url || "";
+        // 语言下拉以服务端为准（启动时 index.html 已覆盖缓存）
+        const langEl = document.getElementById("ui-lang-select");
+        const serverLang = settings.ui && settings.ui.language;
+        if (langEl && serverLang) langEl.value = serverLang;
       } catch (e) {
         console.error("加载设置失败:", e);
       }

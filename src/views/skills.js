@@ -4,13 +4,19 @@
 // 本地上传：文件选择器 → Rust 先校验（target=null）→ 通过后弹位置选择 → 正式安装
 import { t as _t } from "../i18n.js";
 import { friendlyError } from "./agent/error.js";
+import { ensureServer, loadSettings, patchSettings, toAgentSettingsView } from "../settings.js";
 
 /** @type {(...args: any[]) => Promise<any>} */
 const invoke = window.__adm_invoke;
 
-const STORE_INSTALLED_PREFIX = "skills_installed_";
-/** 商店显示名 → zip 包内真实目录名（中文显示名无法作为目录名，安装后记录映射用于卸载时反向清理） */
-const REALNAME_PREFIX = "skills_realname_";
+// 旧 localStorage 安装记录键（只用于首次启动一次性迁移到服务端 ui.skills）
+const LEGACY_INSTALLED_PREFIX = "skills_installed_";
+/** 商店显示名 → zip 包内真实目录名（中文显示名无法作为目录名，卸载时反向清理） */
+const LEGACY_REALNAME_PREFIX = "skills_realname_";
+
+/** 服务端 ui.skills 的内存镜像（<realName> → {sources, store_name}） */
+/** @type {Record<string, {sources: string[], store_name: string}>} */
+let skillMeta = {};
 
 // ===== 统一状态管理 =====
 // 单一数据源 state.installed（磁盘扫描结果），所有 UI 从它派生「是否已安装」。
@@ -472,7 +478,8 @@ function showLocationDialog(skillDisplayName) {
 
     // 显示当前项目路径；未配置工作目录时禁用「当前项目」
     const projectRow = /** @type {HTMLElement} */ (overlay.querySelector('[data-loc="project"]'));
-    invoke("get_agent_workdir").then(function (workdir) {
+    loadSettings().then(function (snapshot) {
+      const workdir = toAgentSettingsView(snapshot).agent_workdir || "";
       if (workdir) {
         overlay.querySelector("#skills-loc-project-desc").textContent = workdir;
       } else {
@@ -553,7 +560,93 @@ function installedSourcesOf(name) {
   return rec ? rec.sources.slice() : [];
 }
 
-/** 记录一次安装：写入 state.installed 与 localStorage（持久化，用于跨会话反向映射） */
+function rebuildDisplayMap() {
+  state.displayToReal = {};
+  Object.keys(skillMeta).forEach(function(realName) {
+    const meta = skillMeta[realName];
+    const storeName = meta && meta.store_name ? String(meta.store_name) : "";
+    if (storeName && storeName !== realName) state.displayToReal[storeName] = realName;
+  });
+}
+
+/** 旧 localStorage 安装记录（skills_installed_* / skills_realname_*）→ 服务端 ui.skills */
+function takeLegacySkillMeta() {
+  /** @type {Record<string, {sources: string[], store_name: string}>} */
+  const migrated = {};
+  try {
+    const realByDisplay = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf(LEGACY_REALNAME_PREFIX) === 0) {
+        realByDisplay[k.substring(LEGACY_REALNAME_PREFIX.length)] = localStorage[k];
+      }
+    }
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k.indexOf(LEGACY_INSTALLED_PREFIX) !== 0) continue;
+      const name = k.substring(LEGACY_INSTALLED_PREFIX.length);
+      const source = localStorage[k];
+      const realName = realByDisplay[name] || name;
+      if (!migrated[realName]) migrated[realName] = { sources: [], store_name: "" };
+      if (source && migrated[realName].sources.indexOf(source) < 0) migrated[realName].sources.push(source);
+      if (realByDisplay[name]) migrated[realName].store_name = name;
+    }
+  } catch (_) {}
+  return migrated;
+}
+
+function clearLegacySkillStorage() {
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.indexOf(LEGACY_INSTALLED_PREFIX) === 0 || k.indexOf(LEGACY_REALNAME_PREFIX) === 0)) keys.push(k);
+    }
+    keys.forEach(function(k) { localStorage.removeItem(k); });
+  } catch (_) {}
+}
+
+/**
+ * 从服务端 /v1/settings ui.skills 恢复安装记录映射；本地旧 key 中服务端尚未拥有的
+ * realName 合并进服务端（服务端已有值优先），成功后清理旧 key；失败保留旧 key 下次重试。
+ */
+async function syncSkillsFromSettings() {
+  let snapshot = null;
+  try { snapshot = await loadSettings(); } catch (e) { apiLog("warn", "读取 skill 配置快照失败: " + e); }
+  skillMeta = {};
+  const raw = snapshot && snapshot.ui && snapshot.ui.skills;
+  if (raw && typeof raw === "object") {
+    Object.keys(raw).forEach(function(realName) {
+      const m = raw[realName];
+      if (!m || typeof m !== "object") return;
+      skillMeta[realName] = {
+        sources: Array.isArray(m.sources) ? m.sources.slice() : [],
+        store_name: typeof m.store_name === "string" ? m.store_name : "",
+      };
+    });
+  }
+  const legacy = takeLegacySkillMeta();
+  /** @type {Record<string, {sources: string[], store_name: string}>} */
+  const patch = {};
+  Object.keys(legacy).forEach(function(realName) {
+    if (Object.prototype.hasOwnProperty.call(skillMeta, realName)) return;
+    skillMeta[realName] = legacy[realName];
+    patch[realName] = legacy[realName];
+  });
+  if (Object.keys(patch).length > 0) {
+    try {
+      await patchSettings({ ui: { skills: patch } });
+      clearLegacySkillStorage();
+    } catch (e) {
+      console.warn("[skills] 迁移本地技能记录到服务端失败（下次重试）:", e);
+    }
+  } else {
+    clearLegacySkillStorage();
+  }
+  rebuildDisplayMap();
+}
+
+/** 记录一次安装：写入 state.installed 与服务端 ui.skills */
 function recordInstalled(realName, source, displayName) {
   const display = displayName || realName;
   const rec = state.installed[realName];
@@ -563,41 +656,35 @@ function recordInstalled(realName, source, displayName) {
     state.installed[realName] = { sources: [source], storeName: displayName || null };
   }
   if (display !== realName) state.displayToReal[display] = realName;
-  try {
-    localStorage[STORE_INSTALLED_PREFIX + realName] = source;
-    if (display !== realName) {
-      localStorage[STORE_INSTALLED_PREFIX + display] = source;
-      localStorage[REALNAME_PREFIX + display] = realName;
-    }
-  } catch (_) {}
+  const prev = skillMeta[realName];
+  const sources = prev && Array.isArray(prev.sources) ? prev.sources.slice() : [];
+  if (sources.indexOf(source) < 0) sources.push(source);
+  const storeName = display !== realName ? display : ((prev && prev.store_name) || "");
+  const meta = { sources: sources, store_name: storeName };
+  skillMeta[realName] = meta;
+  /** @type {Record<string, any>} */
+  const patch = {};
+  patch[realName] = meta;
+  patchSettings({ ui: { skills: patch } }).catch(function(e) {
+    console.warn("[skills] 记录安装状态失败:", e);
+  });
 }
 
-/** 记录一次卸载：从 state.installed 与 localStorage 移除真实目录及反向映射 */
+/** 记录一次卸载：从 state.installed 与服务端 ui.skills 移除真实目录及反向映射 */
 function dropInstalled(realName) {
   delete state.installed[realName];
-  try {
-    for (const k of Object.keys(state.displayToReal)) {
-      if (state.displayToReal[k] === realName) {
-        delete state.displayToReal[k];
-        delete localStorage[STORE_INSTALLED_PREFIX + k];
-        delete localStorage[REALNAME_PREFIX + k];
-      }
-    }
-  } catch (_) {}
-  try { delete localStorage[STORE_INSTALLED_PREFIX + realName]; } catch (_) {}
-}
-
-/** 从 localStorage 恢复 displayToReal（历史安装记录 → 目录名映射），供 mount 时调用 */
-function loadStoreMappings() {
-  state.displayToReal = {};
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.indexOf(REALNAME_PREFIX) === 0) {
-        state.displayToReal[k.substring(REALNAME_PREFIX.length)] = localStorage[k];
-      }
-    }
-  } catch (_) {}
+  for (const k of Object.keys(state.displayToReal)) {
+    if (state.displayToReal[k] === realName) delete state.displayToReal[k];
+  }
+  if (Object.prototype.hasOwnProperty.call(skillMeta, realName)) {
+    delete skillMeta[realName];
+    /** @type {Record<string, any>} */
+    const patch = {};
+    patch[realName] = null;
+    patchSettings({ ui: { skills: patch } }).catch(function(e) {
+      console.warn("[skills] 移除安装记录失败:", e);
+    });
+  }
 }
 
 // ===== 技能商店 Tab =====
@@ -606,6 +693,7 @@ async function loadStore() {
   const grid = document.getElementById("skills-store-grid");
   if (!grid) return;
   grid.innerHTML = '<div class="skills-loading">' + _t("加载中...") + '</div>';
+  await syncSkillsFromSettings();
   try {
     const items = await invoke("fetch_skill_store");
     state.storeList = Array.isArray(items) ? items : [];
@@ -845,14 +933,15 @@ function normalizeSkillList(skills) {
 }
 
 /**
- * 统一刷新入口：磁盘扫描 → 重建 state.installed（唯一真相源）→ 拉取 agent server
- * 「我的技能」并按磁盘过滤（内置保留）→ 清理失效 localStorage 记录 → 重绘两个 tab。
+ * 统一刷新入口：服务端 ui.skills → 磁盘扫描重建 state.installed → 拉取 agent server
+ * 「我的技能」并按磁盘过滤（内置保留）→ 清理服务端失效安装记录 → 重绘两个 tab。
  * 安装/卸载/切 tab 都走这里，保证状态一致、避免不同步与不刷新。
  */
 async function refreshData() {
   const grid = document.getElementById("skills-mine-grid");
   if (!grid) return;
   grid.innerHTML = '<div class="skills-loading">' + _t("加载中...") + '</div>';
+  await syncSkillsFromSettings();
 
   // 1. 磁盘扫描 → 重建 state.installed（唯一真相源），同时获得 onDisk 映射
   //    onDisk: name → sources[]（同一技能可同时安装到全局和项目）
@@ -878,27 +967,23 @@ async function refreshData() {
   state.mineViaServer = false;
   state.mineWsId = "";
   try {
-    const status = await invoke("get_agent_server_status");
-    if (status && status.running) {
-      let wsId = status.workspace_id || "";
-      if (!wsId) {
-        const workdir = await invoke("get_agent_workdir");
-        const workspaces = await api("GET", "/v1/workspaces");
-        const arr = Array.isArray(workspaces) ? workspaces : [];
-        const matched = arr.find(function (w) { return w.path === workdir; });
-        wsId = matched ? matched.id : "";
-        if (!wsId && workdir) {
-          const nw = await api("POST", "/v1/workspaces", { path: workdir });
-          wsId = nw && nw.id ? nw.id : "";
-        }
-      }
-      if (wsId) {
-        state.mineWsId = wsId;
-        const list = await api("GET", "/v1/workspaces/" + wsId + "/skills");
-        state.mineList = normalizeSkillList(list);
-        state.mineViaServer = true;
-        apiLog("info", "我的技能(server) 拉取成功 count=" + state.mineList.length + " ws=" + wsId);
-      }
+    await ensureServer();
+    const snapshot = await loadSettings();
+    const workdir = toAgentSettingsView(snapshot).agent_workdir || "";
+    const workspaces = await api("GET", "/v1/workspaces");
+    const arr = Array.isArray(workspaces) ? workspaces : [];
+    const matched = arr.find(function (w) { return w.path === workdir; });
+    let wsId = matched ? matched.id : "";
+    if (!wsId && workdir) {
+      const nw = await api("POST", "/v1/workspaces", { path: workdir });
+      wsId = nw && nw.id ? nw.id : "";
+    }
+    if (wsId) {
+      state.mineWsId = wsId;
+      const list = await api("GET", "/v1/workspaces/" + wsId + "/skills");
+      state.mineList = normalizeSkillList(list);
+      state.mineViaServer = true;
+      apiLog("info", "我的技能(server) 拉取成功 count=" + state.mineList.length + " ws=" + wsId);
     }
   } catch (e) {
     apiLog("warn", "agent server 拉取技能失败，降级本地扫描: " + e);
@@ -935,27 +1020,22 @@ async function refreshData() {
     return onDisk[realNameOf(s.name)] && onDisk[realNameOf(s.name)].length > 0;
   });
 
-  // 5. 清理 localStorage 中随卸载失效的安装记录，保持长期一致
-  //    STORE_INSTALLED_* 键可能是真实目录名或商店显示名，分别判断
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k || k.indexOf(STORE_INSTALLED_PREFIX) !== 0) continue;
-      const name = k.substring(STORE_INSTALLED_PREFIX.length);
-      const real = state.displayToReal[name];
-      if (real) {
-        // 显示名记录：其真实目录仍存在 → 保留，否则删除该记录与映射
-        if (onDisk[real] && onDisk[real].length) continue;
-        delete state.displayToReal[name];
-        delete localStorage[REALNAME_PREFIX + name];
-        delete localStorage[k];
-      } else {
-        // 真实目录名记录：目录仍存在 → 保留
-        if (onDisk[name] && onDisk[name].length) continue;
-        delete localStorage[k];
-      }
+  // 5. 清理服务端 ui.skills 中随卸载失效的安装记录，保持长期一致
+  const stalePatch = {};
+  Object.keys(skillMeta).forEach(function (realName) {
+    if (!onDisk[realName] || onDisk[realName].length === 0) {
+      delete skillMeta[realName];
+      stalePatch[realName] = null;
     }
-  } catch (_) {}
+  });
+  Object.keys(state.displayToReal).forEach(function (display) {
+    if (!skillMeta[state.displayToReal[display]]) delete state.displayToReal[display];
+  });
+  if (Object.keys(stalePatch).length > 0) {
+    patchSettings({ ui: { skills: stalePatch } }).catch(function (e) {
+      console.warn("[skills] 清理失效安装记录失败:", e);
+    });
+  }
 
   // 6. 重绘两个 tab（商店卡片需按最新 installed 刷新，修复「已装仍显示安装」）
   renderMine();
@@ -1203,8 +1283,7 @@ export default {
   mount(root) {
     apiLog("info", "mount()");
     root.innerHTML = template;
-    // 先恢复 displayToReal 映射，确保 isInstalledName 判断可用
-    loadStoreMappings();
+    // displayToReal 由 syncSkillsFromSettings（loadStore / refreshData 内部调用）从服务端 ui.skills 恢复
 
     // 禁用页面右键（屏蔽浏览器默认菜单）
     const app = document.getElementById("skills-app");

@@ -1,8 +1,13 @@
 import { t as _t } from "../../i18n.js";
 import { S } from "./store.js";
+import { patchSettings } from "../../settings.js";
 
-var STORAGE_KEY = "adm_agent_decision_modes_v1";
-var memoryModes = null;
+// 存储：服务端 /v1/settings 的 ui.decision_modes（sessionId → mode）。
+// 旧 localStorage["adm_agent_decision_modes_v1"]（{workspaceId:{sessionId:mode}}）按 sessionId
+// 合并进服务端（服务端已有值优先），成功后删除旧 key；失败保留旧 key 下次启动重试。
+var LEGACY_STORAGE_KEY = "adm_agent_decision_modes_v1";
+/** @type {Record<string, string>} sessionId → mode（内存镜像） */
+var memoryModes = {};
 var REQUEST_RE = /<adm_decision_request>\s*([\s\S]*?)\s*<\/adm_decision_request>/i;
 var RESULT_RE = /<adm_decision_result>\s*([\s\S]*?)\s*<\/adm_decision_result>/i;
 // 早期服务端把决策结果重放进模型上下文时用的标记（admAgent
@@ -21,43 +26,93 @@ var MODES = {
   score: { label: "决策·评分", requestMode: "score" },
 };
 
-function loadModes() {
-  if (memoryModes) return memoryModes;
-  try {
-    var parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    memoryModes = parsed && typeof parsed === "object" ? parsed : {};
-  } catch (_) {
-    memoryModes = {};
-  }
-  return memoryModes;
+/** 旧 localStorage 形态（嵌套 workspace → session，或已扁平）拍平成 sessionId → mode */
+function flattenLegacyModes(obj) {
+  /** @type {Record<string, string>} */
+  var out = {};
+  if (!obj || typeof obj !== "object") return out;
+  Object.keys(obj).forEach(function(k) {
+    var v = obj[k];
+    if (typeof v === "string") {
+      out[k] = normalizeMode(v);
+    } else if (v && typeof v === "object") {
+      Object.keys(v).forEach(function(sid) {
+        if (typeof v[sid] === "string") out[sid] = normalizeMode(v[sid]);
+      });
+    }
+  });
+  return out;
 }
 
-function saveModes(modes) {
-  memoryModes = modes;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(modes));
-  } catch (e) {
-    console.warn("[agent] 决策模式持久化失败，已使用内存态:", e);
+/**
+ * 用 /v1/settings 快照初始化决策模式内存镜像；本地旧 key 中服务端尚未拥有的
+ * sessionId 合并进服务端（服务端已有值优先），成功后删除旧 key；失败保留旧 key，
+ * 下次启动重试。
+ * @param {any} snapshot
+ */
+export async function applyDecisionModesFromSettings(snapshot) {
+  var raw = snapshot && snapshot.ui && snapshot.ui.decision_modes;
+  /** @type {Record<string, string>} */
+  var serverModes = {};
+  if (raw && typeof raw === "object") {
+    Object.keys(raw).forEach(function(sid) {
+      if (typeof raw[sid] === "string") serverModes[sid] = normalizeMode(raw[sid]);
+    });
   }
+  memoryModes = serverModes;
+  var legacyRaw = null;
+  try { legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY); } catch (_) {}
+  if (!legacyRaw) return;
+  var legacy = null;
+  try { legacy = JSON.parse(legacyRaw || "{}"); } catch (_) {}
+  var flat = flattenLegacyModes(legacy);
+  /** @type {Record<string, string>} */
+  var patch = {};
+  Object.keys(flat).forEach(function(sid) {
+    if (!Object.prototype.hasOwnProperty.call(serverModes, sid)) patch[sid] = flat[sid];
+  });
+  if (Object.keys(patch).length === 0) {
+    try { localStorage.removeItem(LEGACY_STORAGE_KEY); } catch (_) {}
+    return;
+  }
+  Object.keys(patch).forEach(function(sid) { memoryModes[sid] = patch[sid]; });
+  try {
+    await patchSettings({ ui: { decision_modes: patch } });
+    try { localStorage.removeItem(LEGACY_STORAGE_KEY); } catch (_) {}
+  } catch (e) {
+    console.warn("[agent] 迁移本地决策模式到服务端失败（下次启动重试）:", e);
+  }
+}
+
+/** 持久化变更（key-level merge：值为 null 表示删除该 session 的条目） */
+function persistModes(patch) {
+  if (!patch || Object.keys(patch).length === 0) return;
+  patchSettings({ ui: { decision_modes: patch } }).catch(function(e) {
+    console.warn("[agent] 决策模式持久化失败:", e);
+  });
+}
+
+function loadModes() {
+  return memoryModes || {};
 }
 
 function normalizeMode(mode) {
-  return Object.prototype.hasOwnProperty.call(MODES, mode) ? mode : "text";
+  return typeof mode === "string" && Object.prototype.hasOwnProperty.call(MODES, mode) ? mode : "text";
 }
 
 export function getDecisionMode(workspaceId, sessionId) {
   if (!workspaceId || !sessionId) return "text";
   var modes = loadModes();
-  var workspaceModes = modes[workspaceId] || {};
-  return normalizeMode(workspaceModes[sessionId]);
+  return normalizeMode(modes[sessionId]);
 }
 
 export function setDecisionMode(workspaceId, sessionId, mode) {
-  if (!workspaceId || !sessionId) return;
-  var modes = loadModes();
-  if (!modes[workspaceId] || typeof modes[workspaceId] !== "object") modes[workspaceId] = {};
-  modes[workspaceId][sessionId] = normalizeMode(mode);
-  saveModes(modes);
+  if (!sessionId) return;
+  var normalized = normalizeMode(mode);
+  memoryModes[sessionId] = normalized;
+  var patch = {};
+  patch[sessionId] = normalized;
+  persistModes(patch);
 }
 
 function activeWorkspaceId() {
@@ -65,19 +120,24 @@ function activeWorkspaceId() {
 }
 
 export function clearDecisionMode(workspaceId, sessionId) {
-  if (!workspaceId || !sessionId) return;
-  var modes = loadModes();
-  if (!modes[workspaceId] || typeof modes[workspaceId] !== "object") return;
-  delete modes[workspaceId][sessionId];
-  saveModes(modes);
+  if (!sessionId || !Object.prototype.hasOwnProperty.call(memoryModes, sessionId)) return;
+  delete memoryModes[sessionId];
+  var patch = {};
+  patch[sessionId] = null;
+  persistModes(patch);
 }
 
 export function clearDecisionModes(workspaceId, sessionIds) {
-  if (!workspaceId || !Array.isArray(sessionIds)) return;
-  var modes = loadModes();
-  if (!modes[workspaceId] || typeof modes[workspaceId] !== "object") return;
-  for (var i = 0; i < sessionIds.length; i++) delete modes[workspaceId][sessionIds[i]];
-  saveModes(modes);
+  if (!Array.isArray(sessionIds)) return;
+  /** @type {Record<string, string | null>} */
+  var patch = {};
+  sessionIds.forEach(function(sid) {
+    if (sid && Object.prototype.hasOwnProperty.call(memoryModes, sid)) {
+      delete memoryModes[sid];
+      patch[sid] = null;
+    }
+  });
+  persistModes(patch);
 }
 
 export function getActiveDecisionMode() {

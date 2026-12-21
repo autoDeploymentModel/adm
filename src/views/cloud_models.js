@@ -4,8 +4,9 @@
 // 增删改后会尽量把变更热同步进运行中的 admAgent 服务端（/config/* 触发配置重载）。
 import { t as _t } from "../i18n.js";
 import { friendlyError } from "./agent/error.js";
-import { escapeHtml, parseContextSize, slugifyProviderKey, $input } from "./agent/utils.js";
+import { escapeHtml, parseContextSize, slugifyProviderKey, getRequestReasoningEffort, $input } from "./agent/utils.js";
 import { api } from "./agent/api.js";
+import { loadSettings, patchSettings, toAgentSettingsView } from "../settings.js";
 
 const invoke = window.__adm_invoke;
 
@@ -13,15 +14,12 @@ const invoke = window.__adm_invoke;
  * @typedef {{ key: string, name: string, base_url: string, api_key: string,
  *             context_window: number, model_id: string, supports_images: boolean,
  *             can_reason: boolean }} CloudProvider
- * @typedef {{ running: boolean, host: string|null, workspace_id: string|null }} AgentServerStatus
  */
 
 const state = {
   /** @type {CloudProvider[]} */
   providers: [],
-  /** @type {AgentServerStatus|null} */
-  server: null,
-  /** @type {any} load_settings 结果（判断当前激活的 provider） */
+  /** @type {any} /v1/settings 快照兼容视图（判断当前激活的 provider） */
   settings: null,
   /** @type {string|null} 非 null = 修改模式，值为正在编辑的 provider key */
   editingKey: null,
@@ -432,8 +430,7 @@ async function load() {
   var seq = ++state.seq;
   var res = await Promise.allSettled([
     invoke("list_cloud_providers"),
-    invoke("get_agent_server_status"),
-    invoke("load_settings"),
+    loadSettings({ force: true }),
   ]);
   if (seq !== state.seq) return;
   if (res[0].status === "fulfilled" && Array.isArray(res[0].value)) {
@@ -447,8 +444,9 @@ async function load() {
       ? friendlyError(res[0].reason, { prefix: "加载云端模型失败: " })
       : _t("加载云端模型失败: ") + _t("未知原因");
   }
-  state.server = (res[1].status === "fulfilled" && res[1].value) ? res[1].value : null;
-  state.settings = (res[2].status === "fulfilled" && res[2].value) ? res[2].value : null;
+  state.settings = (res[1].status === "fulfilled" && res[1].value)
+    ? toAgentSettingsView(res[1].value)
+    : null;
   renderList();
   // 从模型下拉带 ?add=1 直接打开弹窗时，列表晚于弹窗返回：补一次键冲突提示
   var overlay = document.getElementById("cloud-model-overlay");
@@ -542,32 +540,19 @@ function renderLoadError(container) {
   container.appendChild(box);
 }
 
-/**
- * @param {string} suffix
- * @returns {string|null} 服务端未运行时返回 null
- */
-function wsPath(suffix) {
-  if (!state.server || !state.server.running || !state.server.workspace_id) return null;
-  return "/v1/workspaces/" + state.server.workspace_id + suffix;
-}
-
-// 让服务端按指定 provider/model 重载（写 /config/model 后 /agent/update 重建 coordinator 配置）
-/**
- * @param {string} provider
- * @param {string} modelId
- */
-async function reloadActiveModel(provider, modelId) {
-  try {
-    await api("PUT", "/v1/config/model", { model: { provider: provider, model: modelId } });
-    var updatePath = wsPath("/agent/update");
-    if (updatePath) await api("POST", updatePath);
-  } catch (e) {
-    console.warn("[cloud] 通知服务端重载模型失败（重启 Agent 后生效）:", e);
+/** 组装 agent.model PATCH（保留当前推理强度/采样温度） */
+function currentModelPatch(provider, modelId) {
+  var cfg = { provider: provider, model: modelId };
+  if (state.settings) {
+    cfg.reasoning_effort = getRequestReasoningEffort(state.settings.agent_thinking_enabled, state.settings.agent_reasoning_effort);
+    if (typeof state.settings.agent_temperature === "number") cfg.temperature = state.settings.agent_temperature;
   }
+  return cfg;
 }
 
 // 删除的正是当前使用的 provider：切回本地模型，避免 active model 悬空导致
-// /agent/update 报 "active model provider not configured"、后续 /agent/init 失败
+// /agent/update 报 "active model provider not configured"、后续 /agent/init 失败。
+// PATCH /v1/settings 由服务端写 model 并重载各 workspace。
 /**
  * @param {string} key
  */
@@ -575,14 +560,11 @@ async function deactivateIfActive(key) {
   var active = (state.settings && state.settings.agent_default_provider) || "local";
   if (!(active === key || active.indexOf(key + "/") === 0)) return;
   try {
-    var s = await invoke("load_settings");
-    s.agent_default_provider = "local";
-    await invoke("save_settings", { settings: s });
-    state.settings = s;
+    await patchSettings({ agent: { model: currentModelPatch("local", "localModel") } });
+    if (state.settings) state.settings.agent_default_provider = "local";
   } catch (e) {
-    console.warn("[cloud] 删除当前使用的云端模型后写回本地模型失败:", e);
+    console.warn("[cloud] 删除当前使用的云端模型后切回本地模型失败:", e);
   }
-  await reloadActiveModel("local", "localModel");
 }
 
 // ===== 添加/修改弹窗 =====
@@ -819,10 +801,11 @@ async function submitModel() {
         input: { name: name, base_url: baseUrl, api_key: apiKey, context_window: ctx, model_id: modelId, supports_images: supportsImages, can_reason: true }
       });
       await refreshProviders();
-      // 改的正是当前激活的 provider：让服务端按新 model id 重载一次
+      // 改的正是当前激活的 provider：PATCH /v1/settings agent.model 以新 model id 重载
       var active = (state.settings && state.settings.agent_default_provider) || "local";
       if (active === editingKey || active.indexOf(editingKey + "/") === 0) {
-        await reloadActiveModel(editingKey, modelId);
+        await patchSettings({ agent: { model: currentModelPatch(editingKey, modelId) } });
+        if (state.settings) state.settings.agent_default_provider = editingKey + "/" + modelId;
       }
       addModelMsg(_t("修改成功"), false);
       scheduleDialogClose();

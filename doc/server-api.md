@@ -165,7 +165,7 @@ GUI 客户端通过 `GET /v1/workspaces/{id}/events` 订阅 Server-Sent Events�
 
 > **`empty_output`**：本轮正常结束（无 error、未取消）但没有任何可用输出（正文与工具调用皆无）时为 `true`，客户端据此提示"模型未产生有效输出"，不要当成静默成功。
 
-> **`incomplete_todos`**：本轮正常结束时任务清单仍有未完成项的数量（`pending` / `in_progress` 计数，全部完成时为 0，字段使用 `omitempty`）。非 0 表示模型给出了终稿而会话 todos 仍未全部标为 `completed`——服务端以 `finish_reason=stop` 的正文为终稿，不再因未完成清单续跑；会话里的 todos 就是这份未完成列表。桌面端据此提示"任务清单还有 N 项未完成，可发送继续让模型收尾"，不要用终稿正文覆盖面板状态。
+> **`incomplete_todos`**：本轮正常结束时任务清单仍有未完成项的数量（`pending` / `in_progress` 计数，全部完成时为 0，字段使用 `omitempty`）。非 0 表示模型给出了终稿而会话 todos 仍未全部标为 `completed`——服务端以 `finish_reason=stop` 的正文为终稿，不再因未完成清单续跑；结束前若本轮调用过工具且清单未完成，服务端会先追加一次仅限 `todos` 回写的补充步（只允许写清单、不允许继续干活），补充后仍非 0 才上报；会话里的 todos 就是这份未完成列表。桌面端据此提示"任务清单还有 N 项未完成，可发送继续让模型收尾"，不要用终稿正文覆盖面板状态。
 
 > **步数触顶**：当 `error` 包含 `max_steps_reached` 时，表示模型本轮用完了步数预算（1000 步）仍在正常干活，任务可能未完成。这不是故障，客户端应提示用户可发送"继续"恢复任务（桌面端表现为"继续干活/终止查看原因"决策弹窗）。该 token 是前后端契约，服务端改文案不得移除。
 
@@ -411,6 +411,8 @@ GET /v1/config
 
 **响应** `200 OK`：全局配置对象（`config.Config` 结构，详见配置文件格式）。
 
+> 新顶层 `desktop` 段随 `config.Config` 返回（`workdirs` / `launch_params` / `ui` / `debug_logging` / `migrated_sources`），与 `/v1/settings*` 读写同一 store；旧 `/v1/config/*` 原始 map 补丁保留不认识的 `desktop` 内容。
+
 > 返回的是 `ConfigStore.Config()` 里的 `*config.Config`，**不是** `ConfigStore` 本身——`ConfigStore` 的字段全部未导出且没有 `MarshalJSON`，直接编码只会得到 `{}`，而客户端解码 `{}` 不会报错，会拿到一份零值配置。新增配置端点时同样注意别把 store 直接往 `jsonEncode` 里塞。
 
 ---
@@ -443,6 +445,8 @@ POST /v1/control
 | `shutdown_if_idle` | 仅在服务器空闲时关闭。行为与 `shutdown` 相同，但旧版服务器会拒绝此命令（返回 `400`），可用于探测服务器是否支持空闲检测 |
 
 > **注意**：两种命令均经过空闲检测。`shutdown_if_idle` 的存在是为了让客户端可以探测服务器是否支持此检查——不支持该功能的服务器会返回 `400`（未知命令），而非关闭并中断其他会话。
+>
+> **桌面常驻与租约**：`shutdown_if_idle` 仍只检查 workspace / pending，**不受客户端租约影响**（供 CLI / 替换旧 server 使用）；桌面端退出走 `DELETE /v1/clients/{id}` 释放租约，服务端后台清理协程在 `workspaces == 0 && pending == 0 && leases == 0` 时自动退出。
 
 **响应**：`200 OK`（无响应体）
 
@@ -468,13 +472,33 @@ GUI 客户端在退出时应调用此接口，确保服务器端清理客户端�
 |------|------|
 | `client_id` | 客户端 ID（UUID 格式） |
 
-**响应**：`200 OK`（无响应体）
+**响应**：`204 No Content`（无响应体；同时删除该 `client_id` 的客户端租约）
 
 **错误**：
 - `400` - 无效的 client_id
 - `409` - 客户端已被回收
 
 ---
+
+---
+
+### 1.8 桌面设置（`/v1/settings*`）与客户端租约
+
+仅本机访问（本地 socket/pipe 或 loopback TCP），否则 `403 {"message":"[settings:local_only] …"}`。
+
+| 方法与路径 | 请求 | 响应 | 说明 |
+|---|---|---|---|
+| `GET /v1/settings` | — | `{revision, workdirs, launch_params, ui, debug, agent}` | 聚合快照（`ui.skills`/`ui.decision_modes`、`debug.logging`、`agent.model/vision_model/proxy/allow_all_tools/lsp_enabled/project_memory_sync/browser_enabled/browser_headless`）；缺省返回生效默认 |
+| `PATCH /v1/settings` | 同构部分字段 | `{revision, changed, reload_errors}` | 嵌套字段按 key 合并；显式 `null` 重置默认；未知键 400 `[settings:invalid_field]`；含 `workdirs` 400 `[settings:workdirs_endpoint]`；`agent.model` 走 `UpdateGlobalPreferredModel`（写 `model`/`recent_models`、重载 workspace，并对已初始化 coordinator 执行 `UpdateAgent` → `UpdateModels`；未初始化工作区跳过）；值无变化不写盘不加 revision |
+| `GET /v1/settings/workdirs` | — | `{revision, workdirs}` | 为空返回生效默认 `[{path: home, is_default: true}]`（不写盘） |
+| `POST /v1/settings/workdirs` | `{path, make_default?}` | `{revision, changed, workdirs}` | 规范化去重；路径不存在/非目录 400 `[settings:workdir_missing]`；首个自动为默认 |
+| `POST /v1/settings/workdirs/remove` | `{path}` | 同上 | 默认项 409 `[settings:workdir_default]`；不存在 404 `[settings:workdir_not_found]` |
+| `POST /v1/settings/workdirs/default` | `{path}` | 同上 | 不在列表 404 `[settings:workdir_not_found]` |
+| `POST /v1/settings/workdirs/validate` | — | `{revision, removed, workdirs}` | 移除失效目录；默认被移时首个剩余项成为默认 |
+| `POST /v1/settings/import` | `{source: "adm"|"adm-go", config}` | `{revision, changed, imported}` | 一次性导入旧桌面 config.json；`desktop.migrated_sources` 幂等；已有 `desktop.workdirs` 时任何来源都并集（保留已有默认/顺序），为空时才用旧列表；旧 `agent_temperature` 仅接受 0..1（越界丢弃）；第二来源补齐仍为默认值字段（first wins） |
+| `PUT /v1/clients/{client_id}/lease` | `{ttl_sec?}`（默认 45，上限 120） | `{expires_at}` | 注册/续期客户端租约；`client_id` 须为合法 UUID |
+
+错误 token：`[settings:invalid_field|invalid_language|invalid_theme|invalid_stats_sort|invalid_decision_modes|invalid_launch_params|workdirs_endpoint|workdir_missing|workdir_not_found|workdir_default|local_only|read_failed|write_failed]`；`agent.*` 沿用 `[config:*]`。workdirs POST 请求体解析失败同样返回 400 `[settings:invalid_field]`。
 
 ## 2. 工作区接口
 
@@ -2298,3 +2322,12 @@ GUI 准备退出或升级：
 | 62 | POST | `/v1/workspaces/{id}/mcp/docker/enable` | 启用 Docker MCP |
 | 63 | POST | `/v1/workspaces/{id}/mcp/docker/disable` | 禁用 Docker MCP |
 | 64 | GET | `/v1/docs/` | Swagger 文档 |
+| 65 | GET | `/v1/settings` | 桌面设置快照 |
+| 66 | PATCH | `/v1/settings` | 字段级更新桌面设置 |
+| 67 | POST | `/v1/settings/import` | 导入旧桌面 config.json |
+| 68 | GET | `/v1/settings/workdirs` | 工作目录列表 |
+| 69 | POST | `/v1/settings/workdirs` | 添加工作目录 |
+| 70 | POST | `/v1/settings/workdirs/remove` | 移除工作目录 |
+| 71 | POST | `/v1/settings/workdirs/default` | 设为默认工作目录 |
+| 72 | POST | `/v1/settings/workdirs/validate` | 校验并移除失效工作目录 |
+| 73 | PUT | `/v1/clients/{client_id}/lease` | 注册/续期客户端租约 |

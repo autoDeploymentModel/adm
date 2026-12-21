@@ -2,9 +2,10 @@
 import { t as _t } from "../../i18n.js";
 import { S, invoke, store } from "./store.js";
 import { api } from "./api.js";
-import { escapeHtml, formatTokens, slugifyModelId, getRequestReasoningEffort, normalizeReasoningEffort, modelContextWindow } from "./utils.js";
+import { escapeHtml, formatTokens, slugifyModelId, getRequestReasoningEffort, modelContextWindow } from "./utils.js";
 import { reportError, updateContextUsage } from "./ui.js";
 import { log } from "./log.js";
+import { patchSettings } from "../../settings.js";
 
 // 重载服务端 Agent 配置。/agent/update 报 "agent configuration is missing" 说明 coordinator
 // 已被一次失败的 /agent/init 置空（如曾切到服务端未加载的 provider），此时改调
@@ -20,58 +21,15 @@ export async function reloadAgentConfig() {
   }
 }
 
-// 启动时处理待推送模型：只有明确 pending 时才覆盖服务端 model。
-export async function reconcileAgentModelOnStartup() {
-  if (!S.settings || S.settings.agent_model_sync_pending !== true) return;
-  var target = resolveAgentModel(S.settings.agent_default_provider || "local");
-  var modelCfg = { provider: target.provider, model: target.model };
-  modelCfg.reasoning_effort = getRequestReasoningEffort(S.settings.agent_thinking_enabled, S.settings.agent_reasoning_effort);
-  if (typeof S.settings.agent_temperature === "number") modelCfg.temperature = S.settings.agent_temperature;
-  try {
-    await api("PUT", "/v1/config/model", { model: modelCfg });
-    await invoke("set_agent_model_sync_pending", { pending: false });
-    S.settings.agent_model_sync_pending = false;
-  } catch (e) {
-    console.warn("[agent] 启动推送待同步模型失败:", e);
-  }
-}
-
-// 服务端 model_cfg → ADM 设置；不调用 /config/model，避免回环。
-export async function adoptServerModelFromInfo(info) {
-  if (!S.settings || S.settings.agent_model_sync_pending === true) return false;
-  var cfg = info && info.model_cfg;
-  if (!cfg || !cfg.provider || !cfg.model) return false;
-  var providerKey = cfg.provider === "local" ? "local" : null;
-  if (!providerKey) {
-    var hit = (S.providers || []).find(function(p) { return p && p.model_id === cfg.model; });
-    providerKey = hit && hit.key ? hit.key : cfg.provider + "/" + cfg.model;
-  }
-  S.settings.agent_default_provider = providerKey;
-  var effort = cfg.reasoning_effort || "";
-  if (effort === "none" || effort === "off") {
-    S.settings.agent_thinking_enabled = false;
-  } else {
-    S.settings.agent_thinking_enabled = true;
-    if (effort) S.settings.agent_reasoning_effort = effort;
-  }
-  if (typeof cfg.temperature === "number") S.settings.agent_temperature = cfg.temperature;
-  try {
-    await invoke("adopt_agent_model_settings", { providerKey: providerKey, modelCfg: cfg });
-  } catch (e) {
-    console.warn("[agent] 采纳服务端模型设置失败:", e);
-  }
-  return true;
-}
-
 // ===== 模型切换 =====
-// 切换模型：保存设置 → 通知服务端重新加载 → 刷新 agentInfo → 更新 UI
+// 切换模型：PATCH /v1/settings 的 agent.model（服务端写 model 并重载各 workspace）→ 刷新 agentInfo → 更新 UI
 export async function switchModel(providerKey, displayName, ctxLen) {
   // 调用方没带窗口时自行反查（设置项即时生效等入口只有 providerKey）：服务端
   // ModelInfo 用 ctx_size，旧键 context_window 仅历史配置才有，见 modelContextWindow
   if (!ctxLen) ctxLen = contextWindowForKey(providerKey);
   log.info("MODEL", "switchModel provider=" + providerKey + " name=" + displayName + " ctxLen=" + (ctxLen || "?"));
+  var prevProvider = S.settings.agent_default_provider;
   S.settings.agent_default_provider = providerKey;
-  S.settings.agent_model_sync_pending = true;
   if (ctxLen && S.serverInfo && S.serverInfo.workspace_id) store.setContextUsage(S.serverInfo.workspace_id, S.contextUsage.used, ctxLen, S.contextUsage.estimated);
 
   var dropdown = document.getElementById("agent-model-dropdown");
@@ -82,46 +40,18 @@ export async function switchModel(providerKey, displayName, ctxLen) {
   if (nameEl) nameEl.textContent = displayName;
   updateContextUsage();
 
-  // 轻量级保存：只写 agent_default_provider 等字段到 config.json，不依赖设置弹窗 DOM
   try {
-    var s = await invoke("load_settings");
-    s.agent_default_provider = S.settings.agent_default_provider || "local";
-    s.agent_thinking_enabled = S.settings.agent_thinking_enabled !== false;
-    s.agent_reasoning_effort = normalizeReasoningEffort(S.settings.agent_reasoning_effort);
-    s.agent_temperature = S.settings.agent_temperature || null;
-    s.agent_model_sync_pending = true;
-    await invoke("save_settings", { settings: s });
+    var target = resolveAgentModel(providerKey);
+    var modelCfg = { provider: target.provider, model: target.model };
+    modelCfg.reasoning_effort = getRequestReasoningEffort(S.settings.agent_thinking_enabled, S.settings.agent_reasoning_effort);
+    if (typeof S.settings.agent_temperature === "number") modelCfg.temperature = S.settings.agent_temperature;
+    await patchSettings({ agent: { model: modelCfg } });
+    // 刷新 agentInfo 以获取服务端确认后的实际模型（updateModelBtn 优先显示 agentInfo.model.id）
+    await refreshAgentInfo();
   } catch (e) {
-    reportError(e, { prefix: _t("保存设置失败: ") });
-  }
-
-  // 通知服务端 Agent 切换模型并重新加载配置（关键！）
-  // 必须先调 /config/model 把首选模型写进 admAgent 的配置（agent_default_provider
-  // 只存在 ADM 自己的 config.json 里，admAgent 服务端不读它），再调 /agent/update 重载，
-  // 否则服务端会一直用 admAgent.json 里旧的 model 字段。
-  if (S.serverInfo && S.serverInfo.workspace_id) {
-    try {
-      var target = resolveAgentModel(providerKey);
-      var modelCfg = { provider: target.provider, model: target.model };
-      modelCfg.reasoning_effort = getRequestReasoningEffort(S.settings.agent_thinking_enabled, S.settings.agent_reasoning_effort);
-      if (typeof S.settings.agent_temperature === "number") modelCfg.temperature = S.settings.agent_temperature;
-      await api("PUT", "/v1/config/model", { model: modelCfg });
-      try {
-        await reloadAgentConfig();
-        S.pendingModelReload = false;
-        S.settings.agent_model_sync_pending = false;
-        await invoke("set_agent_model_sync_pending", { pending: false });
-        // 刷新 agentInfo 以获取服务端确认后的实际模型（updateModelBtn 优先显示 agentInfo.model.id）
-        await refreshAgentInfo();
-      } catch (updErr) {
-        // 会话繁忙等原因 reload 失败：config/model 已写入，挂起到 run_complete / 下次发消息前重试，
-        // 否则服务端会继续用旧模型（表现为对话中途切换模型不生效）
-        S.pendingModelReload = true;
-        console.warn("[agent] /agent/update 失败，挂起待重试:", updErr);
-      }
-    } catch (e) {
-      reportError(e, { prefix: _t("通知 Agent 切换模型失败: ") });
-    }
+    S.settings.agent_default_provider = prevProvider;
+    updateModelBtn();
+    reportError(e, { prefix: _t("切换模型失败: ") });
   }
 }
 

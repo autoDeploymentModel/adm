@@ -2,6 +2,7 @@
 import { t as _t } from "../i18n.js";
 import { friendlyError, getErrorMessage } from "./agent/error.js";
 import { clipboardWriteText } from "./agent/ui.js";
+import { loadSettings } from "../settings.js";
 const template = `
 <style>
   /* 全局 reset（*）由 index.html 壳层统一提供，视图内不重复定义；选择器尽量限定在本视图容器内 */
@@ -1135,7 +1136,7 @@ async function handleStart(btn) {
   const modelId = btn.dataset.startBtn;
   console.log("[model_list] 启动模型:", modelId);
   try {
-    const settings = await invoke()("load_settings");
+    const settings = await loadSettings();
     const params = settings.launch_params || settings.launchParams;
 
     if (!params) {

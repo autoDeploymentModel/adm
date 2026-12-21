@@ -2,39 +2,38 @@
 // 模板 / 共享状态 / 各功能逻辑拆分在 ./agent/ 子模块（原生 ESM，无编译步骤）
 
 import { t as _t } from "../i18n.js";
+import { ensureServer, loadSettings, toAgentSettingsView, patchSettings } from "../settings.js";
 import { template } from "./agent/template.js";
 import { S, invoke, listen, store } from "./agent/store.js";
 import { log, setLogEnabled } from "./agent/log.js";
 import { api } from "./agent/api.js";
-import { generateUUID, isFullyAtBottom, autoResize, $input, modelContextWindow } from "./agent/utils.js";
+import { generateUUID, isFullyAtBottom, autoResize, $input, modelContextWindow, getRequestReasoningEffort } from "./agent/utils.js";
 import { updateStatusBar, updateContextUsage, updateSendButton, exitManualScrollMode, startSendSafetyTimer, clearSendSafetyTimer, showError, showWarning, showInfo, showConfirm, showCopyPasteMenu, updateScrollBottomBtn, reportError, showInitProgress, hideInitProgress } from "./agent/ui.js";
 import { loadConversations, selectConversation, newConversation, clearAllConversations, toggleOutlinePanel, setOutlinePanelOpen, renderConversationList } from "./agent/session.js";
 import { syncWorkingIndicator, onAreaScroll, scrollChatToBottom, beginSelectGuard, endSelectGuard, resetSelectGuard, renderMessages, applyLiveReasoningMode } from "./agent/render.js";
 import { sendMessage, cancelCurrentRun, sendMessageWithFiles } from "./agent/send.js";
 import { setupSSEListener, cancelScheduledLoadTools, cancelRunCompleteFallback, cancelDiscardFallback } from "./agent/sse.js";
 import { loadTools, activateToolsTab } from "./agent/tools.js";
-import { switchModel, refreshServerProviders, resolveAgentModel, updateModelDropdown, updateModelBtn, refreshAgentInfo, setAddCloudModelHandler, reconcileAgentModelOnStartup, adoptServerModelFromInfo } from "./agent/model.js";
+import { switchModel, refreshServerProviders, resolveAgentModel, updateModelDropdown, updateModelBtn, refreshAgentInfo, setAddCloudModelHandler } from "./agent/model.js";
 import { enableAutoCompact, updateWorkspaceSelector, toggleWorkDirDropdown, closeWorkDirDropdown, validateWorkDirs } from "./agent/workspace.js";
-import { showSettings, hideSettings, updateSettingsUI, saveSettings, renderVisionModelSelect, BUILTIN_VISION_KEY } from "./agent/settings_dialog.js";
+import { showSettings, hideSettings, updateSettingsUI, renderVisionModelSelect, BUILTIN_VISION_KEY } from "./agent/settings_dialog.js";
 import { addPendingFiles, parseUriListPaths, addPastedPaths, looksLikeFilePath } from "./agent/attach.js";
 import { bindSkillSelectorEvents, initSkillSelector, clearAttachedSkillsAfterSend } from "./agent/skill_selector.js";
 import { bindCompactBtnEvents } from "./agent/compact.js";
 import { initUndo } from "./agent/undo.js";
 import { initMcpDialogUI } from "./agent/mcp_dialog.js";
 import { initPdfBatching, reconcilePdfBatching } from "./agent/pdf_batch.js";
-import { bindDecisionModeEvents, updateDecisionModeUI } from "./agent/decision_mode.js";
+import { bindDecisionModeEvents, updateDecisionModeUI, applyDecisionModesFromSettings } from "./agent/decision_mode.js";
 import { bindReasoningSelectorEvents, updateReasoningUI } from "./agent/reasoning.js";
 import { initProjectMemoryUI } from "./agent/memory.js";
 
 // ===== 初始化 =====
 //
 // 阶段拆解（按依赖关系，越往下越靠后）：
-//   Phase A: 并行启动所有不依赖 Go 服务的步骤（load_settings / check_adm_agent /
-//            get_agent_server_status / get_agent_workdir / validateWorkDirs /
-//            scan_local_models / list_cloud_providers）
-//            → 这些步骤可与 Go 服务冷启动完全并行，省下几百 ms 到几秒
-//   Phase B: 启动或复用 admAgent 服务（仅在服务未运行时调用 start_agent_server）
-//   Phase C: 工作区创建 / 拉取 + 服务端 provider 列表（独立，可并行）
+//   Phase A: ensureServer + GET /v1/settings，并与 check_adm_agent / scan_local_models /
+//            list_cloud_providers 并行；validateWorkDirs 独立 fire-and-forget
+//   Phase B/C: 工作区创建/复用（invoke("create_workspace")，同时注册桌面会话 + SSE 转发；
+//            随后 invoke("switch_workspace") 激活）→ 服务端 provider 列表（依赖 workspace_id）
 //   Phase D: Agent 初始化（/agent/init + /agent），随后 syncModeToServer + enableAutoCompact 并行
 //   Phase E: 订阅 SSE → 加载会话列表 + 加载工具列表（可并行）
 //   Phase F: UI 收尾
@@ -73,25 +72,20 @@ async function init() {
 // init 的实际流水线，单独拆出来便于 try/finally 包裹
 async function _doInit(seq) {
 
-  // ===== Phase A: 并行执行所有服务无关的初始化步骤 =====
-  // 这些步骤不依赖 Go 服务，全部并行触发，最大化与冷启动重叠时间
-  var [settingsRes, admAgentRes, serverStatusRes, workdirRes, scanModelsRes, cloudProvidersRes] =
+  // ===== Phase A: ensureServer + GET /v1/settings，与服务无关步骤并行 =====
+  var [bootRes, admAgentRes, scanModelsRes, cloudProvidersRes] =
     await Promise.allSettled([
-      invoke("load_settings"),
+      (async function() {
+        await ensureServer();
+        var snapshot = await loadSettings({ force: true });
+        return { snapshot: snapshot, settings: toAgentSettingsView(snapshot) };
+      })(),
       invoke("check_adm_agent"),
-      invoke("get_agent_server_status"),
-      invoke("get_agent_workdir"),
       invoke("scan_local_models"),
       invoke("list_cloud_providers"),
     ]);
 
   if (seq !== S.initSeq) return;
-
-  // 设置（最先用到，单独解析）
-  S.settings = (settingsRes.status === "fulfilled" && settingsRes.value) ? settingsRes.value : {};
-  if (settingsRes.status === "rejected") console.warn("[agent] load_settings 失败:", settingsRes.reason);
-  setLogEnabled(!!S.settings.debug_logging);
-  updateStatusBar("ready", null, 0);
 
   // admAgent 二进制缺失 = 致命（安装损坏）
   if (admAgentRes.status !== "fulfilled" || !admAgentRes.value || !admAgentRes.value.exists) {
@@ -101,49 +95,41 @@ async function _doInit(seq) {
     return;
   }
 
-  // 解析 workdir / 本地模型 / 云端 provider（仅供 UI 使用，不阻塞服务启动）
-  var workdir = (workdirRes.status === "fulfilled" && typeof workdirRes.value === "string") ? workdirRes.value : "";
+  if (bootRes.status !== "fulfilled" || !bootRes.value) {
+    hideInitProgress();
+    reportError(bootRes.status === "rejected" ? bootRes.reason : new Error("Agent 服务未就绪"), { prefix: _t("启动 Agent 服务失败: ") });
+    updateStatusBar("error", null, 0);
+    return;
+  }
+
+  // 设置（服务端 /v1/settings 快照映射的兼容视图，只读使用）
+  S.settings = bootRes.value.settings || {};
+  S.serverInfo = { host: "", workspace_id: "" };
+  await applyDecisionModesFromSettings(bootRes.value.snapshot);
+  if (seq !== S.initSeq) return;
+  setLogEnabled(!!S.settings.debug_logging);
+  updateStatusBar("ready", null, 0);
+
+  // 解析 workdir / 本地模型 / 云端 provider（默认工作目录来自 /v1/settings 快照）
+  var workdir = S.settings.agent_workdir || "";
   S.localModels = (scanModelsRes.status === "fulfilled" && Array.isArray(scanModelsRes.value)) ? scanModelsRes.value : [];
   S.providers = (cloudProvidersRes.status === "fulfilled" && Array.isArray(cloudProvidersRes.value)) ? cloudProvidersRes.value : [];
 
   // 工作目录校验（与上述步骤独立；fire-and-forget，失败仅 warn）
   validateWorkDirs().catch(function(e) { console.warn("[agent] validateWorkDirs 失败:", e); });
 
-  // ===== Phase B: 启动 / 复用 admAgent 服务 =====
-  var serverStatus = (serverStatusRes.status === "fulfilled") ? serverStatusRes.value : null;
-  if (serverStatus && serverStatus.running && serverStatus.host) {
-    S.serverInfo = { host: serverStatus.host, workspace_id: serverStatus.workspace_id || "" };
-    // 复用已运行的 server 时必须同步 client_id：remount 后 S.clientId 已重新生成，
-    // 若不更新则 current-session 等接口会因 client_id 不匹配返回 404
-    if (serverStatus.client_id) S.clientId = serverStatus.client_id;
-  } else {
-    showInitProgress(_t("正在启动 Agent 服务..."));
-    try {
-      S.serverInfo = await invoke("start_agent_server", { clientId: S.clientId });
-      console.log("[agent] Agent 服务已启动, host:", S.serverInfo?.host);
-    } catch (e) {
-      console.error("[agent] 启动 Agent 服务失败:", e);
-      hideInitProgress();
-      reportError(e, { prefix: _t("启动 Agent 服务失败: ") });
-      updateStatusBar("error", null, 0);
-      return;
-    }
-  }
-  if (seq !== S.initSeq) return;
-
-  // ===== Phase C: 工作区创建/拉取 + 服务端 provider 列表（并行）=====
+  // ===== Phase B/C: 工作区创建/拉取 → 服务端 provider 列表 =====
+  // refreshServerProviders 依赖 S.serverInfo.workspace_id（由 setupWorkspace 写入），
+  // 必须在其后调用：并行时 workspace_id 仍为空会直接 return false，云端 provider 不加载。
   showInitProgress(_t("正在加载工作区..."));
-  await Promise.all([
-    setupWorkspace(workdir).catch(function(e) {
-      console.warn("[agent] setupWorkspace 失败:", e);
-    }),
-    refreshServerProviders().catch(function(e) {
-      console.warn("[agent] refreshServerProviders 失败:", e);
-    }),
-  ]);
+  await setupWorkspace(workdir).catch(function(e) {
+    console.warn("[agent] setupWorkspace 失败:", e);
+  });
   if (seq !== S.initSeq) return;
-
-  await reconcileAgentModelOnStartup();
+  await refreshServerProviders().catch(function(e) {
+    console.warn("[agent] refreshServerProviders 失败:", e);
+  });
+  if (seq !== S.initSeq) return;
 
   // ===== Phase D: Agent 初始化（依赖 workspace）=====
   if (S.serverInfo.workspace_id) {
@@ -170,12 +156,10 @@ async function _doInit(seq) {
             store.setContextUsage(S.serverInfo.workspace_id, S.contextUsage.used, ctxLen, S.contextUsage.estimated);
           }
           updateContextUsage();
-          var adopted = await adoptServerModelFromInfo(info);
-          if (adopted) {
-            updateModelBtn();
-            updateReasoningUI();
-            updateSettingsUI();
-          }
+          // 启动以 /v1/settings 的 agent.model 与 /agent 返回为准：仅同步按钮与面板展示
+          updateModelBtn();
+          updateReasoningUI();
+          updateSettingsUI();
         } catch (e) {
           console.warn("[agent] 获取 agentInfo 失败:", e);
         }
@@ -248,33 +232,25 @@ async function _doInit(seq) {
 async function setupWorkspace(workdir) {
   try {
     if (workdir) {
-      // 尝试获取或创建工作区
+      // 通过桌面后端创建或复用工作区：服务端按 path 去重，后端同时注册会话并启动
+      // 独立 SSE 转发（agent_subscribe_events / switch_workspace 依赖该会话）。
       try {
-        const workspaces = await api("GET", "/v1/workspaces");
-        if (Array.isArray(workspaces) && workspaces.length > 0) {
-          // 查找匹配的工作区
-          const matched = workspaces.find(function(w) { return w.path === workdir; });
-          if (matched) {
-            S.workspaceInfo = { id: matched.id, path: matched.path, name: matched.path.split(/[\\/]/).pop() };
-          }
-        }
-        // 如果没有匹配的工作区，创建新的
-        if (!S.workspaceInfo) {
-          const newWs = await api("POST", "/v1/workspaces", {
-            path: workdir,
-            client_id: S.clientId
-          });
-          S.workspaceInfo = { id: newWs.id, path: newWs.path, name: newWs.path.split(/[\\/]/).pop() };
-        }
-        // 更新 serverInfo 的 workspace_id
-        if (S.workspaceInfo && S.workspaceInfo.id) {
-          S.serverInfo.workspace_id = S.workspaceInfo.id;
-          // 必须用 setActive 而非 registerWorkspace：setActive 会设置
-          // store.activeWsId 并把 S 绑定到该 workspace（bindToS 同步 S.activeWsId）。
-          // 否则 store.activeWsId 保持 null —— startRun/completeRun 的 bindToS
-          // 不执行、首次切换时旧 workspace 状态不会被保存（切回即丢失）。
-          store.setActive(S.workspaceInfo.id);
-        }
+        const wsInfo = await invoke("create_workspace", { path: workdir, clientId: S.clientId });
+        if (!wsInfo || !wsInfo.workspace_id) throw new Error("server returned no workspace id");
+        // 复用已有会话时后端返回原 client_id（旧 SSE 流仍挂在它上面），同步 S.clientId
+        if (wsInfo.client_id) S.clientId = wsInfo.client_id;
+        S.workspaceInfo = { id: wsInfo.workspace_id, path: workdir, name: workdir.split(/[\\/]/).pop() };
+        // 更新 serverInfo 的 workspace_id / host
+        S.serverInfo.workspace_id = wsInfo.workspace_id;
+        if (wsInfo.host) S.serverInfo.host = wsInfo.host;
+        // 激活 workspace（Rust active_workspace_id / Go manager.active），
+        // 供配置热重载、SyncCaps、iLink 跟随等读取当前工作区
+        try { await invoke("switch_workspace", { workspaceId: wsInfo.workspace_id }); } catch (_) {}
+        // 必须用 setActive 而非 registerWorkspace：setActive 会设置
+        // store.activeWsId 并把 S 绑定到该 workspace（bindToS 同步 S.activeWsId）。
+        // 否则 store.activeWsId 保持 null —— startRun/completeRun 的 bindToS
+        // 不执行、首次切换时旧 workspace 状态不会被保存（切回即丢失）。
+        store.setActive(S.workspaceInfo.id);
       } catch (_) {
         S.workspaceInfo = { path: workdir, name: workdir.split(/[\\/]/).pop() };
         // 兜底：workspace 列表/创建 API 失败时，激活 Rust 端默认 workspace，
@@ -563,49 +539,82 @@ function bindEvents() {
     });
   });
 
-  // 从所有设置弹窗字段读取并保存（即时生效，弹窗保持打开）
+  // 从所有设置弹窗字段读取并保存（即时生效，弹窗保持打开）：只 PATCH 变化的字段
   async function applySettings() {
-    var tempVal = $input("settings-temperature").value;
-    S.settings.agent_temperature = tempVal ? parseFloat(tempVal) : null;
-    S.settings.agent_vision_model = $input("settings-vision-model").value || BUILTIN_VISION_KEY;
-    // 开启所有工具调用：关闭 admAgent 内置 bash 命令黑名单（写入 admAgent.json 的 options.bash_allow_all）
-    S.settings.agent_allow_all_tools = $input("settings-allow-all-tools").checked;
-    // 启用 LSP：写入 config.json 的 agent_lsp_enabled，由后端同步到 admAgent 的 options.auto_lsp
-    S.settings.agent_lsp_enabled = $input("settings-lsp-enabled").checked;
-    // 启用浏览器工具：写入 config.json 的 agent_browser_enabled，由 Rust 同步到 admAgent 的 browser.enabled
-    S.settings.agent_browser_enabled = $input("settings-browser-enabled").checked;
-    // 无头浏览器模式：写入 config.json 的 agent_browser_headless，由 Rust 同步到 admAgent 的 browser.headless
-    S.settings.agent_browser_headless = $input("settings-browser-headless").checked;
-    // 实时思考：默认关（推理正文懒渲染，展开时才建 DOM），开启后恢复思考时自动展开 + 逐字追加
-    var liveReasoning = $input("settings-live-reasoning").checked;
-    var liveReasoningChanged = liveReasoning !== (S.settings.agent_live_reasoning === true);
-    S.settings.agent_live_reasoning = liveReasoning;
-    // 调试模式：先同步后端开关（实时生效 + 开启时首次截断日志），再随 settings 持久化。
-    // 后端切换失败（如日志文件创建失败）时必须回滚状态，否则会把 debug_logging=true
-    // 写盘，造成“勾选着、配置为开、实际没记录”的假开启态（且跨重启延续）。
-    var debugLogging = $input("settings-debug-logging").checked;
-    try {
-      await invoke("set_debug_logging", { enabled: debugLogging });
-      S.settings.debug_logging = debugLogging;
-      setLogEnabled(debugLogging);
-    } catch (e) {
-      console.warn("[agent] 切换调试日志失败:", e);
-      S.settings.debug_logging = false;
-      $input("settings-debug-logging").checked = false;
-      reportError(e, { prefix: _t("开启调试日志失败: ") });
+    var tempRaw = $input("settings-temperature").value;
+    var tempVal = tempRaw === "" ? null : parseFloat(tempRaw);
+    if (tempVal !== null && (!Number.isFinite(tempVal) || tempVal < 0 || tempVal > 1)) {
+      tempVal = typeof S.settings.agent_temperature === "number" ? S.settings.agent_temperature : null;
     }
-    await saveSettings();
+    var vision = $input("settings-vision-model").value || BUILTIN_VISION_KEY;
+    var allowAll = $input("settings-allow-all-tools").checked;
+    var lsp = $input("settings-lsp-enabled").checked;
+    var browserEnabled = $input("settings-browser-enabled").checked;
+    var browserHeadless = $input("settings-browser-headless").checked;
+    var liveReasoning = $input("settings-live-reasoning").checked;
+    var debugLogging = $input("settings-debug-logging").checked;
+
+    var agentPatch = {};
+    if (vision !== (S.settings.agent_vision_model || BUILTIN_VISION_KEY)) agentPatch.vision_model = vision;
+    if (allowAll !== (S.settings.agent_allow_all_tools === true)) agentPatch.allow_all_tools = allowAll;
+    if (lsp !== (S.settings.agent_lsp_enabled !== false)) agentPatch.lsp_enabled = lsp;
+    if (browserEnabled !== (S.settings.agent_browser_enabled === true)) agentPatch.browser_enabled = browserEnabled;
+    if (browserHeadless !== (S.settings.agent_browser_headless !== false)) agentPatch.browser_headless = browserHeadless;
+
+    var prevTemp = typeof S.settings.agent_temperature === "number" ? S.settings.agent_temperature : null;
+    var tempChanged = tempVal !== prevTemp && !(tempVal === null && prevTemp === null);
+    if (tempChanged) {
+      // 采样温度属于 agent.model：需带完整 provider/model/reasoning_effort
+      var selectedKey = S.settings.agent_default_provider || "local";
+      var resolved = resolveAgentModel(selectedKey);
+      var modelCfg = { provider: resolved.provider, model: resolved.model };
+      modelCfg.reasoning_effort = getRequestReasoningEffort(S.settings.agent_thinking_enabled, S.settings.agent_reasoning_effort);
+      // 显式发送 temperature（清空时为 null）：服务端仅在字段为 null 时删除温度
+      modelCfg.temperature = tempVal;
+      agentPatch.model = modelCfg;
+    }
+
+    var patch = {};
+    if (Object.keys(agentPatch).length > 0) patch.agent = agentPatch;
+    var liveReasoningChanged = liveReasoning !== (S.settings.agent_live_reasoning === true);
+    if (liveReasoningChanged) patch.ui = { live_reasoning: liveReasoning };
+    var debugChanged = debugLogging !== (S.settings.debug_logging === true);
+    if (debugChanged) patch.debug = { logging: debugLogging };
+    if (Object.keys(patch).length === 0) return;
+
+    try {
+      await patchSettings(patch);
+    } catch (e) {
+      reportError(e, { prefix: _t("保存设置失败: ") });
+      updateSettingsUI();
+      return;
+    }
+
+    // 写入成功后同步内存兼容视图
+    if (agentPatch.vision_model !== undefined) S.settings.agent_vision_model = vision;
+    if (agentPatch.allow_all_tools !== undefined) S.settings.agent_allow_all_tools = allowAll;
+    if (agentPatch.lsp_enabled !== undefined) S.settings.agent_lsp_enabled = lsp;
+    if (agentPatch.browser_enabled !== undefined) S.settings.agent_browser_enabled = browserEnabled;
+    if (agentPatch.browser_headless !== undefined) S.settings.agent_browser_headless = browserHeadless;
+    if (tempChanged) S.settings.agent_temperature = tempVal;
+
     if (liveReasoningChanged) {
+      S.settings.agent_live_reasoning = liveReasoning;
       renderMessages();
       applyLiveReasoningMode();
     }
-    updateModelBtn();
-    var selectedKey = S.settings.agent_default_provider || "local";
-    var resolved = resolveAgentModel(selectedKey);
-    var displayName = selectedKey === "local" ? _t("本地模型") : (S.providers.find(function(p) { return p.key === selectedKey; }) || {}).name || selectedKey;
-    if (resolved && resolved.model) {
-      await switchModel(selectedKey, displayName, 0);
+    if (debugChanged) {
+      // 配置已由服务端保存：成功后切换本机桌面日志级别（本机执行器，不写配置）
+      try {
+        await invoke("set_debug_logging", { enabled: debugLogging });
+        setLogEnabled(debugLogging);
+        S.settings.debug_logging = debugLogging;
+      } catch (e) {
+        console.warn("[agent] 切换本机调试日志失败:", e);
+        reportError(e, { prefix: _t("开启调试日志失败: ") });
+      }
     }
+    updateModelBtn();
   }
 
   // 云端模型管理已独立成页（底部导航「云端模型」）：模型下拉底部的「+ 添加云端模型」

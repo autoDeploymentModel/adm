@@ -11,6 +11,7 @@ import { refreshAgentInfo, refreshServerProviders, updateModelDropdown } from ".
 import { resetPermissionState } from "./permission.js";
 import { reconcilePdfBatching } from "./pdf_batch.js";
 import { updateDecisionModeUI } from "./decision_mode.js";
+import { listWorkdirs, addWorkdir, removeWorkdir, setDefaultWorkdir, validateWorkdirs } from "../../settings.js";
 
 // ===== 会话上下文压缩 =====
 // 全局默认开启自动压缩（Compact 模式）：上下文接近上限时服务端自动生成摘要压缩，
@@ -253,7 +254,7 @@ async function renderWorkDirDropdown() {
 
   var dirs = [];
   try {
-    dirs = await invoke("get_workdirs");
+    dirs = await listWorkdirs();
   } catch (e) {
     console.warn("[agent] 加载工作目录列表失败:", e);
   }
@@ -290,7 +291,7 @@ async function renderWorkDirDropdown() {
         // 移除前确认，避免误删工作目录
         showConfirm(_t("确定要移除工作目录「") + d.path + _t("」吗？"), async function() {
           try {
-            await invoke("remove_workdir", { path: d.path });
+            await removeWorkdir(d.path);
             // 清理该 workspace 的状态池（会话/消息/运行状态），避免残留；
             // 该路径日后重新添加时 store.workspaces.has 为 false 会走首次初始化
             var removedWsId = S.wsIdByPath[d.path];
@@ -336,7 +337,7 @@ async function renderWorkDirDropdown() {
     try {
       var dir = await invoke("pick_workdir_folder");
       if (dir) {
-        await invoke("add_workdir", { path: dir });
+        await addWorkdir(dir);
         await doSwitchWorkDir(dir);
       }
     } catch (err) {
@@ -373,8 +374,10 @@ async function doSwitchWorkDir(path) {
       reportError(new Error("server returned no workspace id"), { prefix: _t("切换工作目录失败: ") });
       return;
     }
+    // 复用已有会话时后端返回原 client_id（旧 SSE 流挂在它上面），同步 S.clientId
+    if (wsInfo.client_id) S.clientId = wsInfo.client_id;
     // 设为默认工作目录
-    await invoke("set_default_workdir", { path: path });
+    await setDefaultWorkdir(path);
     // 切换到新 workspace（保存旧状态，恢复新状态）
     await switchToWorkspace(wsInfo.workspace_id, path);
   } catch (e) {
@@ -388,7 +391,7 @@ async function doSwitchWorkDir(path) {
 // 启动时验证工作目录列表（移除不存在的路径）
 export async function validateWorkDirs() {
   try {
-    var removed = await invoke("validate_workdirs");
+    var removed = await validateWorkdirs();
     if (removed && removed.length > 0) {
       removed.forEach(function(path) {
         // 同步清理已失效目录的状态池条目

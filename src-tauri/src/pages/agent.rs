@@ -7,7 +7,7 @@
 use crate::app_state::{AppState, AgentServerSession};
 use crate::common::agent_http::{self, AgentTransport, build_client, health_check};
 use crate::common::config;
-use crate::common::types::{Settings, WorkDirEntry};
+use crate::common::types::WorkDirEntry;
 use crate::common::utils::platform;
 use crate::common::error::AppError;
 use crate::bail;
@@ -19,46 +19,6 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tauri::Emitter;
 use tauri::Manager;
-
-// 读取配置文件中的 agent 工作目录（默认空）
-fn load_agent_workdir(app: &tauri::AppHandle) -> String {
-    let data_dir = match config::get_data_dir(Some(app)) {
-        Ok(d) => d,
-        Err(_) => return String::new(),
-    };
-    let config_path = data_dir.join("config.json");
-    if let Ok(json) = std::fs::read_to_string(&config_path) {
-        if let Ok(settings) = serde_json::from_str::<Settings>(&json) {
-            return settings.agent_workdir;
-        }
-    }
-    String::new()
-}
-
-// 原子写入工作目录到配置文件
-fn save_agent_workdir(app: &tauri::AppHandle, workdir: &str) -> Result<(), AppError> {
-    let state = app.state::<AppState>();
-    let _lock = state.config_write_lock.lock().map_err(|e| e.to_string())?;
-    let data_dir = config::get_data_dir(Some(app))?;
-    let config_path = data_dir.join("config.json");
-
-    let mut settings = if config_path.exists() {
-        let json = std::fs::read_to_string(&config_path)
-            .map_err(|e| format!("读取配置文件失败: {}", e))?;
-        serde_json::from_str::<Settings>(&json)
-            .map_err(|e| format!("解析配置文件失败: {}", e))?
-    } else {
-        Settings::default()
-    };
-
-    settings.agent_workdir = workdir.to_string();
-
-    let json = serde_json::to_string_pretty(&settings)
-        .map_err(|e| format!("序列化配置失败: {}", e))?;
-    // 直接写入目标文件，避免 macOS 上 rename 失败
-    std::fs::write(&config_path, &json).map_err(|e| format!("写入配置文件失败: {}", e))?;
-    Ok(())
-}
 
 // ===== 平台相关路径 =====
 
@@ -245,35 +205,6 @@ fn migrate_legacy_config(new_dir: &std::path::Path) {
     }
 }
 
-/// 从 ADM 配置文件（config.json）读取上下文大小 ctx_size。
-/// 读取失败或字段缺失时返回 None，由调用方决定是否回退到默认值。
-fn load_ctx_size(app: &tauri::AppHandle) -> Option<i32> {
-    let data_dir = config::get_data_dir(Some(app)).ok()?;
-    let config_path = data_dir.join("config.json");
-    let json = std::fs::read_to_string(&config_path).ok()?;
-    let settings: Settings = serde_json::from_str(&json).ok()?;
-    settings.launch_params.ctx_size
-}
-
-/// 从 ADM 配置文件（config.json）读取端口 port。
-/// 读取失败、字段缺失或显式为 None 时返回 5678（llama-server 默认端口，UI 已不再允许修改）。
-fn load_port(app: &tauri::AppHandle) -> u16 {
-    let data_dir = match config::get_data_dir(Some(app)) {
-        Ok(d) => d,
-        Err(_) => return DEFAULT_PORT,
-    };
-    let config_path = data_dir.join("config.json");
-    let json = match std::fs::read_to_string(&config_path) {
-        Ok(s) => s,
-        Err(_) => return DEFAULT_PORT,
-    };
-    let settings: Settings = match serde_json::from_str(&json) {
-        Ok(s) => s,
-        Err(_) => return DEFAULT_PORT,
-    };
-    settings.launch_params.port.unwrap_or(DEFAULT_PORT)
-}
-
 // 注：原先的 build_adm_agent_config() 已删除。
 // 它只产出 { model, providers.local } 两个键，一旦被用于「整文件覆盖」就会清空
 // agent_proxy / agent_vision_model / options / 全部云端 provider。
@@ -288,11 +219,10 @@ fn load_port(app: &tauri::AppHandle) -> u16 {
 /// options / 全部云端 provider 一并清掉 —— 用户看到的「云端模型全部消失」就源于此。
 /// 现在改为逐级 `entry().or_insert()` 补丁，任何情况下都不动其它字段。
 fn ensure_adm_agent_config(app: &tauri::AppHandle) -> Result<(), AppError> {
-    let ctx = load_ctx_size(app)
-        .filter(|v| *v > 0)
-        .unwrap_or(DEFAULT_CONTEXT_WINDOW as i32) as u32;
-
-    let port = load_port(app);
+    // 启动参数已迁入服务端 admAgent.json.desktop.launch_params，此处仅保留
+    // 兼容的默认值（该函数已无生产调用方，P3 将随旧配置读写一并清理）。
+    let ctx = DEFAULT_CONTEXT_WINDOW;
+    let port = DEFAULT_PORT;
 
     // 当前运行模型是否支持图片（start_model 时按 support_images + mmproj 实际加载写入）
     let supports_images = app
@@ -924,39 +854,6 @@ fn request_server_config_reload(app: &tauri::AppHandle) {
             None => return,
         };
         post_config_reload(&client, &ws, "Config").await;
-    });
-}
-
-/// 模型启动成功后同步本地模型能力（supports_images / can_reason / context_window）到 admAgent：
-/// 1) ensure_adm_agent_config 把最新能力写入 admAgent.json；
-/// 2) 若 server 正在运行，POST /config/set 写一个无害标量触发服务端写盘+从磁盘全量重载
-///    （服务端只在启动时读配置，SetConfigField 是唯一的热重载入口；
-///    不能直接写 models 数组元素：/config/set 落盘到服务端数据配置文件，
-///    与 Rust 写的 admAgent.json 合并时数组按拼接处理，会造成模型重复）；
-/// 3) POST /agent/update 重建 coordinator 内的 agent，使新 ModelInfo 即时生效。
-///    统一视觉链路下 supports_images 不再决定图片处理（图片一律走 vision bridge），
-///    仅用于前端 UI 展示与「多模态模型」下拉（agent_vision_model）筛选。
-///    失败静默：server 未运行时下次启动自然读到新配置。
-pub fn sync_local_model_capabilities(app: tauri::AppHandle) {
-    tauri::async_runtime::spawn(async move {
-        let Some(client) = agent_server_client_if_running(&app).await else {
-            // Server is not running: the next start_agent_server alignment will
-            // push the current local provider state.
-            return;
-        };
-        let payload = build_local_provider_payload(&app);
-        if let Err(e) = apply_desktop_agent_config(
-            &client,
-            serde_json::json!({ "local_provider": payload }),
-        )
-        .await
-        {
-            eprintln!("[admAgent] 同步本地模型能力失败: {}", e);
-            return;
-        }
-        if let Some(ws) = active_workspace_id(&app) {
-            post_agent_update(&client, &ws, "SyncCaps").await;
-        }
     });
 }
 
@@ -1943,203 +1840,37 @@ pub async fn probe_models_endpoint(
     Ok(ids)
 }
 
-/// 平台默认工作目录：
-/// - Windows：软件安装目录（ADM.exe 所在目录）
-/// - macOS：用户主目录（$HOME）
-/// - 兜底：exe 所在目录
-fn platform_default_workdir() -> PathBuf {
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(dir) = config::get_exe_dir() {
-            return dir;
-        }
-        // exe 目录获取失败时退回用户主目录
-    }
-    dirs::home_dir().unwrap_or_else(|| {
-        config::get_exe_dir().unwrap_or_else(|_| PathBuf::from("."))
-    })
+// ===== 工作目录（服务端 admAgent.json.desktop.workdirs）=====
+
+/// 确保 server 运行后转发 /v1/settings* 请求。
+async fn settings_request(
+    app: &tauri::AppHandle,
+    method: &str,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, AppError> {
+    let client = ensure_agent_server_process(app).await?;
+    agent_config_request(&client, method, path, body).await
 }
 
-/// 工作目录为空时初始化默认工作目录（幂等）：
-/// - Windows：软件安装目录
-/// - macOS：用户主目录
-/// 同步写入工作目录列表（默认项）与旧字段 agent_workdir，返回当前生效的工作目录。
-fn ensure_default_workdir(app: &tauri::AppHandle) -> String {
-    let existing = load_agent_workdir(app);
-    if !existing.is_empty() {
-        return existing;
-    }
-    // 旧字段为空但列表里有目录：以默认项补齐旧字段，不覆盖用户已有列表
-    let dirs = load_workdirs(app);
-    if !dirs.is_empty() {
-        let list_default = dirs
-            .iter()
-            .find(|d| d.is_default)
-            .or_else(|| dirs.first())
-            .map(|d| d.path.clone())
-            .unwrap_or_default();
-        if !list_default.is_empty() {
-            let _ = save_agent_workdir(app, &list_default);
-            return list_default;
-        }
-    }
-    let default_path = platform_default_workdir().to_string_lossy().to_string();
-    let _ = save_workdirs_internal(
-        app,
-        &[WorkDirEntry { path: default_path.clone(), is_default: true }],
-    );
-    default_path
+fn workdirs_from_value(value: &serde_json::Value) -> Vec<WorkDirEntry> {
+    serde_json::from_value(value.get("workdirs").cloned().unwrap_or_else(|| serde_json::json!([])))
+        .unwrap_or_default()
 }
 
-/// 获取已配置的 agent 工作目录；为空时自动初始化平台默认工作目录
-#[tauri::command]
-pub async fn get_agent_workdir(app: tauri::AppHandle) -> Result<String, AppError> {
-    Ok(ensure_default_workdir(&app))
-}
-
-/// 保存 agent 工作目录到配置文件
-#[tauri::command]
-pub async fn set_agent_workdir(app: tauri::AppHandle, workdir: String) -> Result<(), AppError> {
-    save_agent_workdir(&app, workdir.trim())
-}
-
-/// 读取工作目录列表，并在首次加载时从旧 agent_workdir 迁移
-fn load_workdirs(app: &tauri::AppHandle) -> Vec<WorkDirEntry> {
-    let data_dir = match config::get_data_dir(Some(app)) {
-        Ok(d) => d,
-        Err(_) => return Vec::new(),
-    };
-    let config_path = data_dir.join("config.json");
-    let json = match std::fs::read_to_string(&config_path) {
-        Ok(s) => s,
-        Err(_) => return Vec::new(),
-    };
-    let settings = match serde_json::from_str::<Settings>(&json) {
-        Ok(s) => s,
-        Err(_) => return Vec::new(),
-    };
-
-    // Migration: if agent_workdirs is empty but agent_workdir is set,
-    // migrate the single workdir into the array.
-    if settings.agent_workdirs.is_empty() && !settings.agent_workdir.is_empty() {
-        let migrated = vec![WorkDirEntry {
-            path: settings.agent_workdir.clone(),
-            is_default: true,
-        }];
-        // Persist the migrated state.
-        let _ = save_workdirs_internal(app, &migrated);
-        return migrated;
-    }
-
-    settings.agent_workdirs
-}
-
-/// Write workdirs to config.json (read-modify-write to preserve other fields)
-fn save_workdirs_internal(app: &tauri::AppHandle, dirs: &[WorkDirEntry]) -> Result<(), AppError> {
-    let state = app.state::<AppState>();
-    let _lock = state.config_write_lock.lock().map_err(|e| e.to_string())?;
-    let data_dir = config::get_data_dir(Some(app))?;
-    let config_path = data_dir.join("config.json");
-
-    let mut settings = if config_path.exists() {
-        let json = std::fs::read_to_string(&config_path)
-            .map_err(|e| format!("读取配置文件失败: {}", e))?;
-        serde_json::from_str::<Settings>(&json)
-            .map_err(|e| format!("解析配置文件失败: {}", e))?
-    } else {
-        Settings::default()
-    };
-
-    settings.agent_workdirs = dirs.to_vec();
-    // Sync the legacy agent_workdir to the default entry for backward compat.
-    let default_path = dirs.iter()
+fn default_workdir_from_value(value: &serde_json::Value) -> String {
+    let dirs = workdirs_from_value(value);
+    dirs.iter()
         .find(|d| d.is_default)
         .or_else(|| dirs.first())
         .map(|d| d.path.clone())
-        .unwrap_or_default();
-    settings.agent_workdir = default_path;
-
-    let json = serde_json::to_string_pretty(&settings)
-        .map_err(|e| format!("序列化配置失败: {}", e))?;
-    std::fs::write(&config_path, &json).map_err(|e| format!("写入配置文件失败: {}", e))?;
-    Ok(())
+        .unwrap_or_default()
 }
 
-/// 获取工作目录列表（含迁移逻辑；列表为空时自动初始化平台默认工作目录）
-#[tauri::command]
-pub async fn get_workdirs(app: tauri::AppHandle) -> Result<Vec<WorkDirEntry>, AppError> {
-    ensure_default_workdir(&app);
-    Ok(load_workdirs(&app))
-}
-
-/// 添加工作目录（去重），若列表为空则设为默认
-#[tauri::command]
-pub async fn add_workdir(app: tauri::AppHandle, path: String) -> Result<Vec<WorkDirEntry>, AppError> {
-    let mut dirs = load_workdirs(&app);
-    let path = path.trim().to_string();
-    if dirs.iter().any(|d| d.path == path) {
-        return Ok(dirs); // Already exists
-    }
-    let is_first = dirs.is_empty();
-    dirs.push(WorkDirEntry { path, is_default: is_first });
-    save_workdirs_internal(&app, &dirs)?;
-    Ok(dirs)
-}
-
-/// 移除工作目录；若移除的是默认项则将剩余第一项设为默认
-#[tauri::command]
-pub async fn remove_workdir(app: tauri::AppHandle, path: String) -> Result<Vec<WorkDirEntry>, AppError> {
-    let mut dirs = load_workdirs(&app);
-    let path = path.trim().to_string();
-    let removed_default = dirs.iter().find(|d| d.path == path).map(|d| d.is_default).unwrap_or(false);
-    dirs.retain(|d| d.path != path);
-    if removed_default && !dirs.is_empty() {
-        dirs[0].is_default = true;
-    }
-    save_workdirs_internal(&app, &dirs)?;
-    Ok(dirs)
-}
-
-/// 设置默认工作目录
-#[tauri::command]
-pub async fn set_default_workdir(app: tauri::AppHandle, path: String) -> Result<Vec<WorkDirEntry>, AppError> {
-    let mut dirs = load_workdirs(&app);
-    let path = path.trim().to_string();
-    for d in &mut dirs {
-        d.is_default = d.path == path;
-    }
-    // Also sync legacy agent_workdir
-    save_workdirs_internal(&app, &dirs)?;
-    Ok(dirs)
-}
-
-/// 验证工作目录列表：检查每个路径是否存在，删除不存在的并返回被删除的路径
-#[tauri::command]
-pub async fn validate_workdirs(app: tauri::AppHandle) -> Result<Vec<String>, AppError> {
-    let mut dirs = load_workdirs(&app);
-    let mut removed = Vec::new();
-    let mut removed_default = false;
-
-    dirs.retain(|d| {
-        let exists = std::path::Path::new(&d.path).is_dir();
-        if !exists {
-            removed.push(d.path.clone());
-            if d.is_default {
-                removed_default = true;
-            }
-        }
-        exists
-    });
-
-    if removed_default && !dirs.is_empty() {
-        dirs[0].is_default = true;
-    }
-
-    if !removed.is_empty() {
-        save_workdirs_internal(&app, &dirs)?;
-    }
-
-    Ok(removed)
+/// 读取服务端生效的默认工作目录（空串表示服务端未返回任何目录）。
+pub(crate) async fn fetch_default_workdir(app: &tauri::AppHandle) -> Result<String, AppError> {
+    let value = settings_request(app, "GET", "/v1/settings/workdirs", None).await?;
+    Ok(default_workdir_from_value(&value))
 }
 
 // ===== admAgent Server 模式 =====
@@ -2238,268 +1969,79 @@ fn generate_client_id(client_id: String) -> String {
 
 /// 启动 admAgent server 模式（默认本地传输：Unix socket / Windows named pipe）。
 ///
-/// 多客户端共享：先探测默认传输地址上是否已有 server 在跑（本进程或其它客户端/
-/// 实例），有则直接复用（不 spawn、不占端口）；没有才拉起子进程。共享 server
-/// 的生命周期由服务端管理——最后一个工作区被 teardown 时自行退出。
+/// 多客户端共享：已有 server 直接复用；否则拉起 sidecar。不传 --cwd、不读
+/// config.json；Agent 页的工作区由前端按 /v1/settings 的默认工作目录创建/匹配。
 #[tauri::command]
 pub async fn start_agent_server(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     client_id: String,
 ) -> Result<AgentServerInfo, AppError> {
-    // 覆盖完整异步启动流程的单飞锁。第二个并发调用必须等待第一个完成，
-    // 随后直接复用已启动的会话，不能再次 stop + spawn 产生孤儿进程。
     let _start_guard = state.agent_start_lock.lock().await;
-    run_config_migrate_legacy(&app).await;
-    ensure_config_valid_for_start(&app).await;
-    // 检查是否已有运行中的 workspace 会话（server 进程存活）。有则直接复用，
-    // 不再重复 spawn 或 stop。
+    let client = ensure_agent_server_process_locked(&app).await?;
+
     {
         let active = state.active_workspace_id.lock().map(|g| g.clone()).unwrap_or(None);
         if let Some(ws_id) = active {
-            let has_session = state.agent_sessions.lock()
-                .map(|m| m.contains_key(&ws_id))
-                .unwrap_or(false);
-            if has_session && server_process_alive(&state) {
-                if let Ok(client) = build_client(&AgentTransport::default_host(), Duration::from_secs(3)) {
-                    apply_startup_desktop_config(&app, &client).await;
-                }
-                let client_id = state.agent_sessions.lock().unwrap_or_else(|e| e.into_inner())
-                    .get(&ws_id).map(|s| s.client_id.clone()).unwrap_or_default();
+            let existing = state
+                .agent_sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&ws_id)
+                .map(|s| s.client_id.clone());
+            if let Some(cid) = existing {
                 return Ok(AgentServerInfo {
                     host: AgentTransport::default_host().display(),
                     workspace_id: ws_id,
-                    client_id,
+                    client_id: cid,
                 });
             }
         }
     }
-    let existing_server = match build_client(&AgentTransport::default_host(), Duration::from_secs(2)) {
-        Ok(client) => health_check(&client).await,
-        Err(_) => false,
-    };
-    if !existing_server {
-        stop_agent_server_internal(&state)?;
-    }
-    // 注：admAgent.json 由服务端配置 API 统一写入，桌面端不再直写。
 
-    let transport = AgentTransport::default_host();
-    let agent_path = adm_agent_path(&app)?;
-    if !agent_path.exists() {
-        bail!("未找到 admAgent 工具: {}", agent_path.display());
-    }
-
-    let workdir = load_agent_workdir(&app);
-
-    // 子进程工作目录：Windows 用二进制所在目录（exe 根目录，可写）；
-    // macOS/Linux 二进制落在只读位置（ADM.app/Contents/MacOS、deb 的 /usr/bin、
-    // AppImage 的只读挂载点），改用 app_data_dir，避免任何潜在的「在 bundle 内写文件」
-    // 行为（配置在 ~/.config/admAgent、工作区靠 --cwd，均不依赖 cwd）。
-    // 该目录同时作为「未配置工作目录」时创建 workspace 的默认路径：必须与子进程实际
-    // 工作目录一致，否则模型读写文件的目录（workspace path）与用户认知分叉。
-    let process_cwd = {
-        #[cfg(not(target_os = "windows"))]
-        {
-            config::get_data_dir(Some(&app))
-                .map(|d| d.to_string_lossy().to_string())
-                .unwrap_or_else(|_| ".".to_string())
-        }
-        #[cfg(target_os = "windows")]
-        {
-            agent_path
-                .parent()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_else(|| ".".to_string())
-        }
-    };
-
-    eprintln!("[admAgent] 使用本地传输 {} 启动 server 模式", transport.display());
-
-    // 探测默认传输：已有 server 在跑则直接复用（多客户端共享同一 server）
-    let probe_client = build_client(&transport, Duration::from_secs(2))
-        .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
-    let mut child: Option<tokio::process::Child> = if health_check(&probe_client).await {
-        eprintln!("[admAgent] 检测到已运行的 admAgent server，直接复用");
-        crate::common::logging::emit(crate::common::logging::Level::Info, "desktop.server", "desktop.server.reuse", "Reusing admAgent server", serde_json::json!({"transport":transport.display(),"server_version":"unknown"}), serde_json::Value::Null, "desktop").ok();
-        None
-    } else {
-        // 没有运行中的 server：拉起子进程（不传 --host，服务端绑定平台默认传输）
-        let mut cmd = tokio::process::Command::new(&agent_path);
-        cmd.arg("server");
-        cmd.env("ADM_DESKTOP_LOG", crate::common::logging::path());
-        if !workdir.is_empty() {
-            cmd.arg("--cwd").arg(&workdir);
-        }
-        // macOS/Linux 上 Rust 默认配置目录（~/.config/admAgent）与 Go server 的
-        // GlobalConfigData（~/.local/share/admAgent）不一致，注入 ADMAGENT_GLOBAL_DATA
-        // 让 server 读写与桌面端同步（agent_proxy / agent_vision_model 等顶层字段）
-        // 相同的文件。Windows 两侧路径本就一致，无需注入。
-        #[cfg(not(target_os = "windows"))]
-        if let Ok(dir) = adm_agent_config_dir() {
-            cmd.env("ADMAGENT_GLOBAL_DATA", dir);
-        }
-        // 启动流程在健康检查/工作区创建阶段失败时自动终止子进程，避免错误路径留下孤儿。
-        cmd.kill_on_drop(true);
-        cmd.stdout(std::process::Stdio::piped());
-        cmd.stderr(std::process::Stdio::piped());
-        cmd.current_dir(&process_cwd);
-
-        #[cfg(target_os = "windows")]
-        {
-            #[allow(unused_imports)]
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
-
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("启动 admAgent server 失败: {}", e))?;
-        let child_pid = child.id().unwrap_or(0);
-        *state.agent_child_started.lock().map_err(|e| e.to_string())? = Some(std::time::Instant::now());
-        crate::common::logging::emit(crate::common::logging::Level::Info, "desktop.server", "desktop.server.spawn", "Spawned admAgent server", serde_json::json!({"binary_path":agent_path.display().to_string(),"arg_count":2,"known_flags":["server","--cwd"],"args_hash":crate::common::logging::hash_for_log(&workdir),"child_pid":child_pid,"log_dir":crate::common::logging::path().parent().map(|p| p.display().to_string()).unwrap_or_default()}), serde_json::Value::Null, "desktop").ok();
-
-        // 后台读取 stdout/stderr 用于日志记录，同时 emit "model-log" 事件到全局启动日志
-        let app_for_stdout = app.clone();
-        if let Some(stdout) = child.stdout.take() {
-            tokio::spawn(async move {
-                use tokio::io::AsyncReadExt;
-                let mut stdout = stdout;
-                let mut buf = [0u8; 4096];
-                loop {
-                    match stdout.read(&mut buf).await {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            let text = String::from_utf8_lossy(&buf[..n]);
-                            for line in text.lines() {
-                                if line.is_empty() { continue; }
-                                eprintln!("[admAgent server] {}", line);
-                                crate::common::logging::raw_line("stdout", line);
-                                app_for_stdout.emit("model-log",
-                                    serde_json::json!({ "line": format!("[Agent] {}", line), "source": "stdout" })).ok();
-                            }
-                        }
-                        Err(_) => break,
-                    }
-                }
-            });
-        }
-        let app_for_stderr = app.clone();
-        if let Some(stderr) = child.stderr.take() {
-            tokio::spawn(async move {
-                use tokio::io::AsyncReadExt;
-                let mut stderr = stderr;
-                let mut buf = [0u8; 4096];
-                loop {
-                    match stderr.read(&mut buf).await {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            let text = String::from_utf8_lossy(&buf[..n]);
-                            for line in text.lines() {
-                                if line.is_empty() { continue; }
-                                eprintln!("[admAgent server ERROR] {}", line);
-                                crate::common::logging::raw_line("stderr", line);
-                                app_for_stderr.emit("model-log",
-                                    serde_json::json!({ "line": format!("[Agent] {}", line), "source": "stderr" })).ok();
-                            }
-                        }
-                        Err(_) => break,
-                    }
-                }
-            });
-        }
-        Some(child)
-    };
-
-    // 轮询健康检查端点，等待 server 就绪（5 秒）。若 spawn 后检测到 server 已可连
-    // （并发启动的其它实例抢先 bind 成功、本进程子进程随即退出），视为复用成功。
-    // 5s 阈值已远大于实测冷启动 (~1-2s)；从 15s 缩短是为让「真启动失败」更快暴露，
-    // 避免前端空白页面等过久。
-    {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            if health_check(&probe_client).await {
-                break;
-            }
-            if let Some(c) = child.as_mut() {
-                if let Ok(Some(_)) = c.try_wait() {
-                    // 子进程已退出：再探一次，可连 = 并发复用；不可连 = 启动失败
-                    if health_check(&probe_client).await {
-                        child = None;
-                        break;
-                    }
-                    let _ = agent_exit_state(&app);
-                    bail!("admAgent server 进程已意外退出，退出码: 见上方日志");
-                }
-            }
-            if tokio::time::Instant::now() > deadline {
-                bail!("等待 admAgent server 启动超时（5秒），请检查 admAgent 是否正常");
-            }
-            tokio::time::sleep(Duration::from_millis(200)).await;
-        }
-    }
-
-    let _ = agent_http::send(&probe_client, "POST", "/v1/log/source", Some(serde_json::json!({"desktop_log":crate::common::logging::path().display().to_string(),"boot":crate::common::logging::boot(),"schema":1}))).await;
-    apply_startup_desktop_config(&app, &probe_client).await;
-
-    // 使用前端传入的 client_id，确保 SSE 流、POST /v1/workspaces、
-    // current-session 全用同一个 client_id（Go 服务端要求 current-session
-    // 的 client_id 已挂活跃 SSE 流，否则返回 404 client not attached）。
     let client_id = generate_client_id(client_id);
-
-    let workspace_id = {
-        let client = build_client(&transport, Duration::from_secs(5))
-            .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
-
-        let workdir_for_api = if workdir.is_empty() {
-            // 未配置工作目录：用子进程实际工作目录（= 模型读写文件的目录），
-            // 保证 workspace path 与模型操作目录一致，不用 ADM 主进程 cwd。
-            process_cwd.clone()
-        } else {
-            workdir.clone()
-        };
-
-        let (status, bytes) = tokio::time::timeout(
-            Duration::from_secs(10),
-            agent_http::send(
-                &client,
-                "POST",
-                "/v1/workspaces",
-                Some(serde_json::json!({ "path": workdir_for_api, "client_id": &client_id })),
-            ),
-        )
-        .await
-        .map_err(|_| "创建工作区超时".to_string())?
-        .map_err(|e| format!("创建工作区失败: {}", e))?;
-        if !(200..300).contains(&status) {
-            bail!("创建工作区失败: HTTP {}", status);
-        }
-        let body: serde_json::Value =
-            serde_json::from_slice(&bytes).unwrap_or(serde_json::json!({}));
-        body.get("id")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| "default".to_string())
+    // 此处已持有 agent_start_lock 且已有 client：直接读 workdir，不能再走
+    // fetch_default_workdir（其内部 ensure_agent_server_process 会重入同一把
+    // tokio Mutex 导致永久死锁）。
+    let workdir = match agent_config_request(&client, "GET", "/v1/settings/workdirs", None).await {
+        Ok(value) => default_workdir_from_value(&value),
+        Err(_) => String::new(),
     };
+    let workdir_for_api = if workdir.is_empty() { process_workdir(&app) } else { workdir };
+
+    let (status, bytes) = tokio::time::timeout(
+        Duration::from_secs(10),
+        agent_http::send(
+            &client,
+            "POST",
+            "/v1/workspaces",
+            Some(serde_json::json!({ "path": workdir_for_api, "client_id": &client_id })),
+        ),
+    )
+    .await
+    .map_err(|_| "创建工作区超时".to_string())?
+    .map_err(|e| format!("创建工作区失败: {}", e))?;
+    if !(200..300).contains(&status) {
+        bail!("创建工作区失败: HTTP {}", status);
+    }
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or(serde_json::json!({}));
+    let workspace_id = body
+        .get("id")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| "default".to_string());
 
     let sse_stop = Arc::new(AtomicBool::new(false));
-
     let app2 = app.clone();
     let ws_id = workspace_id.clone();
     let cid = client_id.clone();
     let sse_stop2 = sse_stop.clone();
-    let t2 = transport.clone();
+    let transport = AgentTransport::default_host();
+    let transport2 = transport.clone();
     let sse_task = tokio::spawn(async move {
-        let _ = forward_sse_events(&app2, &t2, &ws_id, &cid, sse_stop2).await;
+        let _ = forward_sse_events(&app2, &transport2, &ws_id, &cid, sse_stop2).await;
     });
 
-    // 全局子进程只存一次（共享 server）
-    {
-        let mut c = state.agent_child.lock().map_err(|e| e.to_string())?;
-        if c.is_none() {
-            *c = child;
-        }
-    }
-    // 注册 workspace 会话
     {
         let mut sessions = state.agent_sessions.lock().map_err(|e| e.to_string())?;
         sessions.insert(workspace_id.clone(), AgentServerSession {
@@ -2509,14 +2051,27 @@ pub async fn start_agent_server(
             client_id: client_id.clone(),
         });
     }
-    // 设为激活 workspace
     *state.active_workspace_id.lock().map_err(|e| e.to_string())? = Some(workspace_id.clone());
 
     let host = transport.display();
-    app.emit("agent-server-ready",
-        serde_json::json!({ "host": host, "workspace_id": &workspace_id })).ok();
-
+    app.emit("agent-server-ready", serde_json::json!({ "host": host, "workspace_id": &workspace_id })).ok();
     Ok(AgentServerInfo { host, workspace_id, client_id })
+}
+
+/// Server subprocess working directory (Windows: exe dir; others: app data dir).
+fn process_workdir(_app: &tauri::AppHandle) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        config::get_exe_dir()
+            .map(|d| d.to_string_lossy().to_string())
+            .unwrap_or_else(|_| ".".to_string())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        config::get_data_dir(Some(app))
+            .map(|d| d.to_string_lossy().to_string())
+            .unwrap_or_else(|_| ".".to_string())
+    }
 }
 
 pub(crate) static CONFIG_MIGRATE_ONCE: OnceLock<()> = OnceLock::new();
@@ -2605,48 +2160,82 @@ pub(crate) async fn agent_server_client_if_running(
     }
 }
 
-/// Start (or reuse) a sidecar process without creating a workspace. Config
-/// commands use this before calling the global /v1/config/* API.
+/// Ensure a sidecar server is running (or reuse a compatible shared one). Takes
+/// the global agent start lock; callers already holding it use
+/// [ensure_agent_server_process_locked].
 pub(crate) async fn ensure_agent_server_process(
     app: &tauri::AppHandle,
 ) -> Result<agent_http::AgentHttpClient, AppError> {
     let state = app.state::<AppState>();
     let _guard = state.agent_start_lock.lock().await;
+    ensure_agent_server_process_locked(app).await
+}
+
+/// True when the running server exposes the /v1/settings API. Old servers
+/// (404 on GET /v1/settings) must not be reused silently.
+async fn server_has_settings_api(client: &agent_http::AgentHttpClient) -> bool {
+    matches!(
+        tokio::time::timeout(Duration::from_secs(2), agent_http::send(client, "GET", "/v1/settings", None)).await,
+        Ok(Ok((status, _))) if status != 404
+    )
+}
+
+async fn shutdown_old_server_if_idle(client: &agent_http::AgentHttpClient) -> Option<u16> {
+    match tokio::time::timeout(
+        Duration::from_secs(2),
+        agent_http::send(client, "POST", "/v1/control", Some(serde_json::json!({"command": "shutdown_if_idle"}))),
+    )
+    .await
+    {
+        Ok(Ok((status, _))) => Some(status),
+        _ => None,
+    }
+}
+
+/// Core of ensure_agent_server_process. Caller must hold `agent_start_lock`.
+pub(crate) async fn ensure_agent_server_process_locked(
+    app: &tauri::AppHandle,
+) -> Result<agent_http::AgentHttpClient, AppError> {
+    let state = app.state::<AppState>();
     run_config_migrate_legacy(app).await;
     ensure_config_valid_for_start(app).await;
+
     if let Some(client) = agent_server_client_if_running(app).await {
-        return Ok(client);
+        if server_has_settings_api(&client).await {
+            sync_local_model_capabilities_if_running(app, &client).await;
+            return Ok(client);
+        }
+        // 旧版 server：尝试空闲关闭后拉起自带 sidecar；非空闲则明确提示用户。
+        if shutdown_old_server_if_idle(&client).await == Some(200) {
+            for _ in 0..20 {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                if agent_server_client_if_running(app).await.is_none() {
+                    break;
+                }
+            }
+            // 等待期内旧 server 若仍存活，绝不能继续 spawn 新 sidecar（否则等待循环
+            // 会误命中旧 server 当作启动成功，后续租约/设置请求全部 404）。
+            if agent_server_client_if_running(app).await.is_some() {
+                bail!("检测到旧版 admAgent 服务仍在运行（2 秒内未能空闲退出），请退出旧版 Agent 服务后重启桌面端");
+            }
+        } else {
+            bail!("检测到旧版 admAgent 服务正在运行且仍有活跃工作区，请退出旧版 Agent 服务后重启桌面端");
+        }
+        stop_agent_server_internal(&state)?;
+    } else {
+        stop_agent_server_internal(&state)?;
     }
 
-    stop_agent_server_internal(&state)?;
     let transport = AgentTransport::default_host();
     let agent_path = adm_agent_path(app)?;
     if !agent_path.exists() {
         bail!("未找到 admAgent 工具: {}", agent_path.display());
     }
-    let workdir = load_agent_workdir(app);
-    let process_cwd = {
-        #[cfg(not(target_os = "windows"))]
-        {
-            config::get_data_dir(Some(app))
-                .map(|d| d.to_string_lossy().to_string())
-                .unwrap_or_else(|_| ".".to_string())
-        }
-        #[cfg(target_os = "windows")]
-        {
-            agent_path
-                .parent()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_else(|| ".".to_string())
-        }
-    };
+    let process_cwd = process_workdir(app);
 
     let mut cmd = tokio::process::Command::new(&agent_path);
     cmd.arg("server");
     cmd.env("ADM_DESKTOP_LOG", crate::common::logging::path());
-    if !workdir.is_empty() {
-        cmd.arg("--cwd").arg(&workdir);
-    }
     #[cfg(not(target_os = "windows"))]
     if let Ok(dir) = adm_agent_config_dir() {
         cmd.env("ADMAGENT_GLOBAL_DATA", dir);
@@ -2662,12 +2251,10 @@ pub(crate) async fn ensure_agent_server_process(
         cmd.creation_flags(0x08000000);
     }
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("启动 admAgent server 失败: {}", e))?;
+    let mut child = cmd.spawn().map_err(|e| format!("启动 admAgent server 失败: {}", e))?;
     let child_pid = child.id().unwrap_or(0);
     *state.agent_child_started.lock().map_err(|e| e.to_string())? = Some(std::time::Instant::now());
-    crate::common::logging::emit(crate::common::logging::Level::Info, "desktop.server", "desktop.server.spawn", "Spawned admAgent server", serde_json::json!({"binary_path":agent_path.display().to_string(),"arg_count":2,"known_flags":["server","--cwd"],"args_hash":crate::common::logging::hash_for_log(&workdir),"child_pid":child_pid}), serde_json::Value::Null, "desktop").ok();
+    crate::common::logging::emit(crate::common::logging::Level::Info, "desktop.server", "desktop.server.spawn", "Spawned admAgent server", serde_json::json!({"binary_path":agent_path.display().to_string(),"arg_count":1,"known_flags":["server"],"child_pid":child_pid}), serde_json::Value::Null, "desktop").ok();
 
     let app_for_stdout = app.clone();
     if let Some(stdout) = child.stdout.take() {
@@ -2739,7 +2326,193 @@ pub(crate) async fn ensure_agent_server_process(
         }
     }
     let _ = agent_http::send(&probe_client, "POST", "/v1/log/source", Some(serde_json::json!({"desktop_log":crate::common::logging::path().display().to_string(),"boot":crate::common::logging::boot(),"schema":1}))).await;
+    sync_local_model_capabilities_if_running(app, &probe_client).await;
     Ok(probe_client)
+}
+
+// ===== 客户端租约（server 常驻）=====
+
+/// Response of ensure_agent_server.
+#[derive(Serialize)]
+pub struct EnsureAgentServerInfo {
+    pub host: String,
+    pub client_id: String,
+}
+
+async fn put_client_lease(client: &agent_http::AgentHttpClient, client_id: &str) -> Result<(), AppError> {
+    let (status, bytes) = agent_http::send(
+        client,
+        "PUT",
+        &format!("/v1/clients/{}/lease", client_id),
+        Some(serde_json::json!({ "ttl_sec": 45 })),
+    )
+    .await
+    .map_err(|e| format!("续期 Agent 服务租约失败: {}", e))?;
+    if !(200..300).contains(&status) {
+        bail!("续期 Agent 服务租约失败: HTTP {} {}", status, String::from_utf8_lossy(&bytes));
+    }
+    Ok(())
+}
+
+fn start_lease_heartbeat(app: &tauri::AppHandle, state: &tauri::State<'_, AppState>, client_id: &str) {
+    let mut slot = match state.lease_heartbeat.lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    if let Some((stop, task)) = slot.take() {
+        stop.store(true, Ordering::Relaxed);
+        task.abort();
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop2 = stop.clone();
+    let app2 = app.clone();
+    let cid = client_id.to_string();
+    let task = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            if stop2.load(Ordering::Relaxed) {
+                return;
+            }
+            let client = match agent_server_client_if_running(&app2).await {
+                Some(c) => c,
+                None => match ensure_agent_server_process(&app2).await {
+                    Ok(c) => c,
+                    Err(e) => {
+                        eprintln!("[admAgent] 租约心跳：重新拉起 server 失败: {}", e);
+                        continue;
+                    }
+                },
+            };
+            if let Err(e) = put_client_lease(&client, &cid).await {
+                if let Ok(client) = ensure_agent_server_process(&app2).await {
+                    if let Err(e2) = put_client_lease(&client, &cid).await {
+                        eprintln!("[admAgent] 租约续期失败: {} / {}", e, e2);
+                    }
+                } else {
+                    eprintln!("[admAgent] 租约续期失败: {}", e);
+                }
+            }
+        }
+    });
+    *slot = Some((stop, task));
+}
+
+/// 退出清理：停止租约心跳并返回租约 client_id（RetireClient 会同时释放租约）。
+pub fn take_lease_client_id(state: &AppState) -> Option<String> {
+    if let Ok(mut slot) = state.lease_heartbeat.lock() {
+        if let Some((stop, task)) = slot.take() {
+            stop.store(true, Ordering::Relaxed);
+            task.abort();
+        }
+    }
+    let mut guard = state.lease_client_id.lock().ok()?;
+    guard.take()
+}
+
+/// 从服务端读取 debug.logging 并切换桌面 JSONL 日志级别（best effort）。
+pub async fn sync_debug_logging_from_server(app: &tauri::AppHandle, client: &agent_http::AgentHttpClient) {
+    let (status, bytes) = match agent_http::send(client, "GET", "/v1/settings", None).await {
+        Ok(r) => r,
+        Err(_) => return,
+    };
+    if !(200..300).contains(&status) {
+        return;
+    }
+    let enabled = serde_json::from_slice::<serde_json::Value>(&bytes)
+        .ok()
+        .and_then(|v| v.pointer("/debug/logging").and_then(|b| b.as_bool()))
+        .unwrap_or(false);
+    apply_debug_logging_setting(app, enabled);
+}
+
+/// 本进程是否已成功请求服务端处理旧 config.json 导入（失败保持 false，后续 ensure 重试）。
+static LEGACY_CONFIG_IMPORT_DONE: AtomicBool = AtomicBool::new(false);
+
+/// 首次升级导入旧桌面 config.json 到服务端 desktop 段（幂等；失败留给下次 ensure 重试）。
+async fn import_legacy_desktop_config(app: &tauri::AppHandle, client: &agent_http::AgentHttpClient) {
+    if LEGACY_CONFIG_IMPORT_DONE.load(Ordering::Relaxed) {
+        return;
+    }
+    let legacy_path = match config::get_data_dir(Some(app)) {
+        Ok(dir) => dir.join("config.json"),
+        Err(_) => return,
+    };
+    if !legacy_path.exists() {
+        return;
+    }
+    let raw = match std::fs::read_to_string(&legacy_path) {
+        Ok(r) => r,
+        Err(_) => return,
+    };
+    let cfg: serde_json::Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(_) => return,
+    };
+    let body = serde_json::json!({ "source": "adm", "config": cfg });
+    match agent_config_request(client, "POST", "/v1/settings/import", Some(body)).await {
+        Ok(res) => {
+            LEGACY_CONFIG_IMPORT_DONE.store(true, Ordering::Relaxed);
+            if res.get("imported").and_then(|v| v.as_bool()) == Some(true) {
+                if let Ok(dir) = config::get_data_dir(Some(app)) {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    let record = serde_json::json!({ "source": "adm", "imported_at": now });
+                    let _ = std::fs::write(
+                        dir.join("settings_imported.json"),
+                        serde_json::to_vec_pretty(&record).unwrap_or_default(),
+                    );
+                }
+                if let Some(ws) = active_workspace_id(app) {
+                    post_agent_update(client, &ws, "SettingsImport").await;
+                }
+            }
+        }
+        Err(e) => eprintln!("[admAgent] 旧配置导入失败（下次重试）: {}", e),
+    }
+}
+
+/// 桌面启动即确保 daemon 常驻（服务端 + 客户端租约）。幂等，返回 host / client_id。
+#[tauri::command]
+pub async fn ensure_agent_server(
+    app: tauri::AppHandle,
+    _state: tauri::State<'_, AppState>,
+) -> Result<EnsureAgentServerInfo, AppError> {
+    let (_client, lease_client_id) = ensure_daemon(&app).await?;
+    Ok(EnsureAgentServerInfo {
+        host: AgentTransport::default_host().display(),
+        client_id: lease_client_id,
+    })
+}
+
+/// 确保 daemon 常驻并持有客户端租约；返回前完成首次旧 config.json 导入
+/// （失败留给下次 ensure 重试）。
+async fn ensure_daemon(app: &tauri::AppHandle) -> Result<(agent_http::AgentHttpClient, String), AppError> {
+    let client = ensure_agent_server_process(app).await?;
+    let state = app.state::<AppState>();
+    let lease_client_id = {
+        let mut guard = state.lease_client_id.lock().map_err(|e| e.to_string())?;
+        if guard.is_none() {
+            *guard = Some(generate_client_id(String::new()));
+        }
+        guard.clone().unwrap_or_default()
+    };
+    put_client_lease(&client, &lease_client_id).await?;
+    start_lease_heartbeat(app, &state, &lease_client_id);
+    import_legacy_desktop_config(app, &client).await;
+    sync_debug_logging_from_server(app, &client).await;
+    Ok((client, lease_client_id))
+}
+
+/// 后台预热 daemon（不阻塞窗口）：调用 ensure_daemon，确保 server 常驻/租约、
+/// 首次升级导入旧 config.json 并校准桌面日志级别（全部在返回前完成）。
+pub fn warm_agent_daemon(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = ensure_daemon(&app).await {
+            eprintln!("[admAgent] 后台预热 daemon 失败: {}", e);
+        }
+    });
 }
 
 pub(crate) async fn agent_config_request(
@@ -2789,78 +2562,35 @@ pub(crate) async fn apply_global_model(
     agent_config_request(client, "PUT", "/v1/config/model", Some(serde_json::json!({ "model": model }))).await
 }
 
-async fn resolve_startup_model(
+/// 本地模型运行时能力（base_url / ctx / supports_images / can_reason）：
+/// launch_params 从 /v1/settings 读取（不再读 config.json）。
+pub(crate) async fn build_local_provider_payload(
+    app: &tauri::AppHandle,
     client: &agent_http::AgentHttpClient,
-    provider_key: &str,
-) -> Option<(String, String)> {
-    let key = provider_key.trim();
-    if key.is_empty() || key == "local" || key.starts_with("local:") {
-        return Some(("local".to_string(), "localModel".to_string()));
-    }
-    if let Some((provider, model)) = key.split_once('/') {
-        if !provider.is_empty() && !model.is_empty() {
-            return Some((provider.to_string(), model.to_string()));
-        }
-    }
-    let value = agent_config_request(client, "GET", "/v1/config/providers", None).await.ok()?;
-    let list = value.as_array()?;
-    for item in list {
-        if item.get("key").and_then(|v| v.as_str()) != Some(key) {
-            continue;
-        }
-        let model = item.get("model_id").and_then(|v| v.as_str()).unwrap_or("");
-        if !model.is_empty() {
-            return Some((key.to_string(), model.to_string()));
-        }
-    }
-    None
-}
-
-async fn push_pending_agent_model(app: &tauri::AppHandle, client: &agent_http::AgentHttpClient) {
-    let settings = read_settings_file(app);
-    if !settings.agent_model_sync_pending {
-        return;
-    }
-    let provider_key = if settings.agent_default_provider.trim().is_empty() {
-        "local"
-    } else {
-        settings.agent_default_provider.as_str()
-    };
-    let Some((provider, model)) = resolve_startup_model(client, provider_key).await else {
-        eprintln!("[admAgent] 待同步模型无法解析 provider/model，保留 pending");
-        return;
-    };
-    let mut cfg = serde_json::Map::new();
-    cfg.insert("provider".to_string(), serde_json::json!(provider));
-    cfg.insert("model".to_string(), serde_json::json!(model));
-    if !settings.agent_thinking_enabled {
-        cfg.insert("reasoning_effort".to_string(), serde_json::json!("none"));
-    } else if !settings.agent_reasoning_effort.trim().is_empty() {
-        cfg.insert(
-            "reasoning_effort".to_string(),
-            serde_json::json!(settings.agent_reasoning_effort.trim()),
-        );
-    }
-    if let Some(temp) = settings.agent_temperature {
-        cfg.insert("temperature".to_string(), serde_json::json!(temp));
-    }
-    match apply_global_model(client, serde_json::Value::Object(cfg)).await {
-        Ok(_) => {
-            if let Err(e) = update_settings_file(app, |s| s.agent_model_sync_pending = false) {
-                eprintln!("[admAgent] 清除模型待同步标志失败: {}", e);
-            }
-        }
-        Err(e) => eprintln!("[admAgent] 启动补推模型失败: {}", e),
-    }
-}
-
-pub(crate) fn build_local_provider_payload(app: &tauri::AppHandle) -> serde_json::Value {
+) -> serde_json::Value {
     let state = app.state::<AppState>();
     let running = state.model_running.lock().map(|g| *g).unwrap_or(false);
     let supports_images = state.model_supports_images.lock().map(|g| *g).unwrap_or(false);
     let supports_reasoning = state.model_supports_reasoning.lock().map(|g| *g).unwrap_or(false);
-    let port = state.running_port.lock().ok().and_then(|g| *g).unwrap_or_else(|| load_port(app));
-    let ctx = load_ctx_size(app).filter(|v| *v > 0).unwrap_or(DEFAULT_CONTEXT_WINDOW as i32);
+    let mut ctx = DEFAULT_CONTEXT_WINDOW as i32;
+    let mut port = DEFAULT_PORT;
+    if let Ok((status, bytes)) = agent_http::send(client, "GET", "/v1/settings", None).await {
+        if (200..300).contains(&status) {
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                if let Some(c) = v.pointer("/launch_params/ctx_size").and_then(|x| x.as_i64()) {
+                    if c > 0 && c <= i32::MAX as i64 {
+                        ctx = c as i32;
+                    }
+                }
+                if let Some(p) = v.pointer("/launch_params/port").and_then(|x| x.as_i64()) {
+                    if p > 0 && p <= u16::MAX as i64 {
+                        port = p as u16;
+                    }
+                }
+            }
+        }
+    }
+    let port = state.running_port.lock().ok().and_then(|g| *g).unwrap_or(port);
     let output = (ctx as f64 * 0.3).round() as i32;
     serde_json::json!({
         "base_url": format!("http://127.0.0.1:{}/v1", port),
@@ -2875,115 +2605,32 @@ pub(crate) fn build_local_provider_payload(app: &tauri::AppHandle) -> serde_json
     })
 }
 
-fn read_settings_file(app: &tauri::AppHandle) -> Settings {
-    config::get_data_dir(Some(app))
-        .ok()
-        .and_then(|dir| std::fs::read_to_string(dir.join("config.json")).ok())
-        .and_then(|raw| serde_json::from_str::<Settings>(&raw).ok())
-        .unwrap_or_default()
-}
-
-fn update_settings_file(
-    app: &tauri::AppHandle,
-    update: impl FnOnce(&mut Settings),
-) -> Result<(), AppError> {
-    let state = app.state::<AppState>();
-    let _lock = state.config_write_lock.lock().map_err(|e| e.to_string())?;
-    let dir = config::get_data_dir(Some(app))?;
-    let path = dir.join("config.json");
-    let mut settings = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<Settings>(&raw).ok())
-        .unwrap_or_default();
-    update(&mut settings);
-    let json = serde_json::to_string_pretty(&settings)
-        .map_err(|e| AppError::msg(format!("序列化配置失败: {}", e)))?;
-    std::fs::write(&path, json)
-        .map_err(|e| AppError::msg(format!("写入配置文件失败: {}", e)))?;
-    if let Ok(file) = std::fs::File::open(&path) {
-        let _ = file.sync_all();
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn set_agent_model_sync_pending(
-    app: tauri::AppHandle,
-    pending: bool,
-) -> Result<(), AppError> {
-    update_settings_file(&app, |settings| settings.agent_model_sync_pending = pending)
-}
-
-#[tauri::command]
-pub async fn adopt_agent_model_settings(
-    app: tauri::AppHandle,
-    provider_key: String,
-    model_cfg: serde_json::Value,
-) -> Result<(), AppError> {
-    update_settings_file(&app, |settings| {
-        if !provider_key.trim().is_empty() {
-            settings.agent_default_provider = provider_key;
-        }
-        let effort = model_cfg
-            .get("reasoning_effort")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if effort == "none" || effort == "off" {
-            settings.agent_thinking_enabled = false;
-        } else {
-            settings.agent_thinking_enabled = true;
-            if !effort.is_empty() {
-                settings.agent_reasoning_effort = effort.to_string();
-            }
-        }
-        if let Some(temp) = model_cfg.get("temperature").and_then(|v| v.as_f64()) {
-            settings.agent_temperature = Some(temp);
-        }
-    })
-}
-
-fn normalize_vision_setting(value: &str) -> String {
-    match value.trim() {
-        "" | "admAgent/admImage-model" => "admAgent/adm-models".to_string(),
-        other => other.to_string(),
-    }
-}
-
-async fn apply_startup_desktop_config(
+/// 本地模型运行中时推送 local_provider 运行态（PATCH /v1/config/desktop）。
+pub(crate) async fn sync_local_model_capabilities_if_running(
     app: &tauri::AppHandle,
     client: &agent_http::AgentHttpClient,
 ) {
-    let settings = read_settings_file(app);
-    let vision = normalize_vision_setting(&settings.agent_vision_model);
-    let (vision_provider, vision_model) = vision
-        .split_once('/')
-        .unwrap_or(("admAgent", "adm-models"));
-    let mut patch = serde_json::json!({
-        "agent_vision_model": { "provider": vision_provider, "model": vision_model },
-        "agent_proxy": settings.agent_proxy,
-        "options": {
-            "bash_allow_all": settings.agent_allow_all_tools,
-            "auto_lsp": settings.agent_lsp_enabled.unwrap_or(true),
-            "project_memory_sync": settings.agent_project_memory_sync.unwrap_or(true)
+    let running = app.state::<AppState>().model_running.lock().map(|g| *g).unwrap_or(false);
+    if !running {
+        return;
+    }
+    let payload = build_local_provider_payload(app, client).await;
+    if let Err(e) = apply_desktop_agent_config(client, serde_json::json!({ "local_provider": payload })).await {
+        eprintln!("[admAgent] 同步本地模型能力失败: {}", e);
+    }
+}
+
+/// 模型启动成功后同步本地模型能力，并让当前 workspace 的 agent 重建。
+pub fn sync_local_model_capabilities(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let Some(client) = agent_server_client_if_running(&app).await else {
+            return;
+        };
+        sync_local_model_capabilities_if_running(&app, &client).await;
+        if let Some(ws) = active_workspace_id(&app) {
+            post_agent_update(&client, &ws, "SyncCaps").await;
         }
     });
-    let running = app.state::<AppState>().model_running.lock().map(|g| *g).unwrap_or(false);
-    if running {
-        patch["local_provider"] = build_local_provider_payload(app);
-    }
-    if let Err(e) = apply_desktop_agent_config(client, patch).await {
-        eprintln!("[admAgent] 启动配置对齐失败: {}", e);
-    }
-    if let Err(e) = apply_browser_agent_config(
-        client,
-        settings.agent_browser_enabled.unwrap_or(false),
-        settings.agent_browser_headless.unwrap_or(true),
-    )
-    .await
-    {
-        eprintln!("[admAgent] 启动浏览器配置对齐失败: {}", e);
-    }
-    push_pending_agent_model(app, client).await;
 }
 
 async fn forward_sse_events(
@@ -3141,9 +2788,10 @@ fn agent_exit_state(app: &tauri::AppHandle) -> AgentExitState {
 
 // ===== 调试模式：admAgent API 交互日志（运行时开关，正式发布版也可用）=====
 //
-// 由设置里的“调试模式”开关控制（Settings.debug_logging，持久化到
-// config.json）：启动时恢复、前端实时切换。关闭时 log_enabled 为 false，
-// api_debug_log 一次 atomic load 即返回，无任何开销也不产生文件。
+// 由服务端 admAgent.json 的 desktop.debug_logging 持有（/v1/settings 的 debug.logging）：
+// 启动默认关闭，daemon ensure 后由 sync_debug_logging_from_server 校准；前端切换时
+// 先 PATCH /v1/settings，再调用本机执行器 set_debug_logging。关闭时 log_enabled 为
+// false，api_debug_log 一次 atomic load 即返回，无任何开销也不产生文件。
 
 static LOG_ENABLED: AtomicBool = AtomicBool::new(false);
 
@@ -3922,24 +3570,17 @@ pub async fn pick_workdir_folder(app: tauri::AppHandle) -> Result<String, AppErr
     Ok(path.to_string_lossy().to_string())
 }
 
-/// 启动时根据持久化设置恢复日志级别（config.json 的 debug_logging）。
-/// 日志文件已在 lib.rs setup 中无条件初始化；这里只切换 Info/Debug 级别，
-/// 关闭时 WARN/ERROR 仍会落盘，不截断、不删除 JSONL 历史。
+/// 启动默认关闭调试日志；daemon ensure 后从 /v1/settings 的 debug.logging 校准。
 pub fn init_debug_logging(app: &tauri::AppHandle) {
-    let data_dir = match config::get_data_dir(Some(app)) {
-        Ok(d) => d,
-        Err(_) => return,
-    };
-    let config_path = data_dir.join("config.json");
-    let enabled = std::fs::read_to_string(&config_path)
-        .ok()
-        .and_then(|json| serde_json::from_str::<Settings>(&json).ok())
-        .map(|s| s.debug_logging)
-        .unwrap_or(false);
+    disable_api_debug_log(app);
+}
+
+/// 切换桌面 JSONL 日志级别（本机执行器；不改服务端配置）。
+pub(crate) fn apply_debug_logging_setting(app: &tauri::AppHandle, enabled: bool) {
     if enabled {
-        enable_api_debug_log(&app);
+        enable_api_debug_log(app);
     } else {
-        disable_api_debug_log(&app);
+        disable_api_debug_log(app);
     }
 }
 
@@ -4651,13 +4292,17 @@ pub async fn agent_lsp_fix(app: tauri::AppHandle, lsp_name: String) -> Result<St
 
     let mut cmd = tokio::process::Command::new(&program_path);
     cmd.args(cmd_def.args);
-    if let Ok(settings) = crate::pages::settings::load_settings(app.clone()).await {
-        if settings.agent_proxy.enabled && !settings.agent_proxy.url.is_empty() {
-            let url = settings.agent_proxy.url.as_str();
-            cmd.env("HTTP_PROXY", url)
-                .env("HTTPS_PROXY", url)
-                .env("http_proxy", url)
-                .env("https_proxy", url);
+    if let Ok(client) = ensure_agent_server_process(&app).await {
+        if let Ok(view) = agent_config_request(&client, "GET", "/v1/settings", None).await {
+            let proxy = view.pointer("/agent/proxy");
+            let enabled = proxy.and_then(|p| p.get("enabled")).and_then(|v| v.as_bool()).unwrap_or(false);
+            let url = proxy.and_then(|p| p.get("url")).and_then(|v| v.as_str()).unwrap_or("");
+            if enabled && !url.is_empty() {
+                cmd.env("HTTP_PROXY", url)
+                    .env("HTTPS_PROXY", url)
+                    .env("http_proxy", url)
+                    .env("https_proxy", url);
+            }
         }
     }
     #[cfg(target_os = "windows")]

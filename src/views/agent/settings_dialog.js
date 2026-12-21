@@ -2,10 +2,8 @@
 // 云端模型的增删改已移到独立页面 src/views/cloud_models.js（底部导航「云端模型」），
 // 这里只保留 Agent 设置项与「多模态模型」下拉（下拉仍复用服务端 provider 快照）。
 import { t as _t } from "../../i18n.js";
-import { S, invoke } from "./store.js";
-import { $input, normalizeReasoningEffort } from "./utils.js";
-import { reportError, showWarning } from "./ui.js";
-import { updateWorkspaceSelector } from "./workspace.js";
+import { S } from "./store.js";
+import { $input } from "./utils.js";
 
 // 内置多模态模型（图片识别）在服务端的显示名：admAgent 的图片后端池只暴露 adm-models。
 // 旧版本使用 admImage-model（服务端两者等价），这里统一归一化，避免下拉出现重复项。
@@ -125,35 +123,5 @@ export function renderVisionModelSelect() {
   } else {
     sel.value = BUILTIN_VISION_KEY;
     S.settings.agent_vision_model = BUILTIN_VISION_KEY;
-  }
-}
-
-export async function saveSettings() {
-  console.log("[agent] 保存设置");
-  try {
-    // 保存 agent 设置到 config
-    var s = await invoke("load_settings");
-    s.agent_default_provider = S.settings.agent_default_provider || "local";
-    s.agent_thinking_enabled = S.settings.agent_thinking_enabled !== false;
-    s.agent_reasoning_effort = normalizeReasoningEffort(S.settings.agent_reasoning_effort);
-    s.agent_temperature = S.settings.agent_temperature || null;
-    s.debug_logging = S.settings.debug_logging || false;
-    s.agent_vision_model = normalizeVisionKey(S.settings.agent_vision_model) || BUILTIN_VISION_KEY;
-    s.agent_allow_all_tools = S.settings.agent_allow_all_tools === true;
-    // 启用 LSP（默认开：只有显式 false 才关闭），后端 save_settings 同步到 options.auto_lsp
-    s.agent_lsp_enabled = S.settings.agent_lsp_enabled !== false;
-    // 压缩时自动提取记忆规则（默认开：只有显式 false 才关闭），
-    // 后端 save_settings 会同步进 admAgent.json 的 options.project_memory_sync
-    s.agent_project_memory_sync = S.settings.agent_project_memory_sync !== false;
-    s.agent_browser_enabled = S.settings.agent_browser_enabled === true;
-    s.agent_browser_headless = S.settings.agent_browser_headless !== false;
-    // 逐字段重建后整体写盘：漏掉字段会被任何一次设置保存静默丢弃
-    s.agent_live_reasoning = S.settings.agent_live_reasoning === true;
-    s.agent_model_sync_pending = S.settings.agent_model_sync_pending === true;
-    var result = await invoke("save_settings", { settings: s });
-    if (result && result.agent_sync_error) showWarning(result.agent_sync_error);
-    updateWorkspaceSelector();
-  } catch (e) {
-    reportError(e, { prefix: _t("保存设置失败: ") });
   }
 }

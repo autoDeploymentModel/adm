@@ -2230,7 +2230,7 @@ export const template = `
         <div class="param-row">
           <div class="param-label">${_t("采样温度")}</div>
           <div class="param-input">
-            <input type="number" class="settings-input" id="settings-temperature" placeholder="${_t("留空使用默认")}" step="0.1" min="0" max="2">
+            <input type="number" class="settings-input" id="settings-temperature" placeholder="${_t("留空使用默认")}" step="0.1" min="0" max="1">
           </div>
         </div>
         <div class="param-row">

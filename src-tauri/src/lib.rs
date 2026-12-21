@@ -75,9 +75,13 @@ pub(crate) fn cleanup_processes(app: &tauri::AppHandle) {
 
     // 关闭 Agent 会话（只杀本进程拉起的 admAgent server 子进程；复用的共享
     // server 不杀，由服务端在最后一个工作区被 teardown 时自行退出）。
-    // iLink Bridge 用自己的 client_id 直连 SSE（不在 agent_sessions 里），退出时一并注销。
-    let bridge_client_ids: Vec<String> = ilink::active_client_id(app).into_iter().collect();
-    agent::kill_agent_session(&state, &bridge_client_ids);
+    // iLink Bridge 用自己的 client_id 直连 SSE（不在 agent_sessions 里），退出时一并注销；
+    // 桌面端租约 client_id 也在此注销（同时释放租约，服务端空闲后退出）。
+    let mut extra_client_ids: Vec<String> = ilink::active_client_id(app).into_iter().collect();
+    if let Some(lease_id) = agent::take_lease_client_id(&state) {
+        extra_client_ids.push(lease_id);
+    }
+    agent::kill_agent_session(&state, &extra_client_ids);
 
     // 停止 docker 部署的模型容器（图片生成 / 语音合成；强杀进程时不会执行，改由启动时对账恢复）
     crate::pages::docker_model::cleanup_on_exit(&state);
@@ -105,6 +109,9 @@ pub fn run() {
 
             // admAgent.json 备份与损坏恢复：首次启动备份；检测到损坏时弹窗引导从备份恢复
             agent::init_agent_config_recovery(app.handle());
+
+            // 后台预热 admAgent daemon：确保 server 常驻 + 租约 + 首次导入旧 config.json
+            agent::warm_agent_daemon(app.handle().clone());
 
             // ===== 系统托盘 =====
             let show_item = MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?;
@@ -242,8 +249,6 @@ pub fn run() {
             docker_model::cancel_docker_task,
             docker_model::delete_docker_image,
             // settings.rs
-            settings::save_settings,
-            settings::load_settings,
             settings::get_app_version,
             settings::get_tauri_version,
             settings::get_llamacpp_version,
@@ -253,14 +258,7 @@ pub fn run() {
             agent::get_platform_arch,
             agent::check_adm_agent,
             agent::get_adm_agent_version,
-            agent::get_agent_workdir,
-            agent::set_agent_workdir,
             agent::pick_workdir_folder,
-            agent::get_workdirs,
-            agent::add_workdir,
-            agent::remove_workdir,
-            agent::set_default_workdir,
-            agent::validate_workdirs,
             agent::add_cloud_provider,
             agent::list_cloud_providers,
             agent::update_cloud_provider,
@@ -271,8 +269,7 @@ pub fn run() {
             agent::update_mcp_server,
             agent::delete_mcp_server,
             agent::start_agent_server,
-            agent::set_agent_model_sync_pending,
-            agent::adopt_agent_model_settings,
+            agent::ensure_agent_server,
             agent::stop_agent_server,
             agent::get_agent_server_status,
             agent::agent_http_request,

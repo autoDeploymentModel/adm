@@ -4,7 +4,6 @@
 import { t as _t } from "../../i18n.js";
 import { S } from "./store.js";
 import { reasoningSettingValue, applyReasoningSetting } from "./utils.js";
-import { saveSettings } from "./settings_dialog.js";
 import { switchModel, resolveAgentModel, updateModelBtn } from "./model.js";
 import { reportError } from "./ui.js";
 
@@ -59,8 +58,7 @@ function enqueueReasoningPush() {
   pushChain = pushChain.then(async function() {
     if (seq !== pushSeq) return;
     try {
-      await saveSettings();
-      if (seq !== pushSeq) return;
+      // switchModel 通过 PATCH /v1/settings agent.model 写入 provider/model/reasoning_effort/temperature
       await applyReasoningToServer();
     } catch (err) {
       reportError(err, { prefix: _t("保存推理强度失败: ") });
