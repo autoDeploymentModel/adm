@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+
 """去掉 ComfyUI 前端里的「模板」入口（镜像构建阶段运行）。
 
 背景：本镜像的模板库已裁剪为只剩 Qwen-Image-2.1 的文生图 / 图像编辑两条（见
@@ -27,7 +27,7 @@ CSS_SNIPPET = f"""
     </style>
 """
 
-# 顶部工作流菜单里的模板条目（minified 片段，前后文见 GraphView-*.js）
+
 JS_ENTRY = (
     "{...c(`Comfy.BrowseTemplates`),label:s(`sideToolbar.templates`),icon:`icon-[comfy--template]`},{separator:!0}"
 )
@@ -39,8 +39,8 @@ def locate_static(root: Path | None) -> Path | None:
         static = root / "static" if (root / "static").is_dir() else root
         return static if static.is_dir() else None
     try:
-        import comfyui_frontend_package  # pyright: ignore[reportMissingImports]
-    except Exception:  # noqa: BLE001
+        import comfyui_frontend_package  
+    except Exception:  
         return None
     pkg_dir = getattr(comfyui_frontend_package, "__file__", None)
     if not pkg_dir:

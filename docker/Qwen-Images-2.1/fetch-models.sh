@@ -1,13 +1,4 @@
 #!/bin/sh
-# 模型下载脚本（仅用于镜像构建阶段，安装到 /usr/local/bin/fetch-models.sh）
-#
-# 模型来源：https://huggingface.co/abenzerps/Qwen-Image-2.1-Uncensored-GGUF
-#
-# 特性：
-#   * 幂等：已存在且 SHA256 校验通过的文件直接跳过，不重复下载；
-#   * 断点续传：aria2c -c 续传半成品文件（配合 Dockerfile 的 cache 挂载，
-#     构建中断后重新执行 docker build 不会从头下载十几 GB）；
-#   * 完整性：以仓库自带 SHA256SUMS 为准，下载后必校验，最多重试 3 次。
 set -eu
 
 CACHE_DIR="${CACHE_DIR:-/var/cache/comfy-models}"
@@ -93,7 +84,6 @@ fetch() {
     fi
 
     if [ "${SKIP_INSTALL:-}" = "1" ]; then
-        # 只把文件准备/校验在 CACHE_DIR 里，不往 MODELS_DIR 拷（准备本地缓存时用，省一次十几 GB 的白拷）
         echo "[fetch-models] SKIP_INSTALL=1：已就绪，跳过安装到 $MODELS_DIR"
     else
         mkdir -p "$MODELS_DIR/$dest"

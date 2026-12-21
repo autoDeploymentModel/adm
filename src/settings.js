@@ -1,39 +1,31 @@
-// 服务端配置统一访问层：/v1/settings*（唯一配置权威；不再读写本地 config.json）。
-// 所有请求统一经桌面壳转发（window.__adm_invoke("agent_http_request", ...)），
-// 与 cloud_models.js / agent/api.js 同构，不新增桌面 IPC。
+
+
+
+
+import { api } from "./views/agent/api.js";
+import { sleep } from "./views/agent/utils.js";
 
 const invoke = window.__adm_invoke;
 
-/** @typedef {{ path: string, is_default: boolean }} WorkdirEntry */
-/** @typedef {{ revision: number, changed: boolean, reload_errors: string[] }} PatchSettingsResult */
 
-/** @type {any | null} 最近一次 GET /v1/settings 快照 */
+
+
+
 let cachedSettings = null;
-/** @type {number} 快照 revision（0 = 未加载） */
-let cachedRevision = 0;
-/** @type {Promise<any> | null} 并发 loadSettings 去重（仅非 force） */
-let loadingPromise = null;
-/** @type {number} loadSettings 请求代数：只允许最新一次请求写缓存 */
-let loadSeq = 0;
-/** @type {Promise<any> | null} 并发 ensureServer 去重 */
-let ensuringPromise = null;
-/** @type {Set<(settings: any) => void>} 配置变更监听器 */
-const listeners = new Set();
 
-function settingsInvoke(method, path, body) {
-  if (typeof invoke !== "function") {
-    return Promise.reject(new Error("桌面桥不可用，无法访问 Agent 服务"));
-  }
-  return invoke("agent_http_request", { method, path, body: body == null ? null : body });
-}
+let cachedRevision = 0;
+
+let loadingPromise = null;
+
+let loadSeq = 0;
+
+let ensuringPromise = null;
+
+const listeners = new Set();
 
 function toError(e) {
   if (e instanceof Error) return e;
   return new Error(typeof e === "string" ? e : (e && e.message) || String(e));
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function withTimeout(promise, timeoutMs, label) {
@@ -47,11 +39,11 @@ function withTimeout(promise, timeoutMs, label) {
   });
 }
 
-/**
- * 确保 admAgent server 常驻并持有客户端租约（幂等）。
- * @param {{ retries?: number, timeoutMs?: number, retryDelayMs?: number }} [opts]
- * @returns {Promise<{ host: string, client_id: string }>}
- */
+
+
+
+
+
 export async function ensureServer(opts) {
   const retries = opts && typeof opts.retries === "number" ? opts.retries : 2;
   const timeoutMs = opts && typeof opts.timeoutMs === "number" ? opts.timeoutMs : 20000;
@@ -61,7 +53,7 @@ export async function ensureServer(opts) {
     let lastErr = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        if (typeof invoke !== "function") throw new Error("桌面桥不可用");
+        if (typeof window.__adm_invoke !== "function") throw new Error("桌面桥不可用");
         const info = await withTimeout(invoke("ensure_agent_server"), timeoutMs, "启动 Agent 服务");
         const host = info && info.host ? String(info.host) : "";
         const clientId = info && (info.client_id || info.clientId) ? String(info.client_id || info.clientId) : "";
@@ -78,18 +70,18 @@ export async function ensureServer(opts) {
   return ensuringPromise;
 }
 
-/**
- * 读取 /v1/settings 快照（内存缓存 + revision；并发去重）。
- * @param {{ force?: boolean }} [opts]
- * @returns {Promise<any>}
- */
+
+
+
+
+
 export async function loadSettings(opts) {
   const force = !!(opts && opts.force);
   if (!force && cachedSettings) return cachedSettings;
   if (!force && loadingPromise) return loadingPromise;
   const seq = ++loadSeq;
   const request = (async () => {
-    const view = await settingsInvoke("GET", "/v1/settings", null);
+    const view = await api("GET", "/v1/settings", null);
     const snap = view && typeof view === "object" ? view : {};
     if (seq === loadSeq) {
       cachedSettings = snap;
@@ -105,28 +97,28 @@ export async function loadSettings(opts) {
   return tracked;
 }
 
-/** 当前内存快照（可能为 null，不触发请求）。 */
+
 export function getCachedSettings() {
   return cachedSettings;
 }
 
-/** 当前快照 revision（0 = 未加载）。 */
+
 export function getRevision() {
   return cachedRevision;
 }
 
-/** 丢弃内存快照（下次 loadSettings 重新拉取；在途旧响应不再写缓存）。 */
+
 export function invalidateSettings() {
   cachedSettings = null;
   cachedRevision = 0;
   loadSeq++;
 }
 
-/**
- * 订阅配置快照更新（patchSettings 成功后触发）。
- * @param {(settings: any) => void} fn
- * @returns {() => void} 取消订阅
- */
+
+
+
+
+
 export function onSettingsChanged(fn) {
   if (typeof fn !== "function") return () => {};
   listeners.add(fn);
@@ -140,13 +132,13 @@ function notifyListeners() {
   });
 }
 
-/**
- * PATCH /v1/settings（字段级合并；成功后刷新缓存并返回 { revision, changed, reload_errors }）。
- * @param {any} patch
- * @returns {Promise<PatchSettingsResult>}
- */
+
+
+
+
+
 export async function patchSettings(patch) {
-  const res = await settingsInvoke("PATCH", "/v1/settings", patch || {});
+  const res = await api("PATCH", "/v1/settings", patch || {});
   const result = {
     revision: res && typeof res.revision === "number" ? res.revision : cachedRevision,
     changed: !!(res && res.changed),
@@ -165,7 +157,7 @@ export async function patchSettings(patch) {
   return result;
 }
 
-/** 工作目录变更响应：把最新列表写回内存快照，避免其它页面读到旧 default workdir */
+
 function cacheWorkdirs(res) {
   if (cachedSettings && res && Array.isArray(res.workdirs)) {
     cachedSettings.workdirs = res.workdirs;
@@ -173,62 +165,62 @@ function cacheWorkdirs(res) {
   return res && Array.isArray(res.workdirs) ? res.workdirs : [];
 }
 
-/**
- * GET /v1/settings/workdirs
- * @returns {Promise<WorkdirEntry[]>}
- */
+
+
+
+
 export async function listWorkdirs() {
-  const res = await settingsInvoke("GET", "/v1/settings/workdirs", null);
+  const res = await api("GET", "/v1/settings/workdirs", null);
   return cacheWorkdirs(res);
 }
 
-/**
- * POST /v1/settings/workdirs
- * @param {string} path
- * @param {boolean} [makeDefault]
- * @returns {Promise<WorkdirEntry[]>}
- */
+
+
+
+
+
+
 export async function addWorkdir(path, makeDefault) {
   const body = { path: path, make_default: !!makeDefault };
-  const res = await settingsInvoke("POST", "/v1/settings/workdirs", body);
+  const res = await api("POST", "/v1/settings/workdirs", body);
   return cacheWorkdirs(res);
 }
 
-/**
- * POST /v1/settings/workdirs/remove
- * @param {string} path
- * @returns {Promise<WorkdirEntry[]>}
- */
+
+
+
+
+
 export async function removeWorkdir(path) {
-  const res = await settingsInvoke("POST", "/v1/settings/workdirs/remove", { path: path });
+  const res = await api("POST", "/v1/settings/workdirs/remove", { path: path });
   return cacheWorkdirs(res);
 }
 
-/**
- * POST /v1/settings/workdirs/default
- * @param {string} path
- * @returns {Promise<WorkdirEntry[]>}
- */
+
+
+
+
+
 export async function setDefaultWorkdir(path) {
-  const res = await settingsInvoke("POST", "/v1/settings/workdirs/default", { path: path });
+  const res = await api("POST", "/v1/settings/workdirs/default", { path: path });
   return cacheWorkdirs(res);
 }
 
-/**
- * POST /v1/settings/workdirs/validate：移除失效目录并返回被移除的路径列表。
- * @returns {Promise<string[]>}
- */
+
+
+
+
 export async function validateWorkdirs() {
-  const res = await settingsInvoke("POST", "/v1/settings/workdirs/validate", null);
+  const res = await api("POST", "/v1/settings/workdirs/validate", null);
   cacheWorkdirs(res);
   return Array.isArray(res && res.removed) ? res.removed : [];
 }
 
-/**
- * 把 /v1/settings 快照映射成旧桌面 Settings 兼容视图（供 Agent 页内部状态 S.settings 只读使用）。
- * 新代码请直接使用快照里的嵌套结构（ui.* / agent.* / launch_params / workdirs）。
- * @param {any} view
- */
+
+
+
+
+
 export function toAgentSettingsView(view) {
   const v = view || {};
   const lp = v.launch_params && typeof v.launch_params === "object" ? v.launch_params : {};
@@ -275,13 +267,13 @@ export function toAgentSettingsView(view) {
   };
 }
 
-/**
- * 启动链路：缓存首屏 → ensureServer → loadSettings → 用服务端 ui 覆盖缓存并应用到 DOM。
- * 首次启动若服务端主题仍为默认且本地缓存有非默认主题 → 一次性 PATCH 迁移到服务端。
- * 失败时保留缓存主题/语言并返回错误（由壳层显示「Agent 服务不可用」横幅重试）。
- * @param {{ applyTheme?: (id: string) => void, syncLanguage?: (settings: any) => void, applyDom?: (root?: any) => void, root?: any, timeoutMs?: number, retries?: number }} [hooks]
- * @returns {Promise<{ ok: boolean, settings: any | null, error: Error | null, server: { host: string, client_id: string } | null }>}
- */
+
+
+
+
+
+
+
 export async function bootSettings(hooks) {
   const h = hooks || {};
   try {
@@ -289,13 +281,13 @@ export async function bootSettings(hooks) {
     const settings = await loadSettings({ force: true });
     const ui = settings && settings.ui ? settings.ui : {};
     let effectiveTheme = ui.theme || "vscode";
-    // 本地缓存主题（index.html 头部已同步应用）
+
     let cachedTheme = "";
     try { cachedTheme = localStorage.getItem("adm-theme") || ""; } catch (_) {}
-    const w = /** @type {any} */ (typeof window !== "undefined" ? window : null);
+    const w =  (typeof window !== "undefined" ? window : null);
     const known = (w && Array.isArray(w.__ADM_THEMES)) ? w.__ADM_THEMES.map((t) => t.id) : [];
     if ((!ui.theme || ui.theme === "vscode") && cachedTheme && cachedTheme !== ui.theme && known.indexOf(cachedTheme) >= 0) {
-      // 一次性迁移：旧 localStorage 主题 → desktop.ui.theme（失败下次启动重试）
+
       try {
         await patchSettings({ ui: { theme: cachedTheme } });
         if (settings && settings.ui) settings.ui.theme = cachedTheme;

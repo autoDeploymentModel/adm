@@ -11,6 +11,7 @@
 - trace 只使用契约键，发送动作带 `ws/session/run`，SSE 带 `ws/session/run/type/bytes`；不得把 prompt、工具入参、命令、响应正文塞进 attrs。
 - `window.onerror`、`unhandledrejection`、`reportError` 与 `ui.js reportError` 统一写 `ui.error`；message/stack 脱敏后可见，stack 上限 32KB。
 - `store.js` 的 `_log` 只是统一 logger 的薄封装；不要恢复内联 IPC 日志，否则会绕过批量、级别与脱敏。
+- `store.js` 不再维护 `workspacesObj`/`snapshot()/restore()` 快照镜像：`workspaces` Map 本身保存全部工作区活状态，`bindToS()` 只把当前激活工作区发布为冻结只读 `S`；切工作区只切 `activeWsId` 后 `bindToS()`。
 - **会话不匹配的 SSE 消息丢弃走 debug 降频**（`sse.js` `onMessageSSEEvent` 的 session mismatch 分支 + `tickMismatchDrop`）：工作区级广播下后台会话（并行会话 / 微信 Bot）流式运行会持续产生这类事件，属于设计内过滤而非告警；曾按 `log.warn` 全量记录，2026-12-18 一天 9,980 条（32 对会话）把桌面日志冲到 22MB/78k 行。现按「来源会话 vs 当前会话」聚合，第 1 条与每 200 条写一条 debug（`Settings.debug_logging` 关闭时完全不写），不要改回 `warn` 或去掉降频。
 
 ## 前端错误处理（Agent 视图，`src/views/agent/`）

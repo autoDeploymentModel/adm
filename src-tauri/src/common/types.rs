@@ -10,19 +10,18 @@ pub struct SystemInfo {
     pub cpu_usage: f32,
     pub cpu_physical_cores: usize,
     pub cpu_logical_cores: usize,
-    /// 每张显卡的详细信息（多卡时含多张，单卡/无卡时长度为 1 或 0）
+
     pub gpus: Vec<GpuInfo>,
 }
 
 #[derive(Serialize, Clone, Debug)]
 pub struct GpuInfo {
-    /// 显卡名称，如 "NVIDIA GeForce RTX 4090"
     pub name: String,
-    /// 总显存（字节），0 = 未知；集成显卡该值不可信（共享内存不计入）
+
     pub total_vram: u64,
-    /// 已用显存（字节），0 = 未知
+
     pub used_vram: u64,
-    /// 是否为集成显卡（核显）
+
     pub is_integrated: bool,
 }
 
@@ -37,41 +36,35 @@ pub struct ModelStatus {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct LaunchParams {
     pub ctx_size: Option<i32>,
-    /// 监听端口（仅作为历史配置兼容入口；UI 已不再允许修改，后端始终使用 5678）
+
     pub port: Option<u16>,
-    /// 监听地址，如 "127.0.0.1" / "0.0.0.0"
+
     pub host: Option<String>,
-    /// 多卡模式：启用后按 split_mode / tensor_split / main_gpu / device 将模型分载到多张 GPU
+
     #[serde(default)]
     pub multi_gpu: bool,
-    /// 多卡分片方式（--split-mode）：none / layer / row / tensor，空则默认 layer
+
     #[serde(default)]
     pub split_mode: Option<String>,
-    /// 各 GPU 分配比例（--tensor-split），如 "3,1"，空则不传按显存自动分配
+
     #[serde(default)]
     pub tensor_split: Option<String>,
-    /// 主卡索引（--main-gpu），默认 0
+
     #[serde(default)]
     pub main_gpu: Option<i32>,
-    /// 参与 offload 的设备列表（--device），如 "CUDA0,CUDA1" 或完整显卡名，空则为全部可用设备
+
     #[serde(default)]
     pub device: Option<String>,
-    /// 排除集成显卡：设备列表留空且同时存在集显/独显时，自动只把模型放到独立显卡
-    /// （Vulkan 等后端默认会把层分给核显，导致推理变慢甚至显存不足）。
-    /// 默认关闭：自动注入的 `--device` 用的是操作系统报告名（WMI/CIM、system_profiler），
-    /// 与 llama-server `--list-devices` 的取值格式不保证一致，匹配不上会让服务端
-    /// 拒绝启动或静默降级到 CPU。默认开启等于在用户无感知的情况下改动启动行为，
-    /// 因此保持 opt-in，由用户核对 `--list-devices` 输出后自行开启。
+
     #[serde(default)]
     pub exclude_integrated: bool,
-    /// 思考/推理模式（--reasoning）：on / off / auto（默认 auto，不传参）
+
     #[serde(default)]
     pub reasoning: Option<String>,
-    /// 采样温度（--temp），留空则不传参使用 llama-server 默认值（0.80）
+
     #[serde(default)]
     pub temperature: Option<f32>,
 }
-
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct RemoteModel {
@@ -91,7 +84,7 @@ pub struct RemoteModel {
     pub support_images: bool,
     #[serde(default)]
     pub model_mmproj: Option<String>,
-    /// 图片生成模型：docker 镜像地址（有值则走 docker 部署流程，不再下载 gguf 文件）
+
     #[serde(default)]
     pub model_images: Option<String>,
 }
@@ -103,19 +96,6 @@ pub struct WorkDirEntry {
     #[serde(default)]
     pub is_default: bool,
 }
-
-/// 代理配置（仅 admAgent 使用，桌面端业务请求不走代理）
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
-pub struct AgentProxyConfig {
-    /// 是否启用代理
-    #[serde(default)]
-    pub enabled: bool,
-    /// 代理地址，如 "http://127.0.0.1:7890" 或 "socks5://127.0.0.1:1080"
-    #[serde(default)]
-    pub url: String,
-}
-
-// ===== 自动更新相关结构 =====
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct PlatformUpdate {
@@ -129,12 +109,10 @@ pub struct UpdateInfo {
     pub version: String,
     #[serde(rename = "llamacppVersion")]
     pub llamacpp_version: Option<String>,
-    #[serde(rename = "admAgentVersion")]
-    pub adm_agent_version: Option<String>,
     pub windows: Option<PlatformUpdate>,
     #[serde(rename = "mac")]
     pub mac_os: Option<PlatformUpdate>,
-    /// update.json 的 `linux` 字段（AppImage / deb 的下载地址，缺失则该平台不提示下载）
+
     pub linux: Option<PlatformUpdate>,
 }
 
@@ -172,32 +150,28 @@ pub struct HardwareDetectResult {
     pub nvidia_series: Option<u32>,
 }
 
-/// Docker 环境状态（图片生成模型走 docker 部署时使用）
 #[derive(Serialize, Clone, Default)]
 pub struct DockerEnvStatus {
-    /// docker CLI 是否可用
     pub installed: bool,
-    /// docker 引擎是否已就绪（docker info 可用）
+
     pub daemon_running: bool,
-    /// docker 客户端版本号
+
     pub version: Option<String>,
-    /// windows / macos / linux
+
     pub platform: String,
-    /// 当前平台 Docker Desktop 安装包下载地址（linux 为空，需手动安装）
+
     pub download_url: Option<String>,
-    /// 当前机器是否满足图片生成模型的运行要求（仅 Windows + NVIDIA 显卡）
+
     pub supported: bool,
-    /// 不满足要求的原因（直接展示给用户；满足时为 None）
+
     pub unsupported_reason: Option<String>,
 }
 
-/// Docker 长任务进度（下载/安装 Docker Desktop、拉取镜像），供 UI 显示与重载后恢复
 #[derive(Serialize, Clone, Default)]
 pub struct DockerTask {
-    /// check / download-desktop / install-desktop / start-daemon / pull / start
     pub stage: String,
-    /// 0-100
+
     pub progress: u8,
-    /// 展示给用户的文本
+
     pub message: String,
 }

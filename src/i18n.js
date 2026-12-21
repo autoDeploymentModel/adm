@@ -1,10 +1,10 @@
-// ===== 轻量 i18n：原文即 key =====
-// 无框架 / 无打包工具，直接以中文原文作为词典 key。
-// 未命中 key 时原样返回中文，保证零遗漏风险（漏译只影响英文用户）。
-// 语言持久化：localStorage["adm_lang"]，与 Rust Settings.language 同步。
+
+
+
+
 
 const EN = {
-  // ===== 壳层 index.html =====
+
   "首页": "Home",
   "设置": "Settings",
   "内存": "Memory",
@@ -37,7 +37,6 @@ const EN = {
   "升级失败": "Upgrade failed",
   "打开安装包所在目录": "Show installer folder",
   "请稍候...": "Please wait...",
-  "启动安装程序失败: ": "Failed to start installer: ",
   "稍后再说": "Later",
   "已是最新版本": "You are up to date",
   "当前版本 v": "You are on the latest version v",
@@ -54,7 +53,6 @@ const EN = {
   "下载已开始，请运行安装程序完成 VC++ 运行库的安装，安装完成后点击下方按钮继续。": "Download started. Run the installer to finish installing the VC++ Runtime, then click the button below to continue.",
   "安装完成": "Done",
   "无法获取下载地址": "Unable to get download URL",
-  "未检测到支持的 NVIDIA/AMD/Intel 显卡，无法下载对应版本的 llamacpp。": "No supported NVIDIA/AMD/Intel GPU detected, so the matching llamacpp build cannot be downloaded.",
   "关闭": "Close",
   "开始下载": "Start download",
   "需要安装 LLamaCPP": "LLamaCPP Required",
@@ -78,7 +76,7 @@ const EN = {
   "操作失败: ": "Operation failed: ",
   "未安装": "Not installed",
 
-  // ===== settings.js =====
+
   "返回": "Back",
   "模型启动参数": "Model Launch Params",
   "多卡模式": "Multi-GPU",
@@ -106,13 +104,6 @@ const EN = {
   "微信 Bot": "WeChat Bot",
   "系统版本号": "System Version",
   "关于": "About",
-  "推荐模式": "Recommended Mode",
-  "选择模式": "Mode",
-  "快速配置": "Quick config",
-  "默认（日常聊天）": "Default (chat)",
-  "创意写作": "Creative writing",
-  "写代码 / 编程（推荐）": "Coding (recommended)",
-  "选择后自动填充并保存采样参数，可手动微调后自动保存": "Selecting auto-fills and saves sampling params; tweaks are saved automatically",
   "基础参数": "Basic Params",
   "上下文大小": "Context size",
   "按模型模板自动检测（默认）": "Auto-detect from model template (default)",
@@ -122,49 +113,10 @@ const EN = {
   "留空为默认 (0.80)": "Empty = default (0.80)",
   "取值范围 0 ~ 2，越低输出越稳定、越高越随机；留空不传参，使用 llama-server 默认值": "Range 0 to 2: lower is more deterministic, higher is more random; leave empty to use the llama-server default",
   "采样温度需为 0 ~ 2 之间的数值，已忽略": "Sampling temperature must be a number between 0 and 2; ignored",
-  "预测 token 数": "Tokens to predict",
-  "-1 表示无限": "-1 means unlimited",
-  "批处理大小": "Batch size",
-  "微批次大小": "Micro batch size",
-  "GPU 参数": "GPU Params",
   "GPU 层数": "GPU layers",
-  "auto (自动)": "auto (automatic)",
-  "all (全部)": "all",
-  "0 (仅 CPU)": "0 (CPU only)",
   "自定义": "Custom",
-  "自定义 GPU 层数": "Custom GPU layers",
-  "性能参数": "Performance Params",
-  "线程数": "Threads",
   "自动": "auto",
-  "留空为自动": "Leave empty for auto",
-  "批处理线程数": "Batch threads",
-  "同线程数": "Same as threads",
-  "KV 缓存类型 K": "KV cache type K",
-  "KV 缓存类型 V": "KV cache type V",
-  "内存锁定": "Memory lock",
-  "强制模型驻留 RAM": "Lock model in RAM",
-  "内存映射": "Memory map",
-  "启用内存映射": "Enable mmap",
-  "采样参数": "Sampling Params",
   "温度": "Temperature",
-  "重复惩罚": "Repeat penalty",
-  "重复窗口": "Repeat window",
-  "重复惩罚的上下文窗口大小，-1 表示使用 ctx_size": "Context window for repeat penalty; -1 uses ctx_size",
-  "DRY 乘数": "DRY multiplier",
-  "DRY 采样乘数，0.0 表示禁用": "DRY sampling multiplier; 0.0 disables it",
-  "DRY 允许长度": "DRY allowed length",
-  "DRY 采样允许的重复长度，代码模式建议设为 1": "Allowed repeated length for DRY; 1 is recommended for coding",
-  "DRY 惩罚窗口": "DRY penalty window",
-  "DRY 惩罚的最后 n 个 token，-1 表示使用上下文大小": "Last n tokens for DRY penalty; -1 uses context size",
-  "存在惩罚": "Presence penalty",
-  "重复 alpha 存在惩罚，0.0 表示禁用": "Repeat alpha presence penalty; 0.0 disables it",
-  "频率惩罚": "Frequency penalty",
-  "重复 alpha 频率惩罚，0.0 表示禁用": "Repeat alpha frequency penalty; 0.0 disables it",
-  "推理/思考": "Reasoning",
-  "auto (自动检测)": "auto (detect)",
-  "on (开启)": "on",
-  "off (关闭)": "off",
-  "控制模型是否启用推理/思考模式": "Controls whether the model uses reasoning mode",
   "服务参数": "Server Params",
   "监听端口": "Listen port",
   "监听地址": "Listen address",
@@ -192,7 +144,6 @@ const EN = {
   "跟随 Agent 页工作目录": "Follows the Agent page working directory",
   "微信 Bot 与 Agent 页使用同一工作目录，在 Agent 页修改": "The WeChat Bot shares the Agent page's working directory; change it there",
   "模式": "Mode",
-  "跟随 Agent 页模式设置": "Follows the Agent page mode setting",
   "最近活动": "Recent Activity",
   "暂无活动": "No activity",
   "ADM 版本": "ADM version",
@@ -214,19 +165,15 @@ const EN = {
   "输入配对码": "Enter Pairing Code",
   "请输入微信手机端显示的配对数字：": "Enter the pairing number shown in WeChat:",
   "配对码错误，请重新输入微信手机端显示的数字：": "Wrong pairing code. Enter the pairing number shown in WeChat again:",
-  "当前模式上下文大小不能低于 ": "Context size for this mode cannot be below ",
-  "当前模式最小 ": "Minimum for this mode: ",
   "设置已保存，重启模型后生效": "Settings saved; restart the model to apply",
   "保存失败: ": "Save failed: ",
   "保存项目记忆失败: ": "Failed to save project memory: ",
   "未知": "Unknown",
   "未安装或无法检测": "Not installed or undetectable",
-  "确定要删除 llamacpp 文件夹吗？\n删除后需要重新下载才能使用 llama.cpp 相关功能。": "Delete the llamacpp folder? You will need to re-download it to use llama.cpp features.",
   "重新安装提示": "Reinstall Confirmation",
   "确定要重新安装 llama.cpp 吗？\n将先删除现有 llamacpp 文件夹，再重新下载安装包（约数百 MB），期间请勿关闭软件。": "Reinstall llama.cpp? The existing llamacpp folder will be deleted first, then the package (several hundred MB) will be downloaded again. Do not close the app while it runs.",
   "重新安装功能不可用，请重启软件后重试": "Reinstall is unavailable. Restart the app and try again.",
   "llama.cpp 已重新安装": "llama.cpp reinstalled",
-  "llamacpp 文件夹已删除": "llamacpp folder deleted",
   "删除失败: ": "Delete failed: ",
   "删除项目记忆": "Delete Project Memory",
   "检查中...": "Checking...",
@@ -251,7 +198,7 @@ const EN = {
   "微信 Bot 已连接": "WeChat Bot connected",
   "微信 Bot: ": "WeChat Bot: ",
 
-  // ===== settings.js - 网络代理 =====
+
   "网络代理": "Network Proxy",
   "代理设置": "Proxy Settings",
   "启用代理": "Enable Proxy",
@@ -263,7 +210,7 @@ const EN = {
   "启用代理时请填写代理地址": "Please enter a proxy URL when enabling the proxy",
   "代理地址需以 http://、https:// 或 socks5:// 开头": "Proxy URL must start with http://, https:// or socks5://",
 
-  // ===== model_list.js =====
+
   "模型列表": "Model List",
   "类型": "Type",
   "纯文本模型": "Text Model",
@@ -273,7 +220,6 @@ const EN = {
   "正在加载模型列表...": "Loading model list...",
   "确认删除": "Confirm Delete",
   "确定要删除此模型吗？删除后无法恢复。": "Delete this model? This cannot be undone.",
-  "确认删除按钮": "Delete",
   "暂无可用模型": "No models available",
   "已启动": "Running",
   "可用": "Available",
@@ -285,14 +231,11 @@ const EN = {
   "关闭模型": "Stop Model",
   "推理": "Reasoning",
   "图片识别": "Vision",
-  " · 需内存 ": " · RAM: ",
   " GB": " GB",
   "继续下载中...": "Resuming...",
   "启动中...": "Starting...",
   "启动失败: ": "Start failed: ",
   "推理引擎启动异常": "The inference engine failed to start",
-  "推理引擎进程异常退出": "The inference engine process exited unexpectedly",
-  "推理引擎启动失败：端口被其它程序占用": "The inference engine failed to start: the port is already in use by another program",
   "推理引擎意外退出": "The inference engine exited unexpectedly",
   "推理引擎因显卡驱动重置（DeviceLost）退出，常见于上下文过大或显存不足": "The inference engine exited after the GPU driver reset (DeviceLost), usually caused by an oversized context or insufficient VRAM",
   "（退出码 {code}）": "(exit code {code})",
@@ -305,10 +248,9 @@ const EN = {
   "\" 吗？删除后无法恢复。": "\"? This cannot be undone.",
   "下载失败 [": "Download failed [",
   "]: ": "]: ",
-  "模型错误 [": "Model error [",
   "获取模型列表失败: ": "Failed to fetch model list: ",
   "完成": "Done",
-  // ----- Docker 部署的模型（图片生成 / 语音合成）-----
+
   "检查环境中...": "Checking environment...",
   "准备安装 Docker...": "Preparing Docker install...",
   "安装 Docker 运行环境": "Install Docker runtime",
@@ -317,7 +259,6 @@ const EN = {
   "处理中...": "Working...",
   "正在检查 Docker 环境…": "Checking Docker environment...",
   "镜像下载完成": "Image downloaded",
-  "镜像已就绪": "Image is ready",
   "已启动：请在 ComfyUI 左侧「工作流」中选择 adm-qwen-image-2.1-t2i（文生图）或 adm-qwen-image-2.1-image-edit（图生图）": "Started. Pick \"adm-qwen-image-2.1-t2i\" (text to image) or \"adm-qwen-image-2.1-image-edit\" (image editing) from the ComfyUI workflow list.",
   "已启动：可在浏览器打开 http://127.0.0.1:50000 使用语音测试页": "Started. Open http://127.0.0.1:50000 in your browser to use the speech test page.",
   "关闭中...": "Stopping...",
@@ -333,7 +274,7 @@ const EN = {
   "检测到 docker 模型仍在运行（上次未正常退出）": "A Docker model is still running (the app did not exit cleanly last time)",
   "当前设备不支持该模型": "This device does not support this model",
   "\" 的本地镜像吗？删除后再次使用需重新下载。": "\"? You will need to download it again to use it.",
-  // ----- Docker 模型：不可用时的「复制修复提示词」-----
+
   "复制修复提示词": "Copy fix prompt",
   "修复提示词已复制，粘贴给 AI 助手即可继续排查": "Fix prompt copied — paste it to an AI assistant to continue troubleshooting",
   "剪贴板不可用，请在弹出的文本框中手动复制": "Clipboard is unavailable — copy the text from the box manually",
@@ -362,13 +303,12 @@ const EN = {
   "5. 不要删除我的镜像、容器与工作目录文件；除非确认必要，不要重装 Docker Desktop。": "5. Do not delete my images, containers or working-directory files, and do not reinstall Docker Desktop unless it is clearly necessary.",
   "如果诊断后确认这台机器（没有 NVIDIA 显卡 / macOS / Linux）在原理上无法运行该模型，请直接说明并停止尝试，不要继续安装。": "If the diagnosis shows this machine cannot run the model at all (no NVIDIA GPU, macOS or Linux), say so and stop — do not keep trying to install things.",
 
-  // ===== agent 视图（agent.js / template.js / ui.js / sse.js 等）=====
+
   "Agent": "Agent",
   "发送": "Send",
   "停止": "Stop",
   "新会话": "New Session",
   "清空会话": "Clear Session",
-  "删除会话": "Delete Session",
   "重命名": "Rename",
   "会话列表": "Sessions",
   "暂无会话": "No sessions",
@@ -376,88 +316,32 @@ const EN = {
   "加载更多会话…": "Load more sessions…",
   "自动续跑": "Auto Continue",
   "推理强度": "Reasoning Effort",
-  "选择模型": "Select Model",
-  "当前模型": "Current Model",
-  "未选择模型": "No model selected",
-  "选择工作目录": "Choose Working Directory",
-  "上传附件": "Attach Files",
-  "拖拽文件到此处，或点击选择": "Drop files here or click to browse",
-  "输入消息，Enter 发送，Shift+Enter 换行": "Type a message. Enter to send, Shift+Enter for a new line",
-  "消息不能为空": "Message cannot be empty",
   "发送失败: ": "Send failed: ",
   "消息发送失败（未影响当前运行）: ": "Message send failed (current run unaffected): ",
-  "正在思考...": "Thinking...",
-  "任务执行中": "Task in progress",
   "余额不足，任务中断": "Insufficient balance, task interrupted",
   "原因/备注 (可选)": "Why / note (optional)",
   "运行超时，已自动重置状态": "Run timed out, state auto-reset",
-  "任务可能未完整执行": "The task may not have been fully executed",
-  "无进展，自动停止续跑": "No progress, auto-continue stopped",
-  "已达续跑上限（10 轮）": "Reached auto-continue limit (10 rounds)",
   "继续": "Continue",
-  "确定要清空当前会话吗？": "Clear the current session?",
-  "确定要删除此会话吗？": "Delete this session?",
-  "复制成功": "Copied",
   "复制失败": "Copy failed",
   "复制失败: ": "Copy failed: ",
   "已复制": "Copied",
-  "图片已保存": "Image saved",
-  "保存图片失败": "Failed to save image",
   "权限请求": "Permission Request",
   "允许": "Allow",
   "拒绝": "Deny",
-  "总是允许": "Always Allow",
-  "仅本次允许": "Allow Once",
-  "拒绝本次": "Deny Once",
-  "工具执行中": "Running tool",
-  "工具执行完成": "Tool finished",
-  "命令执行失败": "Command failed",
   "工作目录不存在": "Working directory does not exist",
   "文件不存在": "File not found",
   "读取文件失败": "Failed to read file",
-  "写入文件失败": "Failed to write file",
-  "创建目录失败": "Failed to create directory",
-  "任务完成": "Task complete",
-  "任务已取消": "Task cancelled",
-  "连接已断开": "Connection lost",
-  "正在连接服务器...": "Connecting to server...",
-  "服务器未启动": "Server not started",
-  "本地模型未运行": "Local model not running",
-  "请先启动一个本地模型，再使用 Agent": "Start a local model before using Agent",
-  "admAgent 未找到": "admAgent not found",
-  "项目初始化中...": "Initializing project...",
   "初始化失败: ": "Init failed: ",
-  "检测到工作目录": "Working directory detected",
   "切换模型": "Switch Model",
-  "更新设置": "Update Settings",
-  "高级设置": "Advanced",
   "调试日志": "Debug Logs",
-  "自动续跑开关": "Auto-continue toggle",
-  "仅续跑本客户端发起的任务": "Only continue tasks started by this client",
   "消息区": "Messages",
   "会话已切换": "Session switched",
-  "会话已创建": "Session created",
-  "会话已删除": "Session deleted",
-  "已重命名": "Renamed",
-  "新会话已创建": "New session created",
-  "附件上传中...": "Uploading attachment...",
-  "附件过大": "File too large",
-  "不支持的附件类型": "Unsupported file type",
-  "附件已添加": "File attached",
-  "请选择文件": "Select a file",
-  "没有更多会话": "No more sessions",
   " (已完成)": " (done)",
   " (执行中)": " (running)",
   " (失败)": " (failed)",
   " (需重试)": " (retry)",
   " (最大 20MB)": " (max 20MB)",
-  " 次），任务可能未完整执行。请确认结果，如有遗漏请补充说明继续。": " tool calls). The task may not have been fully executed. Check the result and continue if anything is missing.",
-  " 轮上限，仍有 ": " rounds limit reached, ",
-  " 轮无进展（剩余 ": " rounds with no progress (",
-  " 项任务未完成，已停止。建议更换更强的模型后手动继续": " unfinished tasks remain; stopped. Switch to a stronger model and continue manually",
-  " 项未完成）。建议更换模型或调整任务后手动继续": " unfinished). Switch models or adjust the task and continue manually",
   "API Base URL (如 https://api.example.com/v1)": "API Base URL (e.g. https://api.example.com/v1)",
-  "Agent 操作文件的根目录": "Root directory where the Agent operates on files",
   "Agent 设置": "Agent Settings",
   "Agent 跨会话自动沉淀的持久约束与决策，保存在该工作目录的 project_memory.json（可手动新增/修改/删除）": "Persistent constraints and decisions the Agent accumulates across sessions, stored in project_memory.json in this workspace (you can add, edit or delete them manually)",
   "Agent 错误: ": "Agent error: ",
@@ -470,7 +354,6 @@ const EN = {
   "admAgent 配置文件恢复失败: ": "Failed to restore admAgent config: ",
   "⏹ 取消": "⏹ Cancel",
   "⏹ 取消排队": "⏹ Cancel queued",
-  "」正在运行，当前会话可正常发送，消息会排队等待": "」 is running; you can still send in this session and messages will be queued",
   "」？": "」?",
   "上下文: ": "Context: ",
   "上下文大小 (如 256K, 1M)": "Context size (e.g. 256K, 1M)",
@@ -483,9 +366,7 @@ const EN = {
   "加载云端模型失败: ": "Failed to load cloud models: ",
   "已删除云端模型: ": "Deleted cloud model: ",
   "（上下文已接近上限 ": "(Context is near the limit ",
-  "任务未完成自动继续": "Auto-continue unfinished tasks",
   "任务清单": "Task List",
-  "任务清单还有未完成项，请继续完成剩余的 todos；每完成一项立即用 todos 工具标记，全部完成后再结束。": "There are unfinished items in the task list. Please continue completing the remaining todos, marking each one with the todos tool as you finish, and only end when all are complete.",
   "任务清单还有 ": "Task list still has ",
   " 项未完成，本轮已结束；可发送“继续”让模型收尾": " unfinished item(s); this turn has ended. Send \"continue\" to let the model wrap up",
   "会话": "session",
@@ -553,15 +434,11 @@ const EN = {
   "」，让它能正常启动。当前失败原因：": "\" so it can start properly. Current failure reason: ",
   "。请选择合适的包管理器安装（npm/pip/go/cargo 等），安装完成后验证 LSP 能否正常启动。": ". Install it with a suitable package manager (npm/pip/go/cargo, etc.), then verify the LSP starts correctly.",
   "未知原因": "unknown reason",
-  "启动失败时自动安装修复": "Auto-install a fix when the server fails to start",
-  " 启动失败，正在自动安装修复…": " failed to start; installing a fix automatically…",
   " 启动失败：": " failed to start: ",
   "（可在「工具」→ LSP 页一键修复）": " (fix it under Tools → LSP)",
   " 已修复并启动": " fixed and started",
   " 已安装，但服务尚未就绪；打开对应文件时会再次自动启动": " installed, but the server is not ready yet; it will start automatically when you open a matching file",
   " 修复失败：": " fix failed: ",
-  "LSP 启动失败时将自动安装修复": "LSP startup failures will be fixed automatically",
-  "LSP 启动失败时仅提示，不自动安装": "LSP startup failures will only be reported, not fixed automatically",
   "开启后写入 JSONL 日志（adm-desktop.jsonl / admAgent.jsonl 的关键事件、耗时与 token；默认不记录消息正文、命令或工具入参）；关闭后仅保留 WARN/ERROR，历史日志不会清空": "When on, writes structured JSONL logs (key events, durations and token counts in adm-desktop.jsonl / admAgent.jsonl; message text, commands and tool inputs are not recorded by default); when off only WARN/ERROR are kept and history is preserved",
   "开启调试日志失败: ": "Failed to enable debug logging: ",
   "开始一个新的对话": "Start a new conversation",
@@ -574,10 +451,7 @@ const EN = {
   "同工作区已有会话在运行（": "Sessions are already running in this workspace (",
   "）：当前会话可正常发送并与之并行执行": "): you can send in this session and it will run in parallel",
   "、": ", ",
-  "当前会话未在运行，消息将发送到当前会话（若工作区忙碌会排队等待）": "This session is not running; messages go to the current session (queued if the workspace is busy)",
   "当前对话": "Current Session",
-  "当前无选中会话": "No session selected",
-  "当前有会话正在运行，消息已排队，将在其完成后自动执行": "Another session is running; your message is queued and will run automatically when it finishes",
   "微信": "WeChat",
   "微信 Bot 服务未启动。请先到「设置 → 微信 Bot」扫码绑定并启动服务，再开启微信消息接收。": "The WeChat Bot service is not running. Go to Settings > WeChat Bot, scan to bind and start the service, then enable WeChat message receiving.",
   "微信消息开关：开启后微信 Bot 消息进入当前打开的会话；关闭后不再接收微信消息": "WeChat message switch: on = WeChat Bot messages flow into the currently open session; off = no longer receive WeChat messages",
@@ -790,7 +664,7 @@ const EN = {
   "语言 / Language": "Language",
   "界面语言": "UI Language",
   "切换后立即生效": "Applies immediately after switching",
-  // ===== finish reason（消息末尾状态标记）=====
+
   "本轮执行完成": "Turn completed",
   "达到 Token 上限": "Token limit reached",
   "工具调用": "Tool use",
@@ -798,7 +672,7 @@ const EN = {
   "执行出错": "Error",
   "未知状态": "Unknown",
 
-  // ===== skills.js（技能管理）=====
+
   "技能管理": "Skills",
   "技能商店": "Skill Store",
   "我的技能": "My Skills",
@@ -854,7 +728,7 @@ const EN = {
   "部分对话清除失败（": "Some sessions could not be cleared (",
   " 个），请重试": "), please retry",
   "已清除全部对话": "All sessions cleared",
-  // 决策输出模式（Choice / Bool / Score）
+
   "普通对话": "Normal chat",
   "决策·自动判断": "Decision · auto",
   "决策·选项选择": "Decision · choice",
@@ -874,20 +748,20 @@ const EN = {
   "决策输出暂不支持 PDF 分批处理，请切换为普通对话后重试": "Decision output does not support batched PDFs yet; switch to normal chat and retry",
   "决策结果 (原始 JSON)": "Decision result (raw JSON)",
   "模型未返回有效的 Choice / Bool / Score 决策结果，请重试或切换普通对话": "The model returned no valid Choice / Bool / Score decision result; retry or switch to normal chat",
-  // 推理强度（含「关闭」档）
+
   "关闭推理": "Off",
   "选「关闭」不启用模型思考（向支持该参数的模型发送 reasoning_effort: none）": "Pick Off to disable model reasoning (sends reasoning_effort: none to models that support it)",
 };
 
 let lang = "zh";
 
-/** @param {string} l */
+
 function normalize(l) {
   if (l === "en" || l === "zh") return l;
   return "zh";
 }
 
-/** @param {string} l @param {boolean} [persist] 是否写入 localStorage（默认 true；系统语言检测路径传 false，避免固化检测结果） */
+
 export function setLanguage(l, persist) {
   lang = normalize(l);
   if (persist !== false) {
@@ -900,9 +774,9 @@ export function getLanguage() {
   return lang;
 }
 
-// 检测系统语言：仅用于「用户从未显式选择」时的默认值。
-// WebView（WebView2 / WKWebView）的 navigator.language 跟随操作系统显示语言。
-/** @returns {"zh" | "en"} */
+
+
+
 export function detectSystemLanguage() {
   try {
     const navLang = String(navigator.language || (navigator.languages && navigator.languages[0]) || "").toLowerCase();
@@ -913,8 +787,8 @@ export function detectSystemLanguage() {
   }
 }
 
-// 同步语言优先级：显式设置（Settings.language）> localStorage > 系统语言检测。
-// 检测结果不写入 localStorage：用户从未显式选择时，每次启动跟随系统语言。
+
+
 export function syncLanguageFromSettings(settings) {
   let l = null;
   if (settings && settings.language) l = settings.language;
@@ -923,7 +797,7 @@ export function syncLanguageFromSettings(settings) {
   setLanguage(l);
 }
 
-/** @param {string} str @returns {string} */
+
 export function t(str) {
   if (lang === "zh") return str;
   if (str == null) return str;
@@ -931,8 +805,8 @@ export function t(str) {
   return v !== undefined ? v : str;
 }
 
-// 带变量替换：tV("下载失败: {err}", { err: e })
-/** @param {string} str @param {Object<string,string|number>|undefined} vars @returns {string} */
+
+
 export function tV(str, vars) {
   let out = t(str);
   if (vars) {
@@ -943,7 +817,7 @@ export function tV(str, vars) {
   return out;
 }
 
-// 将根节点下所有带 data-i18n 的元素文本替换为当前语言
+
 export function applyToDOM(root) {
   if (!root) return;
   const nodes = root.querySelectorAll ? root.querySelectorAll("[data-i18n]") : [];
@@ -958,11 +832,11 @@ export function applyToDOM(root) {
   });
 }
 
-// 挂到全局，供 index.html 壳层（非 ESM 上下文）使用
+
 if (typeof window !== "undefined") {
-  // 类型注释放宽：window.ADM 的形状由 types.d.ts 声明（含 showUpdateDialog 等），
-  // 这里只合并注入 i18n，运行时由 index.html 先定义 ADM 再被本模块增强
-  window.ADM = /** @type {any} */ (Object.assign(window.ADM || {}, {
+
+
+  window.ADM =  (Object.assign(window.ADM || {}, {
     i18n: { t, tV, setLanguage, getLanguage, syncLanguageFromSettings, applyToDOM },
   }));
 }

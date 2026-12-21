@@ -1,26 +1,20 @@
+use crate::common::error::AppError;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
-use crate::common::error::AppError;
 
 pub fn get_resource_dir(app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
-    let resource_dir = app
-        .path()
-        .resource_dir()
-        ?;
+    let resource_dir = app.path().resource_dir()?;
     Ok(resource_dir)
 }
 
 pub fn get_exe_dir() -> Result<PathBuf, AppError> {
-    std::env::current_exe()
-        ?
+    std::env::current_exe()?
         .parent()
         .ok_or(AppError::msg("无法获取可执行文件目录"))
         .map(|p| p.to_path_buf())
 }
 
 pub fn get_data_dir(app: Option<&tauri::AppHandle>) -> Result<PathBuf, AppError> {
-    // macOS / Linux：配置、模型、日志都写用户数据目录。Linux 不能写可执行文件目录——
-    // deb 装到 /usr/bin、AppImage 是只读挂载点，写进去必然失败
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if let Some(app_handle) = app {
         if let Ok(app_data_dir) = app_handle.path().app_data_dir() {
@@ -33,7 +27,6 @@ pub fn get_data_dir(app: Option<&tauri::AppHandle>) -> Result<PathBuf, AppError>
 }
 
 pub fn get_base_dir(app: Option<&tauri::AppHandle>) -> Result<PathBuf, AppError> {
-    // 同上：Linux 与 macOS 统一用用户数据目录（llamacpp / models 都建在这里）
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         if let Some(app_handle) = app {
@@ -118,5 +111,8 @@ pub fn get_llama_server_path(app: Option<&tauri::AppHandle>) -> Result<PathBuf, 
         return Ok(found);
     }
 
-    Err(AppError::msg(format!("未找到 llama-server 在目录: {:?}", llamacpp_dir)))
+    Err(AppError::msg(format!(
+        "未找到 llama-server 在目录: {:?}",
+        llamacpp_dir
+    )))
 }

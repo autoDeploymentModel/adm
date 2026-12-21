@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+
 """整理 ComfyUI 自带的官方工作流模板（镜像构建阶段运行）。
 
 做两件事：
@@ -29,7 +29,7 @@ GGUF = "qwen-image-2.1-Q4_K_M.gguf"
 TEXT_ENCODER = "qwen3vl_8b_int8_convrot.safetensors"
 VAE = "qwen_image_2.1_vae_bf16.safetensors"
 
-# 只保留这两个（Qwen-Image-2.1 文生图 / 图像编辑）
+
 KEEP_IDS = ("image_qwen_image_2_1_t2i", "image_qwen_image_2_1_image_edit")
 
 CORE_PACKAGE = "comfyui_workflow_templates_core"
@@ -42,7 +42,7 @@ BUNDLE_PACKAGES = {
     "media-assets-01": "comfyui_workflow_templates_media_assets_01",
     "media-assets-02": "comfyui_workflow_templates_media_assets_02",
 }
-# 与模板无关、但界面还要用的 JSON（模板分类 logo 索引）
+
 KEEP_EXTRA_JSON = ("index_logo.json",)
 
 NOTE_PREFIX = (
@@ -53,7 +53,7 @@ NOTE_PREFIX = (
 )
 
 
-# ===== 一、改写保留的模板 =====
+
 
 def iter_nodes(wf: "dict[str, Any]"):
     """遍历顶层节点与所有子图内的节点"""
@@ -149,7 +149,7 @@ def verify(wf) -> "str | None":
     return None
 
 
-# ===== 二、定位各 bundle 包 =====
+
 
 def find_site_packages(root: "Path | None") -> "Path | None":
     """返回 site-packages 目录（默认从已安装的模板包反查）"""
@@ -158,7 +158,7 @@ def find_site_packages(root: "Path | None") -> "Path | None":
     for pkg in (CORE_PACKAGE, JSON_PACKAGE, "comfyui_workflow_templates"):
         try:
             module = __import__(pkg)
-        except Exception:  # noqa: BLE001
+        except Exception:  
             continue
         if getattr(module, "__file__", None):
             return Path(module.__file__).parent.parent
@@ -169,7 +169,7 @@ def templates_dir(site_packages: Path, package: str) -> Path:
     return site_packages / package / "templates"
 
 
-# ===== 三、裁剪模板库（只留 KEEP_IDS） =====
+
 
 def prune(site_packages: Path) -> "tuple[int, int, list[dict[str, Any]]]":
     """按 manifest 裁剪模板库，返回 (删除文件数, 保留模板数, 保留条目)"""
@@ -185,7 +185,7 @@ def prune(site_packages: Path) -> "tuple[int, int, list[dict[str, Any]]]":
         print(f"[prepare-templates] 登记表里没有 Qwen-Image-2.1 模板（{len(entries)} 条），跳过裁剪")
         return 0, 0, []
 
-    # 保留清单：JSON 包按 <id>.json，媒体包按登记的资源文件名
+    
     keep: "dict[str, set[str]]" = {JSON_PACKAGE: {f"{e['id']}.json" for e in kept} | set(KEEP_EXTRA_JSON)}
     for entry in kept:
         package = BUNDLE_PACKAGES.get(str(entry.get("bundle") or ""))
@@ -202,7 +202,7 @@ def prune(site_packages: Path) -> "tuple[int, int, list[dict[str, Any]]]":
             continue
         names = keep.get(package, set())
         for f in sorted(d.iterdir()):
-            # 只删文件：logo/ 之类的子目录保留（index_logo.json 引用的品牌图标，共约 1MB）
+            
             if not f.is_file() or f.name in names or f.name.startswith("__"):
                 continue
             f.unlink()
@@ -232,12 +232,12 @@ def rewrite(site_packages: Path, entry: "dict[str, Any]") -> str:
 def selfcheck(site_packages: Path) -> "str | None":
     """用模板包自己的 API 复验：能列出的模板只剩保留项，且资源都能取到"""
     try:
-        from comfyui_workflow_templates import get_asset_path, iter_templates  # pyright: ignore[reportMissingImports]
-    except Exception:  # noqa: BLE001 - 本地 --root 测试时可能没装该包
+        from comfyui_workflow_templates import get_asset_path, iter_templates  
+    except Exception:  
         return None
     try:
         templates = list(iter_templates())
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  
         return f"列举模板失败：{exc}"
     ids = sorted(t.template_id for t in templates)
     if ids != sorted(KEEP_IDS):
@@ -246,7 +246,7 @@ def selfcheck(site_packages: Path) -> "str | None":
         for a in t.assets:
             try:
                 get_asset_path(t.template_id, a.filename)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  
                 return f"{t.template_id} 的资源 {a.filename} 无法解析：{exc}"
     return None
 

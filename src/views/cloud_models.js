@@ -1,40 +1,38 @@
-// 云端模型管理视图（hash 路由 #/cloud，底部导航「云端模型」，位于 Agent 右侧）
-// 从 Agent 设置弹窗独立成页：管理 admAgent.json 的 providers（OpenAI 兼容云端模型）。
-// 与 Agent 视图解耦：只依赖 Rust 命令与 agent_http_request，不依赖 agent.js 的 init 状态；
-// 增删改后会尽量把变更热同步进运行中的 admAgent 服务端（/config/* 触发配置重载）。
+
+
+
+
 import { t as _t } from "../i18n.js";
 import { friendlyError } from "./agent/error.js";
 import { escapeHtml, parseContextSize, slugifyProviderKey, getRequestReasoningEffort, $input } from "./agent/utils.js";
-import { api } from "./agent/api.js";
+import { api, invoke } from "./agent/api.js";
 import { loadSettings, patchSettings, toAgentSettingsView } from "../settings.js";
 
-const invoke = window.__adm_invoke;
 
-/**
- * @typedef {{ key: string, name: string, base_url: string, api_key: string,
- *             context_window: number, model_id: string, supports_images: boolean,
- *             can_reason: boolean }} CloudProvider
- */
+
+
+
+
 
 const state = {
-  /** @type {CloudProvider[]} */
+
   providers: [],
-  /** @type {any} /v1/settings 快照兼容视图（判断当前激活的 provider） */
+
   settings: null,
-  /** @type {string|null} 非 null = 修改模式，值为正在编辑的 provider key */
+
   editingKey: null,
-  /** 数据版本号：切走页面后迟到的响应直接丢弃 */
+
   seq: 0,
-  /** 模型ID 候选请求序号（并发拉取丢弃旧响应） */
+
   fetchSeq: 0,
   lastFetchSig: "",
-  /** @type {number|null} 保存成功后延迟关闭弹窗的定时器 */
+
   closeTimer: null,
-  /** @type {string} 列表加载失败的错误文案（空串 = 正常）。失败时不能拿空列表冒充「暂无云端模型」 */
+
   loadError: "",
 };
 
-/** @type {number|null} */
+
 let toastTimer = null;
 
 const template = `
@@ -358,7 +356,7 @@ const template = `
     <button class="cloud-add-btn" id="cloud-add-btn">+ ${_t("添加云端模型")}</button>
   </div>
 
-  <!-- 添加/修改弹窗（标题与提交按钮文案按模式切换） -->
+  
   <div class="cloud-dialog-overlay" id="cloud-model-overlay">
     <div class="cloud-dialog">
       <div class="cloud-dialog-header">
@@ -386,7 +384,7 @@ const template = `
     </div>
   </div>
 
-  <!-- 删除确认弹窗（Tauri WebView 中原生 confirm() 不可用） -->
+  
   <div class="cloud-dialog-overlay" id="cloud-confirm-overlay">
     <div class="cloud-dialog" style="width:400px;">
       <div class="cloud-dialog-header">
@@ -407,11 +405,11 @@ const template = `
 </div>
 `;
 
-// ===== 页面级提示 =====
-/**
- * @param {string} text
- * @param {boolean} [isError]
- */
+
+
+
+
+
 function showToast(text, isError) {
   var el = document.getElementById("cloud-toast");
   if (!el) return;
@@ -425,7 +423,7 @@ function showToast(text, isError) {
   }, 3000);
 }
 
-// ===== 数据加载 =====
+
 async function load() {
   var seq = ++state.seq;
   var res = await Promise.allSettled([
@@ -437,8 +435,8 @@ async function load() {
     state.providers = res[0].value;
     state.loadError = "";
   } else {
-    // 读取失败时清空列表并登记错误态：若沿用上一次（或空的）列表，页面会显示
-    // 「暂无云端模型」与真实状态不符，用户可能重复添加、同名 slug 直接覆盖已有 provider
+
+
     state.providers = [];
     state.loadError = res[0].status === "rejected"
       ? friendlyError(res[0].reason, { prefix: "加载云端模型失败: " })
@@ -448,7 +446,7 @@ async function load() {
     ? toAgentSettingsView(res[1].value)
     : null;
   renderList();
-  // 从模型下拉带 ?add=1 直接打开弹窗时，列表晚于弹窗返回：补一次键冲突提示
+
   var overlay = document.getElementById("cloud-model-overlay");
   if (overlay && overlay.classList.contains("show")) updateKeyHint();
 }
@@ -456,7 +454,7 @@ async function load() {
 async function refreshProviders() {
   try {
     state.providers = await invoke("list_cloud_providers");
-    // 增删改后的刷新成功即视为数据可用：清掉之前的加载失败态，避免错误横幅盖住新列表
+
     state.loadError = "";
   } catch (e) {
     console.warn("[cloud] 刷新云端模型列表失败:", e);
@@ -464,7 +462,7 @@ async function refreshProviders() {
   renderList();
 }
 
-// ===== 列表渲染 =====
+
 function renderList() {
   var container = document.getElementById("cloud-provider-list");
   if (!container) return;
@@ -517,10 +515,10 @@ function renderList() {
   });
 }
 
-// 加载失败态：显示真实错误 + 重试入口（用 DOM 构建，错误文案走 textContent 防注入）
-/**
- * @param {HTMLElement} container
- */
+
+
+
+
 function renderLoadError(container) {
   var box = document.createElement("div");
   box.className = "cloud-provider-error";
@@ -540,7 +538,7 @@ function renderLoadError(container) {
   container.appendChild(box);
 }
 
-/** 组装 agent.model PATCH（保留当前推理强度/采样温度） */
+
 function currentModelPatch(provider, modelId) {
   var cfg = { provider: provider, model: modelId };
   if (state.settings) {
@@ -550,12 +548,12 @@ function currentModelPatch(provider, modelId) {
   return cfg;
 }
 
-// 删除的正是当前使用的 provider：切回本地模型，避免 active model 悬空导致
-// /agent/update 报 "active model provider not configured"、后续 /agent/init 失败。
-// PATCH /v1/settings 由服务端写 model 并重载各 workspace。
-/**
- * @param {string} key
- */
+
+
+
+
+
+
 async function deactivateIfActive(key) {
   var active = (state.settings && state.settings.agent_default_provider) || "local";
   if (!(active === key || active.indexOf(key + "/") === 0)) return;
@@ -567,12 +565,12 @@ async function deactivateIfActive(key) {
   }
 }
 
-// ===== 添加/修改弹窗 =====
-// 把 token 数格式化成上下文输入框接受的写法（与 parseContextSize 互逆）
-/**
- * @param {number} n
- * @returns {string}
- */
+
+
+
+
+
+
 function formatCtxInput(n) {
   if (!n) return "";
   if (n % 1000000 === 0) return (n / 1000000) + "M";
@@ -580,9 +578,9 @@ function formatCtxInput(n) {
   return String(n);
 }
 
-/**
- * @param {boolean} isEdit
- */
+
+
+
 function setDialogMode(isEdit) {
   var title = document.getElementById("cloud-model-title");
   var submit = document.getElementById("cloud-model-submit");
@@ -603,7 +601,7 @@ function clearForm() {
 }
 
 function openAddDialog() {
-  // 从修改模式切回添加模式时清空回填的旧值，避免误把旧模型参数当新模型提交
+
   if (state.editingKey !== null) {
     state.editingKey = null;
     clearForm();
@@ -614,9 +612,9 @@ function openAddDialog() {
   updateKeyHint();
 }
 
-/**
- * @param {CloudProvider} p
- */
+
+
+
 function openEditDialog(p) {
   state.editingKey = p.key;
   $input("cloud-model-baseurl").value = p.base_url || "";
@@ -636,13 +634,13 @@ function closeDialog() {
   document.getElementById("cloud-model-overlay").classList.remove("show");
 }
 
-// 名称 → providers 键的实时提示。键由「模型名称」派生（留空取模型ID，与 Rust 侧
-// slugify_provider_key 一致），只在添加时计算一次；slug 后相同的名称会命中同一个键、
-// 后加的静默覆盖先加的，所以在输入阶段就把派生结果显示出来并在冲突时标红。
+
+
+
 function updateKeyHint() {
   var el = document.getElementById("cloud-model-key-hint");
   if (!el) return;
-  // 修改模式：键是既有的，不随名称变化（update_cloud_provider 按原键替换）
+
   if (state.editingKey !== null) {
     el.textContent = _t("配置键（不随名称改变）：") + state.editingKey;
     el.style.color = "";
@@ -664,7 +662,7 @@ function updateKeyHint() {
   }
 }
 
-// ===== 模型ID 候选（OpenAI 兼容 /models，走 Rust 侧请求避开 CORS） =====
+
 function clearModelIdOptions() {
   state.fetchSeq++;
   var dl = document.getElementById("cloud-model-modelid-options");
@@ -674,10 +672,10 @@ function clearModelIdOptions() {
   if (msgEl) { msgEl.textContent = ""; msgEl.style.color = ""; }
 }
 
-/**
- * @param {string} text
- * @param {string} [color]
- */
+
+
+
+
 function fetchModelsMsg(text, color) {
   var el = document.getElementById("cloud-model-fetch-msg");
   if (!el) return;
@@ -685,13 +683,13 @@ function fetchModelsMsg(text, color) {
   el.style.color = color || "";
 }
 
-// 请求 {base}/models 并返回模型 ID 数组。走 Rust（`probe_models_endpoint`，10s 超时）：
-// WebView 页面源是 http://tauri.localhost，服务商普遍不返回 CORS 头，前端直连会被拦。
-/**
- * @param {string} base
- * @param {string} key
- * @returns {Promise<string[]>}
- */
+
+
+
+
+
+
+
 function probeModels(base, key) {
   return invoke("probe_models_endpoint", { baseUrl: base, apiKey: key || "" });
 }
@@ -709,7 +707,7 @@ async function fetchModelIds() {
   fetchModelsMsg(_t("正在获取模型列表…"), "var(--c-text-2)");
   try {
     var ids = await probeModels(base, key);
-    if (seq !== state.fetchSeq) return; // 已有更新的请求，丢弃旧响应
+    if (seq !== state.fetchSeq) return;
     dl.innerHTML = "";
     (ids || []).forEach(function(id) {
       if (!id) return;
@@ -730,10 +728,10 @@ async function fetchModelIds() {
   }
 }
 
-/**
- * @param {string} text
- * @param {boolean} isError
- */
+
+
+
+
 function addModelMsg(text, isError) {
   var el = document.getElementById("cloud-model-msg");
   if (!el) return;
@@ -758,15 +756,15 @@ async function submitModel() {
   var apiKey = $input("cloud-model-apikey").value.trim();
   var ctx = parseContextSize($input("cloud-model-ctx").value) || 256000;
   var supportsImages = $input("cloud-model-images").checked;
-  // 思考模式不再单独勾选：云端模型一律按支持思考写入（can_reason=true）
+
 
   if (!modelId || !baseUrl || !apiKey) {
     addModelMsg(_t("请填写模型ID、API地址和密钥"), true);
     return;
   }
 
-  // 提交前校验 API 地址与密钥：请求 {base}/models，不通过则阻止写入（新增/修改均校验）。
-  // 走 Rust 侧（`probe_models_endpoint`，10s 超时）：前端直连会被 CORS 拦成假报错。
+
+
   var probeBase = baseUrl.replace(/\/+$/, "");
   addModelMsg(_t("正在校验 API 地址与密钥…"), false);
   try {
@@ -779,10 +777,10 @@ async function submitModel() {
 
   var editingKey = state.editingKey;
 
-  // 新增时先查键冲突：providers 是对象，slug 后同名的两个名称会指向同一个键，
-  // 后加的会静默覆盖先加的（Rust 侧 add_cloud_provider 直接 providers[key] = ...），
-  // 表现为「加完发现没保存成功」。此处拦下并提示改名或先删除已有条目；
-  // 修改模式按原键替换、不会碰其它条目，无需校验。
+
+
+
+
   if (editingKey === null) {
     var derivedKey = slugifyProviderKey(name);
     var clash = state.providers.some(function(p) { return p && p.key === derivedKey; });
@@ -793,7 +791,7 @@ async function submitModel() {
     }
   }
 
-  // 修改模式：按原 key 替换全部参数（key 不变，不产生孤儿条目）
+
   if (editingKey) {
     try {
       await invoke("update_cloud_provider", {
@@ -801,7 +799,7 @@ async function submitModel() {
         input: { name: name, base_url: baseUrl, api_key: apiKey, context_window: ctx, model_id: modelId, supports_images: supportsImages, can_reason: true }
       });
       await refreshProviders();
-      // 改的正是当前激活的 provider：PATCH /v1/settings agent.model 以新 model id 重载
+
       var active = (state.settings && state.settings.agent_default_provider) || "local";
       if (active === editingKey || active.indexOf(editingKey + "/") === 0) {
         await patchSettings({ agent: { model: currentModelPatch(editingKey, modelId) } });
@@ -831,13 +829,13 @@ async function submitModel() {
   }
 }
 
-// ===== 删除 =====
-/** @type {CloudProvider|null} */
+
+
 let pendingDelete = null;
 
-/**
- * @param {CloudProvider} p
- */
+
+
+
 function askDelete(p) {
   pendingDelete = p;
   var text = document.getElementById("cloud-confirm-text");
@@ -865,18 +863,18 @@ async function doDelete() {
   }
 }
 
-// ===== 生命周期 =====
+
 function bindEvents() {
   document.getElementById("cloud-add-btn").addEventListener("click", openAddDialog);
   document.getElementById("cloud-model-close").addEventListener("click", closeDialog);
   document.getElementById("cloud-model-submit").addEventListener("click", submitModel);
-  // 弹窗只能通过标题栏「✕」关闭：不绑定遮罩点击关闭，避免填表时误点半透明背景丢失已输入内容
-  // 名称/模型ID 输入时同步展示派生出的 providers 键（同名冲突标红，避免静默覆盖）
+
+
   ["cloud-model-name", "cloud-model-modelid"].forEach(function(id) {
     var el = document.getElementById(id);
     if (el) el.addEventListener("input", updateKeyHint);
   });
-  // baseurl/apikey 变化时拉取 /models 候选列表（datalist）
+
   ["cloud-model-baseurl", "cloud-model-apikey"].forEach(function(id) {
     var el = document.getElementById(id);
     if (el) el.addEventListener("change", fetchModelIds);
@@ -888,20 +886,20 @@ function bindEvents() {
 
 export default {
   template,
-  /**
-   * @param {HTMLElement} root
-   * @param {Record<string, string>} [params]
-   */
+
+
+
+
   mount(root, params) {
     root.innerHTML = template;
     state.editingKey = null;
     bindEvents();
     load();
-    // Agent 模型下拉的「+ 添加云端模型」入口带 ?add=1 跳转过来：自动打开添加弹窗
+
     if (params && params.add === "1") openAddDialog();
   },
   unmount() {
-    // 作废在途请求与定时器，避免响应回来后操作已销毁的 DOM
+
     state.seq++;
     state.fetchSeq++;
     if (state.closeTimer !== null) { clearTimeout(state.closeTimer); state.closeTimer = null; }

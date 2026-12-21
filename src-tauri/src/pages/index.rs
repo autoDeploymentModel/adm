@@ -1,17 +1,13 @@
-// index.html 对应逻辑（硬件信息、全局更新）
-
-use crate::common::*;
 use crate::app_state::AppState;
+use crate::bail;
 use crate::common::config;
 use crate::common::utils::archive;
-use crate::common::utils::platform;
 use crate::common::utils::download::download_with_resume;
+use crate::common::utils::platform;
+use crate::common::*;
 use crate::pages::settings::get_llamacpp_version;
-use crate::bail;
 
 use tauri::Emitter;
-
-// ===== 辅助函数 =====
 
 #[cfg(target_os = "windows")]
 fn extract_nvidia_series(gpu_name: &str) -> Option<u32> {
@@ -28,7 +24,10 @@ fn extract_nvidia_series(gpu_name: &str) -> Option<u32> {
         return None;
     }
     let remaining = &gpu_name[search_from..];
-    let num_str: String = remaining.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let num_str: String = remaining
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
     if num_str.is_empty() {
         return None;
     }
@@ -40,29 +39,21 @@ fn extract_nvidia_series(gpu_name: &str) -> Option<u32> {
     }
 }
 
-/// llama-server（x64）启动时必须能加载的 VC++ 2015-2022 运行库核心 DLL。
-/// vcruntime140_1.dll 是 VS2019(14.20) 才引入的，只用注册表或只查 vcruntime140.dll
-/// 会把仅装过 2015/2017 旧版运行库的机器误判为“已安装”，随后拉起 llama-server 时
-/// 依然弹出系统错误框（找不到 VCRUNTIME140_1.dll）。
 #[cfg(target_os = "windows")]
 const VC_RUNTIME_DLLS: [&str; 3] = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"];
 
-/// 判定 VC++ 运行库是否可满足 llama-server 启动。
-/// 按 Windows 加载器顺序检查：先找可执行文件同目录（应用级部署的 DLLs），
-/// 再找 System32（官方安装包的落点）；三个 DLL 全部命中才算安装完整。
 #[cfg(target_os = "windows")]
 pub fn check_vc_redist_installed(app_local_dir: Option<&std::path::Path>) -> bool {
-    let dirs: Vec<std::path::PathBuf> = std::iter::once(std::path::PathBuf::from(r"C:\Windows\System32"))
-        .chain(app_local_dir.map(|dir| dir.to_path_buf()))
-        .collect();
+    let dirs: Vec<std::path::PathBuf> =
+        std::iter::once(std::path::PathBuf::from(r"C:\Windows\System32"))
+            .chain(app_local_dir.map(|dir| dir.to_path_buf()))
+            .collect();
 
     VC_RUNTIME_DLLS
         .iter()
         .all(|dll| dirs.iter().any(|dir| dir.join(dll).is_file()))
 }
 
-/// Linux：加载器能否找到 libvulkan.so.1。优先问 ldconfig（与进程 dlopen 的实际搜索一致），
-/// ldconfig 不可用的精简环境再退回常见库目录探测。GUI 启动时 PATH 常缺 /sbin，故先试绝对路径。
 #[cfg(target_os = "linux")]
 fn vulkan_loader_present() -> bool {
     for ldconfig in ["/sbin/ldconfig", "/usr/sbin/ldconfig", "ldconfig"] {
@@ -82,11 +73,8 @@ fn vulkan_loader_present() -> bool {
     CANDIDATES.iter().any(|p| std::path::Path::new(p).exists())
 }
 
-/// 是否装了显卡 Vulkan 驱动（ICD json）。只看 loader 不够：只有运行库没有驱动时
-/// llama.cpp 依然枚举不到设备，必须一并检查。
 #[cfg(target_os = "linux")]
 fn vulkan_icd_present() -> bool {
-    // VK_ICD_FILENAMES / VK_DRIVER_FILES 指向的驱动目录不受标准目录限制，显式设置时视为已配置
     if [
         std::env::var("VK_ICD_FILENAMES"),
         std::env::var("VK_DRIVER_FILES"),
@@ -107,20 +95,14 @@ fn vulkan_icd_present() -> bool {
     dirs.iter().any(|dir| {
         std::fs::read_dir(dir)
             .map(|entries| {
-                entries.flatten().any(|e| {
-                    e.path().extension().and_then(|ext| ext.to_str()) == Some("json")
-                })
+                entries
+                    .flatten()
+                    .any(|e| e.path().extension().and_then(|ext| ext.to_str()) == Some("json"))
             })
             .unwrap_or(false)
     })
 }
 
-/// llama.cpp 运行库预检（linux 侧对应 Windows 的 check_vc_redist_installed）。
-/// 返回 Some(原因) = 需要提示用户，None = 无需提示。
-///
-/// 与 Windows 的 VC++ 预检不同，这里**只提示不阻断**：Vulkan 缺失只影响 GPU 加速，
-/// llama.cpp 仍可用 CPU 推理；但 Linux 只分发 Vulkan 构建（见 get_llamacpp_download_url），
-/// 所以用户必须知道「下的这个包在本机跑不了 GPU」，否则只能从 llama-server 原始 stderr 里猜。
 pub fn llamacpp_runtime_warning() -> Option<String> {
     #[cfg(target_os = "linux")]
     {
@@ -147,8 +129,6 @@ pub fn llamacpp_runtime_warning() -> Option<String> {
     }
 }
 
-/// llama-server.exe 实际所在目录（应用级 DLL 的搜索位置）；未安装时退回 llamacpp 根目录。
-/// 压缩包可能把二进制解压进子目录，只有取到 exe 所在目录才能与加载器搜索位置对齐。
 #[cfg(target_os = "windows")]
 fn llama_server_dir(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
     let dir = config::get_llamacpp_dir(Some(app)).ok()?;
@@ -175,10 +155,11 @@ fn detect_hardware_for_llamacpp() -> HardwareDetectResult {
 
     #[cfg(target_os = "windows")]
     {
-        // 使用 PowerShell Get-CimInstance 替代已弃用的 wmic
         if let Ok(output) = platform::create_hidden_command("powershell")
             .args([
-                "-NoProfile", "-NonInteractive", "-Command",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
                 "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name",
             ])
             .output()
@@ -258,42 +239,29 @@ fn detect_hardware_for_llamacpp() -> HardwareDetectResult {
 
 fn get_llamacpp_download_url(hardware: &HardwareDetectResult) -> Result<String, AppError> {
     match hardware.os.as_str() {
-        "macos" => {
-            Ok("https://adm.tuduoduo.top/llamacpp/macos.tar.gz".to_string())
-        }
-        "linux" => {
-            // Linux 只提供 Vulkan 构建：一张包同时覆盖 NVIDIA / AMD / Intel
-            // （CUDA 构建需另配 CUDA 运行库，暂不单独分发）
-            Ok("https://adm.tuduoduo.top/llamacpp/ubuntu-vulkan.tar.gz".to_string())
-        }
-        "windows" => {
-            match hardware.gpu_vendor.as_deref() {
-                Some("nvidia") => {
-                    Ok("https://adm.tuduoduo.top/llamacpp/windows-CUDA12.zip".to_string())
-                }
-                Some("amd") => {
-                    Ok("https://adm.tuduoduo.top/llamacpp/vulkan.zip".to_string())
-                }
-                Some("intel") => {
-                    Ok("https://adm.tuduoduo.top/llamacpp/vulkan.zip".to_string())
-                }
-                Some(other) => {
-                    eprintln!("[WARN] 不支持的显卡型号: {}，将使用 Vulkan 版本", other);
-                    Ok("https://adm.tuduoduo.top/llamacpp/vulkan.zip".to_string())
-                }
-                None => {
-                    eprintln!("[WARN] 未检测到支持的显卡，将使用 Vulkan 版本");
-                    Ok("https://adm.tuduoduo.top/llamacpp/vulkan.zip".to_string())
-                }
+        "macos" => Ok("https://adm.tuduoduo.top/llamacpp/macos.tar.gz".to_string()),
+        "linux" => Ok("https://adm.tuduoduo.top/llamacpp/ubuntu-vulkan.tar.gz".to_string()),
+        "windows" => match hardware.gpu_vendor.as_deref() {
+            Some("nvidia") => {
+                Ok("https://adm.tuduoduo.top/llamacpp/windows-CUDA12.zip".to_string())
             }
-        }
+            Some("amd") => Ok("https://adm.tuduoduo.top/llamacpp/vulkan.zip".to_string()),
+            Some("intel") => Ok("https://adm.tuduoduo.top/llamacpp/vulkan.zip".to_string()),
+            Some(other) => {
+                eprintln!("[WARN] 不支持的显卡型号: {}，将使用 Vulkan 版本", other);
+                Ok("https://adm.tuduoduo.top/llamacpp/vulkan.zip".to_string())
+            }
+            None => {
+                eprintln!("[WARN] 未检测到支持的显卡，将使用 Vulkan 版本");
+                Ok("https://adm.tuduoduo.top/llamacpp/vulkan.zip".to_string())
+            }
+        },
         other => {
             bail!("不支持的操作系统: {}，当前仅支持 Windows 和 macOS", other)
         }
     }
 }
 
-/// 简单解析 semver 版本号 "x.y.z" 并比较
 fn compare_versions(current: &str, remote: &str) -> std::cmp::Ordering {
     let parse_version = |v: &str| -> Vec<u32> {
         v.trim()
@@ -318,10 +286,6 @@ fn compare_versions(current: &str, remote: &str) -> std::cmp::Ordering {
     std::cmp::Ordering::Equal
 }
 
-// ===== Tauri Command =====
-
-/// 拉取远程更新清单 update.json（15s 超时）。
-/// 供 check_update 与 admAgent 版本检查共用。
 pub(crate) async fn fetch_update_info() -> Result<UpdateInfo, AppError> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
@@ -358,10 +322,7 @@ pub async fn get_system_info(state: tauri::State<'_, AppState>) -> Result<System
     let cpu_logical_cores = sys.cpus().len();
 
     let gpus = platform::get_gpu_devices();
-    // 枚举到显卡时以逐卡结果为准（nvidia-smi 显存准确、多卡求和正确、虚拟显示驱动已过滤）。
-    // macOS 例外：Apple Silicon 显存即共享内存，total_vram 保持等于总内存的约定（前端据此识别统一内存）。
-    // 这里不能退回 get_gpu_info()：它内部还会再跑一次 system_profiler（耗时数秒且无缓存），
-    // 首屏就会把 system_profiler 执行两遍；改为复用上面已缓存的逐卡结果。
+
     #[cfg(target_os = "macos")]
     let (total_vram, used_vram, has_gpu) = if gpus.is_empty() {
         platform::get_gpu_info()
@@ -394,11 +355,16 @@ pub async fn get_system_info(state: tauri::State<'_, AppState>) -> Result<System
 
 #[tauri::command]
 pub async fn check_update(app: tauri::AppHandle) -> Result<UpdateCheckResult, AppError> {
-    let current_version = app.config().version.clone().unwrap_or_else(|| "0.0.0".to_string());
+    let current_version = app
+        .config()
+        .version
+        .clone()
+        .unwrap_or_else(|| "0.0.0".to_string());
 
     let update_info = fetch_update_info().await?;
 
-    let has_update = compare_versions(&current_version, &update_info.version) == std::cmp::Ordering::Less;
+    let has_update =
+        compare_versions(&current_version, &update_info.version) == std::cmp::Ordering::Less;
 
     let download_url;
     let changelog_url;
@@ -417,7 +383,6 @@ pub async fn check_update(app: tauri::AppHandle) -> Result<UpdateCheckResult, Ap
 
     #[cfg(target_os = "linux")]
     {
-        // update.json 未提供 linux 字段时退化为「只提示版本、不显示下载按钮」（前端已处理空地址）
         download_url = update_info.linux.as_ref().map(|p| p.app_url.clone());
         changelog_url = update_info.linux.as_ref().map(|p| p.content.clone());
     }
@@ -428,14 +393,12 @@ pub async fn check_update(app: tauri::AppHandle) -> Result<UpdateCheckResult, Ap
         changelog_url = None;
     }
 
-    // 远程版本号直接使用
     let llamacpp_remote_version = update_info.llamacpp_version.clone();
     let mut llamacpp_local_version: Option<String> = None;
     let mut llamacpp_needs_update = false;
     let mut llamacpp_download_url: Option<String> = None;
 
     if let Some(ref remote_ver) = llamacpp_remote_version {
-        // 第一步：直接检查 llama-server 二进制文件是否存在
         let llamacpp_dir = config::get_llamacpp_dir(Some(&app));
         let binary_exists = llamacpp_dir
             .as_ref()
@@ -443,14 +406,12 @@ pub async fn check_update(app: tauri::AppHandle) -> Result<UpdateCheckResult, Ap
             .unwrap_or(false);
 
         if !binary_exists {
-            // 二进制文件不存在，需要下载
             llamacpp_needs_update = true;
             let hardware = detect_hardware_for_llamacpp();
             if let Ok(url) = get_llamacpp_download_url(&hardware) {
                 llamacpp_download_url = Some(url);
             }
         } else {
-            // 第二步：二进制存在，尝试获取版本号进行对比
             match get_llamacpp_version(app.clone()).await {
                 Ok(local_ver) => {
                     llamacpp_local_version = Some(local_ver.clone());
@@ -463,8 +424,6 @@ pub async fn check_update(app: tauri::AppHandle) -> Result<UpdateCheckResult, Ap
                     }
                 }
                 Err(_) => {
-                    // 二进制存在但版本号获取/解析失败（例如输出格式差异）
-                    // 仍然认为已安装，不触发下载，设版本号为 unknown
                     llamacpp_local_version = Some("unknown".to_string());
                 }
             }
@@ -490,8 +449,6 @@ pub async fn check_update(app: tauri::AppHandle) -> Result<UpdateCheckResult, Ap
     })
 }
 
-/// 独立的 VC++ 运行库检测：不走网络，启动检测、安装后复验、启动模型前预检都走这里。
-/// 与 check_update 分开，避免网络不可用时检测结果一并丢失（用户仍会被弹系统错误框）。
 #[tauri::command]
 pub fn check_vc_redist(app: tauri::AppHandle) -> bool {
     #[cfg(target_os = "windows")]
@@ -505,18 +462,11 @@ pub fn check_vc_redist(app: tauri::AppHandle) -> bool {
     }
 }
 
-/// 独立的 llama.cpp 运行库提示（linux：Vulkan 运行库/驱动；其它平台恒为 None）。
-/// 同样不走网络，装 llamacpp 的弹窗在开始下载前调用它，把「本机跑不了 GPU」提前讲清楚。
 #[tauri::command]
 pub fn check_llamacpp_runtime() -> Option<String> {
     llamacpp_runtime_warning()
 }
 
-// ===== 应用自身更新（静默下载安装包 → 提示升级）=====
-
-/// 更新包存放目录：与 llamacpp 的临时目录分开，安装包长期保留，
-/// 用户「稍后再说」后重启应用仍能直接提示升级（无需重新下载）。
-/// 统一放用户数据目录而非 exe 目录：Windows 装在 Program Files 下时那里不可写。
 fn app_update_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, AppError> {
     use tauri::Manager;
     let dir = match app.path().app_data_dir() {
@@ -527,9 +477,6 @@ fn app_update_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, AppError
     Ok(dir)
 }
 
-/// 安装包落盘文件名：`ADM-<版本>-<URL 文件名>`。
-/// 必须带版本号——下载地址不带版本号时，若沿用同名文件会被断点续传逻辑
-/// 误判为"已下载完成"，导致用户升级到的还是上一个版本。
 fn app_update_file_name(url: &str, version: &str) -> String {
     let raw = url
         .split(['?', '#'])
@@ -544,8 +491,6 @@ fn app_update_file_name(url: &str, version: &str) -> String {
         .collect();
     let cleaned = cleaned.trim_matches('.');
 
-    // 版本号同样来自远端 update.json，必须走同一套白名单：Path::join 不做归一化，
-    // 含路径分隔符或 '..' 的版本号会拼出更新目录之外的路径
     let version_filtered: String = version
         .trim()
         .trim_start_matches('v')
@@ -566,9 +511,6 @@ fn app_update_file_name(url: &str, version: &str) -> String {
     }
 }
 
-/// Linux：AppImage / deb 需要可执行位才能被直接拉起。
-/// 新下载完成与"上次已下载好"两条成功路径都要走一遍——若上次会话在 `.part`
-/// 重命名与 chmod 之间被杀，之后就只剩早退路径，安装包永远补不上可执行位。
 #[cfg(target_os = "linux")]
 fn ensure_installer_executable(path: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt;
@@ -582,9 +524,6 @@ fn ensure_installer_executable(path: &std::path::Path) {
 #[cfg(not(target_os = "linux"))]
 fn ensure_installer_executable(_path: &std::path::Path) {}
 
-/// 静默下载应用安装包到本地（更新下载地址由 update.json 下发）。
-/// 前端启动时后台调用：不弹窗、不阻塞界面，完成后由前端提示用户升级。
-/// 已下载过（同名文件存在）时立即返回，实现"重启后无需重新下载直接提示"。
 #[tauri::command]
 pub async fn download_app_update(
     app: tauri::AppHandle,
@@ -601,7 +540,6 @@ pub async fn download_app_update(
     let final_path = dir.join(&file_name);
     let part_path = dir.join(format!("{}.part", file_name));
 
-    // 清掉其它版本的残留安装包（每个版本只留当前一个文件，避免磁盘越攒越多）
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -632,21 +570,26 @@ pub async fn download_app_update(
 
     emit("downloading", 0);
 
-    // 安装包体积较大且可能走慢速网络，超时放宽到 30 分钟
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(1800))
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
 
     let app_progress = app.clone();
-    download_with_resume(&client, &url, &final_path, &part_path, |progress, _downloaded, _total| {
-        app_progress
-            .emit(
-                "app-update-progress",
-                serde_json::json!({ "status": "downloading", "progress": progress }),
-            )
-            .ok();
-    })
+    download_with_resume(
+        &client,
+        &url,
+        &final_path,
+        &part_path,
+        |progress, _downloaded, _total| {
+            app_progress
+                .emit(
+                    "app-update-progress",
+                    serde_json::json!({ "status": "downloading", "progress": progress }),
+                )
+                .ok();
+        },
+    )
     .await?;
 
     ensure_installer_executable(&final_path);
@@ -655,9 +598,6 @@ pub async fn download_app_update(
     Ok(final_path.to_string_lossy().to_string())
 }
 
-/// 是否为 deb 包（Linux 分发形态之一）。
-/// deb 不能直接执行（exec 会返回 ENOEXEC），必须交给包管理器提权安装。
-/// 不加 cfg 限制是为了在任意平台的单测里都能验证扩展名判定。
 #[cfg(any(target_os = "linux", test))]
 fn is_deb_installer_path(path: &std::path::Path) -> bool {
     path.extension()
@@ -666,16 +606,11 @@ fn is_deb_installer_path(path: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
-/// 拉起下载好的安装包，随后清理子进程并退出本进程——安装程序需要覆盖
-/// 正在运行的可执行文件，ADM 必须先退出。（清理逻辑与托盘「退出」共用）
-///
-/// Linux 的 deb 例外：它由包管理器安装，必须先等出结果（失败时要把原因告诉
-/// 用户，而不是先退出再让升级无声失败），故整体放在阻塞线程里执行。
 #[tauri::command]
 pub async fn install_app_update(app: tauri::AppHandle, path: String) -> Result<(), AppError> {
     let dir = app_update_dir(&app)?;
     let dir_real = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
-    // 只允许运行更新目录内下载下来的安装包：路径由前端透传，不能变成任意可执行文件的启动器
+
     let installer = std::fs::canonicalize(&path)
         .map_err(|_| AppError::msg("安装包不存在或已被删除，请重新下载"))?;
     if !installer.starts_with(&dir_real) {
@@ -698,8 +633,7 @@ pub async fn install_app_update(app: tauri::AppHandle, path: String) -> Result<(
 #[cfg(target_os = "windows")]
 fn launch_installer(path: &std::path::Path) -> Result<(), AppError> {
     use std::os::windows::process::CommandExt;
-    // 新进程组 + 不挂控制台：否则 ADM 一退出，安装向导可能被一并带走。
-    // BREAKAWAY 让安装程序脱离 ADM 所在的 Job（部分环境不允许，失败则退回普通启动）
+
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
@@ -720,7 +654,6 @@ fn launch_installer(path: &std::path::Path) -> Result<(), AppError> {
 
 #[cfg(target_os = "macos")]
 fn launch_installer(path: &std::path::Path) -> Result<(), AppError> {
-    // DMG 交给系统挂载打开，用户在挂载窗口里把 ADM 拖进「应用程序」完成覆盖
     let mut cmd = std::process::Command::new("open");
     cmd.arg(path);
     platform::spawn_detached(&mut cmd)
@@ -734,10 +667,8 @@ fn launch_installer(path: &std::path::Path) -> Result<(), AppError> {
         return install_deb_package(path);
     }
 
-    // AppImage / .run 等自解压包：补可执行位后直接拉起
     ensure_installer_executable(path);
-    // 当前进程本身就跑在 AppImage 里时（$APPIMAGE），必须先用新包覆盖该文件：
-    // 直接跑下载目录里的新包只会再开一个实例，旧文件始终没被升级
+
     if let Some(current) = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from) {
         if current.as_path() != path {
             replace_appimage(&current, path)?;
@@ -750,13 +681,15 @@ fn launch_installer(path: &std::path::Path) -> Result<(), AppError> {
 #[cfg(target_os = "linux")]
 fn spawn_installer(path: &std::path::Path) -> Result<(), AppError> {
     let mut cmd = std::process::Command::new(path);
-    platform::spawn_detached(&mut cmd)
-        .map(|_| ())
-        .map_err(|e| AppError::msg(format!("启动安装包失败: {}（可手动执行：{}）", e, path.display())))
+    platform::spawn_detached(&mut cmd).map(|_| ()).map_err(|e| {
+        AppError::msg(format!(
+            "启动安装包失败: {}（可手动执行：{}）",
+            e,
+            path.display()
+        ))
+    })
 }
 
-/// 用新下载的 AppImage 覆盖当前正在运行的那个文件（临时文件 + rename，避免写坏原文件）。
-/// AppImage 运行时它是 FUSE 挂载的只读文件，但所在目录通常可写，替换不影响正在运行的进程。
 #[cfg(target_os = "linux")]
 fn replace_appimage(current: &std::path::Path, new_file: &std::path::Path) -> Result<(), AppError> {
     use std::os::unix::fs::PermissionsExt;
@@ -785,10 +718,6 @@ fn replace_appimage(current: &std::path::Path, new_file: &std::path::Path) -> Re
     })
 }
 
-/// deb 包：交给 apt 安装（能自动补依赖），用 pkexec 弹系统授权框提权——
-/// ADM 无 TTY，sudo 无法交互输入密码，只有 polkit 授权代理可用。
-/// 必须等出结果：安装失败（授权取消、依赖冲突）时保持应用运行并把原因显示给用户，
-/// 直接把文件当可执行文件拉起是行不通的（deb 不是可执行格式，exec 会 ENOEXEC）。
 #[cfg(target_os = "linux")]
 fn install_deb_package(path: &std::path::Path) -> Result<(), AppError> {
     let log_path = path.with_extension("install.log");
@@ -798,10 +727,6 @@ fn install_deb_package(path: &std::path::Path) -> Result<(), AppError> {
         .try_clone()
         .map_err(|e| AppError::msg(format!("创建安装日志失败: {}", e)))?;
 
-    // stdout/stderr 重定向到文件而非管道：安装过程只等退出码，不读管道，
-    // 用管道会因缓冲区写满把 apt 卡死
-    // --disable-internal-agent：只认桌面会话的 polkit 授权代理（图形密码框），
-    // 否则 pkexec 的内部文本代理会试图从 stdin 读密码——stdin 已置 null，会挂到超时
     let mut cmd = std::process::Command::new("pkexec");
     cmd.arg("--disable-internal-agent")
         .arg("env")
@@ -827,7 +752,6 @@ fn install_deb_package(path: &std::path::Path) -> Result<(), AppError> {
         }
     })?;
 
-    // 等安装结束（上限 10 分钟，超时按失败处理，避免弹窗一直挂着）
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
     let status = loop {
         match child.try_wait() {
@@ -860,7 +784,6 @@ fn install_deb_package(path: &std::path::Path) -> Result<(), AppError> {
     }
 }
 
-/// 读取日志文件末尾若干字符（安装失败时用于展示 apt 的真实原因）
 #[cfg(target_os = "linux")]
 fn read_log_tail(path: &std::path::Path, max_chars: usize) -> String {
     let Ok(text) = std::fs::read_to_string(path) else {
@@ -876,21 +799,20 @@ fn read_log_tail(path: &std::path::Path, max_chars: usize) -> String {
 }
 
 #[tauri::command]
-pub async fn download_and_extract_llamacpp(app: tauri::AppHandle, url: String) -> Result<(), AppError> {
+pub async fn download_and_extract_llamacpp(
+    app: tauri::AppHandle,
+    url: String,
+) -> Result<(), AppError> {
     install_llamacpp_from_url(app, url).await
 }
 
-/// 重新安装：先删除现有 llamacpp 目录，再按当前硬件重新下载安装包
-/// （复用升级用的下载/解压逻辑，只是不比较版本号）
 #[tauri::command]
 pub async fn reinstall_llamacpp(app: tauri::AppHandle) -> Result<(), AppError> {
-    // Windows：VC++ 运行库缺失时 llama-server 无法运行，先拦下，避免白等一次下载
     #[cfg(target_os = "windows")]
     if !check_vc_redist_installed(llama_server_dir(&app).as_deref()) {
         bail!("系统缺少 Visual C++ 运行库（VCRUNTIME140_1.dll），请先安装 VC++ 2015-2022 运行库后重试。");
     }
 
-    // 先解析下载地址：拿不到地址（如不支持的系统）时不删除现有文件
     let hardware = detect_hardware_for_llamacpp();
     let url = get_llamacpp_download_url(&hardware)?;
 
@@ -902,7 +824,10 @@ pub async fn reinstall_llamacpp(app: tauri::AppHandle) -> Result<(), AppError> {
                 e
             )
         })?;
-        eprintln!("[INFO] llamacpp directory removed for reinstall: {:?}", llamacpp_dir);
+        eprintln!(
+            "[INFO] llamacpp directory removed for reinstall: {:?}",
+            llamacpp_dir
+        );
     }
 
     install_llamacpp_from_url(app, url).await
@@ -923,8 +848,7 @@ async fn install_llamacpp_from_url(app: tauri::AppHandle, url: String) -> Result
     let file_name = url.split('/').next_back().unwrap_or("download");
     let temp_dir = llamacpp_dir.join(".tmp_download");
     let archive_path = temp_dir.join(file_name);
-    // 下载地址固定不含版本号，残留的旧压缩包/续传分片会让 download_with_resume
-    // 误判"已下载完成"或拼接出损坏的包，必须每次清空后全新下载
+
     let _ = std::fs::remove_dir_all(&temp_dir);
     std::fs::create_dir_all(&temp_dir).map_err(|e| format!("创建临时目录失败: {}", e))?;
 
@@ -934,7 +858,6 @@ async fn install_llamacpp_from_url(app: tauri::AppHandle, url: String) -> Result
     )
     .ok();
 
-    // ===== 断点续传下载 =====
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(600))
         .build()
@@ -944,14 +867,20 @@ async fn install_llamacpp_from_url(app: tauri::AppHandle, url: String) -> Result
 
     let app_clone = app.clone();
     download_with_resume(
-        &client, &url, &archive_path, &part_path,
+        &client,
+        &url,
+        &archive_path,
+        &part_path,
         |progress, _downloaded, _total| {
-            app_clone.emit(
-                "llamacpp-download-progress",
-                serde_json::json!({ "status": "downloading", "progress": progress }),
-            ).ok();
+            app_clone
+                .emit(
+                    "llamacpp-download-progress",
+                    serde_json::json!({ "status": "downloading", "progress": progress }),
+                )
+                .ok();
         },
-    ).await?;
+    )
+    .await?;
 
     app.emit(
         "llamacpp-download-progress",
@@ -959,7 +888,6 @@ async fn install_llamacpp_from_url(app: tauri::AppHandle, url: String) -> Result
     )
     .ok();
 
-    // 清空llamacpp目录，删除旧版本的所有文件（保留.tmp_download临时目录）
     if llamacpp_dir.exists() {
         if let Ok(entries) = std::fs::read_dir(&llamacpp_dir) {
             for entry in entries.flatten() {
@@ -983,7 +911,6 @@ async fn install_llamacpp_from_url(app: tauri::AppHandle, url: String) -> Result
         }
     }
 
-    // 验证压缩包是否存在
     if !archive_path.exists() {
         bail!("压缩包不存在: {:?}", archive_path);
     }
@@ -1000,7 +927,6 @@ async fn install_llamacpp_from_url(app: tauri::AppHandle, url: String) -> Result
         .and_then(|e| e.to_str())
         .unwrap_or("");
 
-    // 用纯Rust库解压
     let copied = if ext == "zip" {
         archive::extract_zip(&archive_path, &llamacpp_dir)?
     } else {
@@ -1010,7 +936,8 @@ async fn install_llamacpp_from_url(app: tauri::AppHandle, url: String) -> Result
     if copied == 0 {
         bail!(
             "解压后未找到任何文件\n压缩包: {:?}\n压缩包大小: {} bytes\n请检查压缩包是否完整",
-            archive_path, archive_size
+            archive_path,
+            archive_size
         );
     }
 
@@ -1042,8 +969,7 @@ async fn install_llamacpp_from_url(app: tauri::AppHandle, url: String) -> Result
 mod tests {
     use super::{app_update_file_name, is_deb_installer_path};
     use std::path::Path;
-    // 文件名必须带版本号：下载地址不带版本号时，沿用同名文件会被断点续传逻辑
-    // 当成"已下载完成"，用户点升级装上的还是旧版本。
+
     #[test]
     fn file_name_contains_version() {
         let name = app_update_file_name("https://adm.tuduoduo.top/ADM_x64-setup.exe", "0.6.5");
@@ -1066,8 +992,6 @@ mod tests {
         assert_eq!(name, "ADM-1.0.0-setup");
     }
 
-    // 版本号同样来自远端 update.json：含路径分隔符 / '..' 时必须被白名单吃掉，
-    // 否则 dir.join 会拼出更新目录之外的路径（Path::join 不做归一化）
     #[test]
     fn file_name_neutralizes_path_like_version() {
         let name = app_update_file_name("https://adm.tuduoduo.top/a.exe", "../../etc/passwd");
@@ -1081,13 +1005,19 @@ mod tests {
         assert_eq!(name, "ADM-unknown-a.exe");
     }
 
-    // Linux 分发的 deb 不能当可执行文件拉起（exec 会 ENOEXEC），必须走包管理器安装；
-    // 落地文件名形如 `ADM-0.7.5-ADM_0.7.5_amd64.deb`，扩展名判定不受前缀影响
     #[test]
     fn detects_deb_installer_by_extension() {
-        assert!(is_deb_installer_path(Path::new("/tmp/updates/ADM-0.7.5-ADM_0.7.5_amd64.deb")));
-        assert!(is_deb_installer_path(Path::new("/tmp/updates/ADM-0.7.5-setup.DEB")));
-        assert!(!is_deb_installer_path(Path::new("/tmp/updates/ADM-0.7.5-ADM_0.7.5_amd64.AppImage")));
-        assert!(!is_deb_installer_path(Path::new("/tmp/updates/ADM-0.7.5-setup")));
+        assert!(is_deb_installer_path(Path::new(
+            "/tmp/updates/ADM-0.7.5-ADM_0.7.5_amd64.deb"
+        )));
+        assert!(is_deb_installer_path(Path::new(
+            "/tmp/updates/ADM-0.7.5-setup.DEB"
+        )));
+        assert!(!is_deb_installer_path(Path::new(
+            "/tmp/updates/ADM-0.7.5-ADM_0.7.5_amd64.AppImage"
+        )));
+        assert!(!is_deb_installer_path(Path::new(
+            "/tmp/updates/ADM-0.7.5-setup"
+        )));
     }
 }

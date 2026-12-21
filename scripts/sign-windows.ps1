@@ -1,5 +1,3 @@
-# Windows 自签名脚本
-# 需要管理员权限运行
 
 $ErrorActionPreference = "Stop"
 
@@ -15,7 +13,6 @@ if (-not (Test-Path $ExePath)) {
     exit 1
 }
 
-# 检查是否以管理员身份运行
 $CurrentUser = [Security.Principal.WindowsIdentity]::GetCurrent()
 $AdminRole = [Security.Principal.WindowsBuiltInRole]::Administrator
 $IsAdmin = ([Security.Principal.WindowsPrincipal] $CurrentUser).IsInRole($AdminRole)
@@ -26,7 +23,6 @@ if (-not $IsAdmin) {
 
 Write-Host "1. 检查/创建自签名证书..." -ForegroundColor Green
 
-# 检查证书是否已存在
 $Cert = Get-ChildItem -Path Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -eq "CN=$CertName" }
 
 if (-not $Cert) {

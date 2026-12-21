@@ -1,11 +1,13 @@
-// @ts-nocheck -- 历史视图暂未类型化（jsconfig checkJs 全局开启，新代码请勿加此标记）
+// @ts-nocheck
 import { t as _t, setLanguage, getLanguage } from "../i18n.js";
 import { friendlyError } from "./agent/error.js";
+import { invoke } from "./agent/api.js";
+import { escapeHtml as escHtml } from "./agent/utils.js";
 import { loadSettings, patchSettings } from "../settings.js";
 const template = `
 <style>
-  /* 样式隔离约定：选择器限定在本视图容器内（id/class 带 settings- 前缀），
-     全局 reset（*）与 body 样式由 index.html 壳层统一提供，视图内不得重复定义 */
+
+
 
   #settings-app { display: flex; flex-direction: column; height: 100%; }
 
@@ -121,7 +123,7 @@ const template = `
 
   .param-desc { font-size: 11px; color: var(--c-text-4); margin-top: 2px; }
 
-  /* ===== 主题卡片 ===== */
+
   .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; max-width: 660px; }
   .theme-card {
     border: 2px solid var(--c-border);
@@ -444,7 +446,7 @@ const template = `
               <span id="update-status" style="font-size:12px;color:var(--c-text-3);margin-left:12px;"></span>
             </td>
           </tr>
-          <tr><td>${_t("Tauri 版本")}</td><td id="v-tauri">${_t("检测中...")}</td></tr>
+          <tr><td>${_t("Tauri 版本").replace("Tauri", window.__adm_runtimeName || "Tauri")}</td><td id="v-tauri">${_t("检测中...")}</td></tr>
           <tr>
             <td>${_t("llama.cpp 版本")}</td>
             <td><span id="v-llamacpp" style="margin-right:8px;">${_t("检测中...")}</span><button class="btn-delete-llamacpp" id="reinstall-llamacpp-btn">${_t("重新安装")}</button></td>
@@ -507,13 +509,6 @@ const template = `
 
 const DEFAULT_CTX_SIZE = 25600;
 
-const invoke = () => window.__adm_invoke;
-
-// HTML 转义：远端 update.json 下发的版本号 / 地址会拼进弹窗 innerHTML，需真实转义防注入
-function escHtml(s) {
-  if (s == null) return "";
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
 
 function switchPanel(panelId) {
   console.log("[settings] 切换面板:", panelId);
@@ -533,8 +528,8 @@ function showToast(message, isError) {
   setTimeout(() => toast.remove(), 3000);
 }
 
-// 逗号分隔列表输入：非法值不写入配置（否则 llama-server 会因参数解析失败直接退出），
-// 同时清空输入框并提示，保证界面状态与保存值一致（避免用户误以为已保存）
+
+
 function readListField(id, re, label) {
   const el = document.getElementById(id);
   if (!el) return null;
@@ -557,7 +552,7 @@ function getParamsFromForm() {
   const hostEl = document.getElementById("host");
   const mgEl = document.getElementById("main_gpu");
   let mgVal = parseInt(mgEl.value);
-  // 主卡索引不允许负数（llama-server 会因索引越界报错）：非法时回写 0 并提示
+
   if (Number.isFinite(mgVal) && mgVal < 0) {
     showToast(_t("主卡索引不能为负数，已重置为 0"), true);
     mgEl.value = "0";
@@ -578,16 +573,16 @@ function getParamsFromForm() {
   };
 }
 
-// 最近一次落库的采样温度（null = 未设置）
+
 let lastSavedTemperature = null;
 
-// 采样温度：留空不传参（使用 llama-server 默认值），非法/越界值不写入配置并提示
+
 function readTemperatureField() {
   const el = document.getElementById("temperature");
   if (!el) return null;
   const raw = el.value.trim();
-  // number 输入框内容非法（如 "0.8e"）时 value 为空串，与"用户主动清空"语义不同：
-  // 此时回退到上次保存的值，避免只是改了别的参数触发自动保存就把已保存的 --temp 抹掉
+
+
   if (!raw && el.validity && el.validity.badInput) {
     showToast(_t("采样温度需为 0 ~ 2 之间的数值，已忽略"), true);
     el.value = lastSavedTemperature === null ? "" : lastSavedTemperature;
@@ -616,8 +611,8 @@ function fillFormFromParams(params) {
   const mgEl = document.getElementById("main_gpu");
   if (mgEl) mgEl.value = p.main_gpu ?? 0;
   document.getElementById("device").value = p.device || "";
-  // 默认关闭（与后端 serde 默认一致）：自动注入的 --device 用的是系统报告名，
-  // 与 llama-server --list-devices 的取值格式不保证一致，不能默认改动启动行为
+
+
   document.getElementById("exclude_integrated").checked = p.exclude_integrated === true;
   const reaEl = document.getElementById("reasoning");
   if (reaEl) reaEl.value = p.reasoning || "auto";
@@ -692,9 +687,9 @@ function setupProxyPanel() {
 
 async function loadVersionInfo() {
   try {
-    const admVersion = await invoke()("get_app_version");
+    const admVersion = await invoke("get_app_version");
     document.getElementById("v-adm").innerHTML = admVersion + ' <span id="update-badge" style="display:none;color:#4caf50;font-size:12px;margin-left:6px;">' + _t("✓ 最新") + '</span>';
-    // 后台静默下载已就绪时给出可升级提示（用户此前选了「稍后再说」也能在这里手动触发）
+
     const pending = window.ADM && window.ADM.getAppUpdate ? window.ADM.getAppUpdate() : null;
     if (pending && pending.status === "ready") {
       const statusEl = document.getElementById("update-status");
@@ -707,21 +702,21 @@ async function loadVersionInfo() {
     document.getElementById("v-adm").textContent = _t("未知");
   }
   try {
-    const tauriVersion = await invoke()("get_tauri_version");
+    const tauriVersion = await invoke("get_tauri_version");
     document.getElementById("v-tauri").textContent = tauriVersion || _t("未知");
   } catch (e) {
     document.getElementById("v-tauri").textContent = _t("未知");
   }
   try {
-    const version = await invoke()("get_llamacpp_version");
+    const version = await invoke("get_llamacpp_version");
     document.getElementById("v-llamacpp").textContent = version || _t("未知");
   } catch (e) {
     document.getElementById("v-llamacpp").textContent = _t("未安装或无法检测");
-    // 后端返回的错误信息已带中文提示（杀软拦截 / 超时 / 路径等），原样弹 toast
+
     showToast(String(e), true);
   }
   try {
-    const agentVersion = await invoke()("get_adm_agent_version");
+    const agentVersion = await invoke("get_adm_agent_version");
     document.getElementById("v-admagent").textContent = agentVersion || _t("未知");
   } catch (e) {
     document.getElementById("v-admagent").textContent = _t("未知");
@@ -759,22 +754,22 @@ async function reinstallLlamacpp() {
     _t("重新安装提示")
   );
   if (!confirmed) return;
-  // 重新安装期间用户可能切走视图（元素被卸载），每次写回都重新取一次并判空
+
   const setVersionText = (txt) => {
     const el = document.getElementById("v-llamacpp");
     if (el) el.textContent = txt;
   };
   const ok = await window.ADM.reinstallLlamacpp();
-  // 无论成败都重新读一次版本：删除失败时旧版还在，删了但没下载成功时则显示未安装，
-  // 不能直接把结果写死
+
+
   setVersionText(_t("检测中..."));
   try {
-    const version = await invoke()("get_llamacpp_version");
+    const version = await invoke("get_llamacpp_version");
     setVersionText(version || _t("未知"));
     if (ok) showToast(_t("llama.cpp 已重新安装"));
   } catch (e) {
     setVersionText(_t("未安装或无法检测"));
-    // 失败原因已在进度弹窗里展示，只在安装成功却读不到版本时才额外提示
+
     if (ok) showToast(String(e), true);
   }
 }
@@ -785,15 +780,15 @@ async function checkUpdateNow() {
   statusEl.textContent = _t("检查中...");
   badgeEl.style.display = "none";
   try {
-    const result = await invoke()("check_update");
+    const result = await invoke("check_update");
     if (result.has_update) {
       statusEl.textContent = _t("发现新版本 v") + result.remote_version;
       statusEl.style.color = "#ff9800";
       if (result.download_url && window.ADM && window.ADM.startAppUpdate) {
-        // 与启动时的静默更新走同一条链路：后台下载（此处展示进度）→ 下载完成后提示升级
+
         window.ADM.startAppUpdate(result, { manual: true });
       } else {
-        // 平台未提供安装包地址（update.json 无对应平台字段）：只提示版本
+
         window.ADM.showUpdateDialog(`
           <div class="update-icon" style="font-size:40px;text-align:center;margin-bottom:12px;">📥</div>
           <div class="update-title" style="font-size:20px;font-weight:600;color:#fff;text-align:center;margin-bottom:8px;">${_t("发现新版本")}</div>
@@ -820,7 +815,7 @@ async function checkUpdateNow() {
 
 function goBack() { location.hash = "#/list"; }
 
-// ===== 外观主题 =====
+
 
 function renderThemeGrid() {
   const grid = document.getElementById("theme-grid");
@@ -841,7 +836,7 @@ function renderThemeGrid() {
     card.addEventListener("click", function () {
       const id = card.dataset.themeId;
       const prev = (typeof window.getTheme === "function" ? window.getTheme() : "vscode");
-      // 先本地立即生效 + 写缓存，再 PATCH /v1/settings；失败回滚缓存并提示
+
       if (typeof window.applyTheme === "function") window.applyTheme(id);
       grid.querySelectorAll(".theme-card").forEach(function (c) { c.classList.remove("active"); });
       card.classList.add("active");
@@ -859,7 +854,7 @@ function renderThemeGrid() {
   });
 }
 
-// ===== 微信 Bot（iLink） =====
+
 
 let wxbotUnlistens = [];
 let wxbotActivities = [];
@@ -890,7 +885,7 @@ function renderWxbotStatus(s) {
 
 async function refreshWxbotStatus() {
   try {
-    const s = await invoke()("get_ilink_status");
+    const s = await invoke("get_ilink_status");
     renderWxbotStatus(s);
   } catch (e) {
     console.error("[settings] 获取微信 Bot 状态失败:", e);
@@ -904,7 +899,7 @@ function showWxbotQr(payload) {
   const img = payload && payload.qrcode_img ? String(payload.qrcode_img) : "";
   const url = payload && payload.qrcode_url ? String(payload.qrcode_url) : "";
   if (img) {
-    // qrcode_img_content 可能是 data URL / 图片地址 / 裸 base64
+
     const src = img.startsWith("data:") ? img : (img.startsWith("http") ? img : "data:image/png;base64," + img);
     box.innerHTML = '<img alt="二维码" style="width:200px;height:200px;" src="' + escHtml(src) + '">';
   } else if (url) {
@@ -944,7 +939,7 @@ async function submitWxbotCode() {
     return;
   }
   try {
-    await invoke()("submit_ilink_verify_code", { code: code });
+    await invoke("submit_ilink_verify_code", { code: code });
     hideWxbotCode();
   } catch (e) {
     showToast(friendlyError(e, { prefix: "提交配对码失败: " }), true);
@@ -968,7 +963,7 @@ async function setupWxbotPanel() {
   document.getElementById("wxbot-bind-btn").addEventListener("click", async function () {
     try {
       showWxbotQr(null);
-      await invoke()("start_ilink_login");
+      await invoke("start_ilink_login");
     } catch (e) {
       hideWxbotQr();
       showToast(friendlyError(e, { prefix: "启动绑定失败: " }), true);
@@ -976,7 +971,7 @@ async function setupWxbotPanel() {
   });
   document.getElementById("wxbot-qr-cancel-btn").addEventListener("click", async function () {
     hideWxbotQr();
-    try { await invoke()("cancel_ilink_login"); } catch (_) {}
+    try { await invoke("cancel_ilink_login"); } catch (_) {}
   });
   document.getElementById("wxbot-code-ok-btn").addEventListener("click", submitWxbotCode);
   document.getElementById("wxbot-code-input").addEventListener("keydown", function (e) {
@@ -984,16 +979,16 @@ async function setupWxbotPanel() {
   });
   document.getElementById("wxbot-code-cancel-btn").addEventListener("click", async function () {
     hideWxbotCode();
-    try { await invoke()("cancel_ilink_login"); } catch (_) {}
+    try { await invoke("cancel_ilink_login"); } catch (_) {}
   });
   document.getElementById("wxbot-toggle-btn").addEventListener("click", async function () {
     const running = this.dataset.running === "1";
     try {
       if (running) {
-        await invoke()("stop_ilink_bridge");
+        await invoke("stop_ilink_bridge");
         showToast(_t("微信 Bot 已暂停"));
       } else {
-        await invoke()("start_ilink_bridge");
+        await invoke("start_ilink_bridge");
         showToast(_t("微信 Bot 已启动"));
       }
     } catch (e) {
@@ -1005,7 +1000,7 @@ async function setupWxbotPanel() {
     const ok = await showConfirmDialog(_t("确定要解绑微信 Bot 吗？\n解绑将删除登录凭据与会话映射，需重新扫码才能使用。"));
     if (!ok) return;
     try {
-      await invoke()("unbind_ilink");
+      await invoke("unbind_ilink");
       showToast(_t("已解绑微信 Bot"));
     } catch (e) {
       showToast(friendlyError(e, { prefix: "解绑失败: " }), true);
@@ -1013,7 +1008,7 @@ async function setupWxbotPanel() {
     refreshWxbotStatus();
   });
 
-  // 事件订阅（unmount 时统一释放，防重复绑定）
+
   try {
     const un1 = await window.__adm_listen("ilink-status", function (ev) {
       const p = ev.payload || {};
@@ -1046,7 +1041,7 @@ export default {
     console.log("[settings] mount()");
     root.innerHTML = template;
 
-    // 禁用页面右键（屏蔽浏览器默认菜单；#confirm-overlay / #wxbot-qr-overlay 是 #settings-app 的兄弟节点，需各自绑定）
+
     ["settings-app", "confirm-overlay", "wxbot-qr-overlay", "wxbot-code-overlay"].forEach(function(id) {
       var el = document.getElementById(id);
       if (el) el.addEventListener("contextmenu", function(e) { e.preventDefault(); });
@@ -1062,7 +1057,7 @@ export default {
     document.getElementById("confirm-cancel-btn").addEventListener("click", function() { closeConfirmDialog(false); });
     document.getElementById("confirm-ok-btn").addEventListener("click", function() { closeConfirmDialog(true); });
 
-    // 语言切换：先写本地缓存立即生效，再 PATCH /v1/settings；失败回滚并提示。
+
     const langSelect = document.getElementById("ui-lang-select");
     if (langSelect) {
       langSelect.value = getLanguage();
@@ -1093,11 +1088,11 @@ export default {
         console.log("[settings] 加载设置成功, keys:", Object.keys(settings));
         const params = settings.launch_params || settings.launchParams;
         if (settings && params) fillFormFromParams(params);
-        // 代理设置回填
+
         const proxy = (settings.agent && settings.agent.proxy) || settings.agent_proxy || {};
         document.getElementById("proxy_enabled").checked = !!proxy.enabled;
         document.getElementById("proxy_url").value = proxy.url || "";
-        // 语言下拉以服务端为准（启动时 index.html 已覆盖缓存）
+
         const langEl = document.getElementById("ui-lang-select");
         const serverLang = settings.ui && settings.ui.language;
         if (langEl && serverLang) langEl.value = serverLang;
@@ -1109,7 +1104,7 @@ export default {
   },
   unmount() {
     console.log("[settings] unmount()");
-    // 释放微信 Bot 事件监听，防止重复绑定泄漏
+
     wxbotUnlistens.forEach(function (un) {
       try { un(); } catch (_) {}
     });

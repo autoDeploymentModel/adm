@@ -1,8 +1,8 @@
-// LSP 状态与修复统一走 admAgent API：
-//  - GET /v1/lsp/catalog 提供可安装项、fix/guide
-//  - POST /v1/lsp/fix    创建安装/修复 job
-//  - GET /v1/lsp/jobs/{id} 轮询进度
-//  - POST /v1/workspaces/{id}/lsps/{lsp}/start 启动
+
+
+
+
+
 import { t as _t } from "../../i18n.js";
 import { S } from "./store.js";
 import { api } from "./api.js";
@@ -131,10 +131,10 @@ export async function runLspFix(name) {
       return false;
     }
     if (job.status !== "succeeded") {
-      // 安装失败的原因（npm/pip 输出、网络错误等）是用户排查的唯一线索，
-      // 不能走 reportError——中文界面会把英文细节整段丢弃，只剩"操作失败，任务中断"。
-      // 与 index.html 应用升级失败的处理一致：直接展示原始错误文本，并附 job
-      // 日志尾行（单行拼接，消息区不支持多行渲染）。
+
+
+
+
       var msg = job.error || job.reason || _t("安装任务失败");
       var tail = logTailLines(job.log_tail, 3);
       showError(name + _t(" 修复失败：") + getErrorMessage(msg) + (tail ? "｜" + tail : ""));
@@ -180,8 +180,8 @@ async function waitLspJob(wsId, jobId, name) {
       if (job && (job.status === "succeeded" || job.status === "failed" || job.status === "canceled")) {
         return job;
       }
-      // 轮询期间把 phase 进度刷到「安装/修复」按钮上（列表可能被 SSE 重绘，
-      // 每次按 data-lsp-name 重查，重绘后也能继续更新）。
+
+
       if (job && job.status === "running") {
         var label = job.message || _t("安装中...");
         if (job.percent) label += " " + job.percent + "%";
@@ -204,7 +204,7 @@ function updateFixButton(name, text) {
   }
 }
 
-// 取 job 日志尾的非空行（跳过 "$ npm ..." 命令回显行），单行拼接通用于消息区
+
 function logTailLines(logTail, max) {
   if (!logTail) return "";
   var lines = String(logTail).trim().split("\n");

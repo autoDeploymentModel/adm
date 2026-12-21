@@ -50,4 +50,4 @@
 - 默认 allowlist：ID、模型、工具名、错误码、状态、耗时、token/字节、路径 hash。prompt、工具入参、命令、stdout/stderr、body、配置值不得进入普通事件；panic/raw/payload 是 `sensitive=true` 的同文件例外，payload 默认关闭。
 - 路径默认 hash；`ADM_LOG_PATHS=1` 才记录绝对路径。payload 默认关闭，`ADMAGENT_LOG_PAYLOAD=1`（Go）/ `ADM_LOG_PAYLOAD=1`（桌面）才写 `llm.payload` / `raw.payload`，且必须 `sensitive=true`。`ADMAGENT_LOG_DIR`、`ADM_LOG_DIR`、`ADM_DESKTOP_LOG` 只覆盖日志目录，不改变其他缓存目录。
 - 查询用 `admAgent logs`，诊断用 `admAgent diagnose`；默认排除 raw/payload，panic 只返回摘要。`admAgent_logs` 默认限定当前 workspace/session 并返回缺失来源与旧 schema 信息。
-- 桌面 `Settings.debug_logging` 控制 Info/Debug；关闭后 WARN/ERROR 仍落盘。旧 `agent_debug_log(line)` 保留兼容，但内部也转 JSONL；新代码使用 structured/batch/flush 命令。
+- 桌面 `Settings.debug_logging` 控制 Info/Debug；关闭后 WARN/ERROR 仍落盘。旧 `agent_debug_log(line)` 保留兼容，但内部也转 JSONL；新代码使用 `agent_debug_log_batch` / `agent_debug_log_flush` 命令（`agent_debug_log_structured` 已删除）。

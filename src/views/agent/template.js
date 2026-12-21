@@ -1,8 +1,8 @@
-// Agent 视图模板（含 <style>，选择器统一 .agent-/agent- 前缀 + .agent-root 容器）
+
 import { t as _t } from "../../i18n.js";
 export const template = `
 <style>
-  /* 全局 reset（*）由 index.html 壳层统一提供，视图内不重复定义；选择器统一 agent- 前缀 */
+
 
   .agent-root {
     display: flex;
@@ -22,7 +22,7 @@ export const template = `
     overflow: hidden;
   }
 
-  /* ===== 左侧导航栏 (240px, 无整体滚动) ===== */
+
   .agent-sidebar {
     width: 240px;
     flex-shrink: 0;
@@ -33,7 +33,7 @@ export const template = `
     overflow: hidden;
   }
 
-  /* ① session-block: 新建会话 + 会话列表 (内部滚动) */
+
   .session-block {
     flex: 1;
     min-height: 0;
@@ -64,7 +64,7 @@ export const template = `
   }
   .new-chat-btn:hover { background: var(--c-accent-2); }
 
-  /* 对话记录列表头部：标题 + 一键清除全部 */
+
   .conv-list-header {
     display: flex;
     align-items: center;
@@ -95,7 +95,7 @@ export const template = `
   .conv-clear-btn:hover:not(:disabled) { background: #3d1a1a; color: #ff6b6b; }
   .conv-clear-btn:disabled { opacity: 0.45; cursor: default; }
 
-  /* 会话列表 — 内部滚动 */
+
   .conv-list-section {
     flex: 1;
     min-height: 0;
@@ -154,7 +154,7 @@ export const template = `
     gap: 6px;
   }
 
-  /* 会话列表分页哨兵：滚动到底 / 点击补拉下一页 */
+
   .conv-load-more {
     padding: 10px 12px;
     text-align: center;
@@ -165,8 +165,8 @@ export const template = `
   }
   .conv-load-more:hover { color: var(--c-accent); background: var(--c-raise); }
 
-  /* 会话列表加载中占位（切换工作目录后列表尚未返回 / 工作区初始化中）：
-     必须与「暂无会话」区分，否则用户会把加载中误读成该目录没有对话 */
+
+
   .conv-list-loading {
     display: flex;
     align-items: center;
@@ -185,7 +185,7 @@ export const template = `
     flex-shrink: 0;
   }
 
-  /* 会话项悬停操作按钮 */
+
   .conv-item-actions {
     display: none;
     position: absolute;
@@ -210,7 +210,7 @@ export const template = `
   .conv-action-btn:hover { background: var(--c-overlay-strong); color: #fff; }
   .conv-action-btn.delete:hover { background: #3d1a1a; color: #ff6b6b; }
 
-  /* ② tools-block: Skills/MCP/LSP (固定高度, 内部滚动) */
+
   .tools-section {
     border-top: 1px solid var(--c-border);
     flex-shrink: 0;
@@ -238,7 +238,7 @@ export const template = `
     font-weight: 400;
   }
   .tools-header-right { display: flex; align-items: center; gap: 8px; }
-  /* MCP tab 专用：添加 MCP（其余 tab 由 renderToolsList 隐藏） */
+
   .tools-add-btn {
     display: none;
     background: none;
@@ -256,7 +256,7 @@ export const template = `
   .tools-add-btn.show { display: inline-block; }
   .tools-add-btn:hover { color: var(--c-text); border-color: var(--c-accent); }
 
-  /* 工具 tab 切换: Skill / LSP / MCP */
+
   .tools-tabs {
     display: flex;
     border-bottom: 1px solid var(--c-raise-2);
@@ -320,10 +320,10 @@ export const template = `
   .tool-status.gray { color: var(--c-text-4); }
   .tool-status.yellow { color: #d29922; }
   .tool-status.red { color: #f85149; }
-  /* 已配置 MCP 条目的「修改」提示：悬停显现 */
+
   .tool-edit-hint { opacity: 0; font-size: 10px; color: var(--c-text-4); flex-shrink: 0; transition: opacity 0.15s; }
   .tool-item:hover .tool-edit-hint { opacity: 1; }
-  /* LSP 启动失败时的一键修复按钮 */
+
   .tool-fix-btn {
     font-size: 10px;
     padding: 1px 6px;
@@ -336,7 +336,7 @@ export const template = `
   }
   .tool-fix-btn:hover { color: var(--c-text); border-color: var(--c-text-4); }
   .tool-fix-btn:disabled { opacity: 0.6; cursor: default; }
-  /* ③ 底部: 设置 (不滚动) */
+
   .sidebar-footer {
     flex-shrink: 0;
     border-top: 1px solid var(--c-border);
@@ -446,7 +446,7 @@ export const template = `
   }
   .settings-btn-sidebar:hover { background: rgba(255,255,255,0.12); color: #fff; }
 
-  /* ===== 右侧工作区 ===== */
+
   .agent-main {
     flex: 1;
     display: flex;
@@ -484,7 +484,7 @@ export const template = `
     text-overflow: ellipsis;
   }
 
-  /* 消息区（包裹层承载悬浮「回到底部」按钮的定位） */
+
   .msg-area-wrap {
     flex: 1;
     min-height: 0;
@@ -504,13 +504,13 @@ export const template = `
   .msg-area::-webkit-scrollbar { width: 8px; }
   .msg-area::-webkit-scrollbar-track { background: var(--c-bg-deep); }
   .msg-area::-webkit-scrollbar-thumb { background: var(--c-border); border-radius: 4px; }
-  /* 运行中底部有固定「正在工作」指示器时预留高度：
-     指示器绝对定位不占流，留白避免最新一行被气泡遮住 */
+
+
   .msg-area.has-working-indicator { padding-bottom: 58px; }
 
-  /* 单轮对话容器：高度上限约一屏，内部独立滚动；多轮上下排列。
-     结构：<div.msg-round><div.msg-round-header/><div.msg-round-body>…msgs…</div></div>
-     运行中的轮默认展开；已结束的轮默认折叠为标题条，点击 header 切换 */
+
+
+
   .msg-round {
     max-height: var(--round-max-h, 100vh);
     overflow-y: auto;
@@ -528,11 +528,11 @@ export const template = `
   .msg-round::-webkit-scrollbar { width: 8px; }
   .msg-round::-webkit-scrollbar-track { background: transparent; }
   .msg-round::-webkit-scrollbar-thumb { background: var(--c-border); border-radius: 4px; }
-  /* 首轮无外上边距、末轮无外下边距，与 .msg-area 的 padding 形成紧凑视觉 */
+
   .msg-area > .msg-round:first-child { margin-top: 0; }
   .msg-area > .msg-round:last-child { margin-bottom: 0; }
 
-  /* 轮标题条：折叠后仅显示此条；点击切换展开/折叠 */
+
   .msg-round-header {
     direction: ltr;
     position: sticky;
@@ -567,7 +567,7 @@ export const template = `
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  /* 每轮撤销按钮：平时低调（不抢正文视线），悬停整条标题栏时提亮；不可用原因见 .msg-round-undo-blocked */
+
   .msg-round-undo {
     flex-shrink: 0;
     width: 22px;
@@ -585,11 +585,11 @@ export const template = `
   }
   .msg-round-header:hover .msg-round-undo { opacity: 1; }
   .msg-round-undo:hover:not(.msg-round-undo-blocked) { color: var(--c-text); border-color: var(--c-text-3); }
-  /* 不可用态只置灰、不设 disabled：禁用按钮收不到指针事件（点击无响应、title 也不弹），
-     用户会看到一个没有解释的死按钮；置灰后仍可点，原因由点击时的警告给出 */
+
+
   .msg-round-undo-blocked,
   .msg-round-header:hover .msg-round-undo-blocked { opacity: 0.35; cursor: not-allowed; }
-  /* 轮内容体：消息的挂载点 */
+
   .msg-round-body {
     direction: ltr;
     display: flex;
@@ -600,7 +600,7 @@ export const template = `
   .msg-round-collapsed { min-height: 0; }
   .msg-round-collapsed .msg-round-body { display: none; }
 
-  /* 回到底部悬浮圆球（未滚到底部时显示） */
+
   .scroll-bottom-btn {
     position: absolute;
     bottom: 16px;
@@ -625,7 +625,7 @@ export const template = `
   .scroll-bottom-btn.show { display: flex; }
   .scroll-bottom-btn:hover { background: #e6e6e6; }
 
-  /* 悬浮「对话记录导航」按钮（聊天区右侧中部，固定可见） */
+
   .agent-outline-fab {
     position: absolute;
     top: 50%;
@@ -667,7 +667,7 @@ export const template = `
     pointer-events: none;
   }
 
-  /* 悬浮消息大纲面板（从右侧滑出，紧贴 FAB 左侧） */
+
   .agent-outline-panel {
     position: absolute;
     top: 16px;
@@ -736,7 +736,7 @@ export const template = `
   .agent-outline-list::-webkit-scrollbar-track { background: var(--c-panel); }
   .agent-outline-list::-webkit-scrollbar-thumb { background: var(--c-border); border-radius: 3px; }
 
-  /* 单条轮次大纲项：左侧色条 + 序号/时间 + 轮标题（每条 user 消息 = 一轮） */
+
   .outline-item {
     display: flex;
     align-items: stretch;
@@ -796,7 +796,7 @@ export const template = `
     opacity: 0.6;
   }
 
-  /* 被大纲点击跳转到的轮容器闪烁高亮（短暂反馈，告知定位成功） */
+
   .msg-round.flash-highlight {
     animation: agent-flash 1.2s ease-out;
   }
@@ -806,7 +806,7 @@ export const template = `
     100% { box-shadow: 0 0 0 0 rgba(var(--c-accent-rgb), 0); }
   }
 
-  /* Todo 固定面板（有 todos 时常驻在消息区与输入区之间，实时反映完成状态） */
+
   .todos-panel {
     flex-shrink: 0;
     background: var(--c-panel);
@@ -847,9 +847,9 @@ export const template = `
     white-space: pre-wrap;
     word-break: break-word;
     user-select: text;
-    /* 布局/绘制隔离：单条消息及其子树的变化不会波及整棵对话 DOM，
-       长会话（数百条消息）下可显著减少重排/重绘范围。
-       注意：元素自身的 box-shadow（flash-highlight 闪烁动画）不受 paint containment 影响。 */
+
+
+
     contain: layout style paint;
   }
 
@@ -860,7 +860,7 @@ export const template = `
     border-bottom-right-radius: 2px;
   }
 
-  /* 推理块：摘要常显，正文默认不建，展开时才由 ensureReasoningBody 生成 */
+
   .msg-reasoning-summary {
     cursor: pointer;
     font-size: 12px;
@@ -912,8 +912,8 @@ export const template = `
     font-size: 13px;
   }
 
-  /* 消息元信息（模型 · provider 显示名 · 时间）：渲染在气泡顶部，流式追加发生在
-     下方，不会像放底部那样被不断增长的内容推着走 / 跟着滚屏抖动 */
+
+
   .msg-meta {
     font-size: 11px;
     color: var(--c-text-4);
@@ -932,7 +932,7 @@ export const template = `
     line-height: 1.5;
   }
 
-  /* Markdown 表格：溢出横向滚动，避免撑破气泡 */
+
   .agent-tbl-wrap {
     overflow-x: auto;
     margin: 8px 0;
@@ -967,7 +967,7 @@ export const template = `
     font-size: 11px;
   }
 
-  /* 输入框区域 */
+
   .input-area {
     flex-shrink: 0;
     background: var(--c-panel);
@@ -993,7 +993,7 @@ export const template = `
   }
   .input-textarea::placeholder { color: var(--c-text-4); }
 
-  /* 底部工具栏: 模型▾ | 上下文用量 | 📎 📤发送 */
+
   .agent-input-toolbar {
     display: flex;
     align-items: center;
@@ -1002,7 +1002,7 @@ export const template = `
     border-top: 1px solid var(--c-raise-2);
   }
 
-  /* 微信消息跟随开关（模型选择旁）：开启时微信 Bot 消息注入当前打开的会话 */
+
   .toolbar-wx-btn {
     background: rgba(255,255,255,0.08);
     border: none;
@@ -1021,7 +1021,7 @@ export const template = `
   .toolbar-wx-btn.on { background: #07c160; color: #fff; }
   .toolbar-wx-btn.on:hover { background: #06a552; }
 
-  /* 手动压缩上下文按钮（技能按钮旁）：运行中禁用防止竞态 */
+
   .toolbar-compact-btn {
     background: rgba(255,255,255,0.08);
     border: none;
@@ -1091,7 +1091,7 @@ export const template = `
   .model-dropdown.show { display: block; }
   .model-dropdown::-webkit-scrollbar { width: 6px; }
   .model-dropdown::-webkit-scrollbar-thumb { background: var(--c-border); border-radius: 3px; }
-  /* 模型下拉宽度自适应最长模型名（技能/决策下拉保持固定宽度，内容更复杂） */
+
   #agent-model-dropdown {
     width: max-content;
     max-width: min(60vw, 460px);
@@ -1112,7 +1112,7 @@ export const template = `
     border-top: 1px solid var(--c-border);
     color: var(--c-accent);
   }
-  /* 名称不换行：由下拉宽度自适应；超过 max-width 才省略号截断 */
+
   .model-item-name {
     flex: 0 1 auto;
     min-width: 0;
@@ -1128,7 +1128,7 @@ export const template = `
     padding-left: 12px;
   }
 
-  /* 技能选择器（与模型选择器同款按钮/下拉，但顶部带刷新+空态/标题） */
+
   .toolbar-skill-selector { position: relative; }
   .toolbar-skill-btn { gap: 4px; }
   .toolbar-skill-btn.has-skill {
@@ -1149,7 +1149,7 @@ export const template = `
   .decision-mode-option.selected::before { content: '●'; color: var(--c-accent); }
   .decision-mode-hint { color: var(--c-text-4); font-size: 11px; }
 
-  /* 推理强度选择器（模型选择右侧；原 Agent 设置→模型配置里的下拉） */
+
   .toolbar-reasoning-selector { position: relative; }
   .reasoning-icon { font-size: 12px; }
   .reasoning-dropdown { min-width: 130px; }
@@ -1342,7 +1342,7 @@ export const template = `
   }
   .toolbar-stop-btn:hover { background: rgba(232,93,58,0.2); color: #fff; }
 
-  /* ===== 附件预览区 ===== */
+
   .attach-preview-area {
     display: flex;
     flex-wrap: wrap;
@@ -1400,7 +1400,7 @@ export const template = `
   .attach-preview-item .attach-remove:hover { background: #c94e30; }
   .input-area.drag-over { background: rgba(var(--c-accent-rgb),0.08); }
 
-  /* ===== 右键菜单 ===== */
+
   #agent-ctx-menu div:hover { background: var(--c-raise-2); }
 
   .toolbar-send-btn {
@@ -1422,7 +1422,7 @@ export const template = `
   .toolbar-send-btn.cancel { background: #e85d3a; }
   .toolbar-send-btn.cancel:hover { background: #c94e30; }
 
-  /* ===== 底部状态栏 ===== */
+
   .agent-status-bar {
     flex-shrink: 0;
     display: flex;
@@ -1453,7 +1453,7 @@ export const template = `
   .status-state-dot.busy { background: #f0ad4e; }
   .status-state-dot.error { background: #ff6b6b; }
 
-  /* ===== 设置弹窗 ===== */
+
   .settings-overlay {
     display: none;
     position: fixed;
@@ -1608,7 +1608,7 @@ export const template = `
   .settings-btn-secondary { background: var(--c-overlay); color: var(--c-text); }
   .settings-btn-secondary:hover { background: var(--c-overlay-strong); }
 
-  /* 项目记忆（跨会话持久记忆，只读展示） */
+
   .memory-collapse {
     border: 1px solid var(--c-border);
     border-radius: 8px;
@@ -1633,7 +1633,7 @@ export const template = `
   }
   .memory-collapse.open .memory-collapse-arrow { transform: rotate(90deg); }
   .memory-count { color: var(--c-text-4); font-size: 12px; margin-left: 6px; }
-  /* 项目记忆弹窗里的当前工作目录（长路径需换行，避免撑破弹窗） */
+
   .memory-workspace {
     font-size: 12px;
     color: var(--c-text);
@@ -1703,7 +1703,7 @@ export const template = `
   }
   .btn-add-cloud:hover { background: rgba(var(--c-accent-rgb), 0.2); }
 
-  /* 模型添加弹窗 */
+
   .add-model-overlay {
     display: none;
     position: fixed;
@@ -1715,7 +1715,7 @@ export const template = `
   }
   .add-model-overlay.show { display: flex; }
 
-  /* 空状态 */
+
   .empty-state {
     display: flex;
     flex: 1;
@@ -1728,7 +1728,7 @@ export const template = `
   .empty-state-icon { font-size: 48px; }
   .empty-state-text { font-size: 14px; }
 
-  /* 加载状态 */
+
   .loading-spinner {
     display: inline-block;
     width: 16px; height: 16px;
@@ -1740,8 +1740,8 @@ export const template = `
   @keyframes agent-spin { to { transform: rotate(360deg); } }
   @keyframes agent-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
-  /* 首次进入 Agent 页时的骨架屏（侧栏会话列表 / 工具列表）
-     与 conv-item / tool-item 高度对齐，闪烁动画让用户感知到「正在加载」 */
+
+
   .skeleton-line {
     height: 12px;
     border-radius: 4px;
@@ -1776,7 +1776,7 @@ export const template = `
   }
   .skeleton-tool-item .skeleton-line { flex: 1; }
 
-  /* 聊天区首次进入加载态：居中 spinner + 文案，替换原本的「开始一个新的对话」空态 */
+
   .agent-loading {
     display: flex;
     flex-direction: column;
@@ -1796,11 +1796,11 @@ export const template = `
     animation: agent-spin 0.8s linear infinite;
   }
 
-  /* 初始化进度条：贴在底部状态栏上方，显示当前 init() 阶段。
-     默认隐藏（无 .show），由 ui.js showInitProgress / hideInitProgress 切显隐。
-     收起时用 height+opacity 平滑过渡，避免跳变。
-     注意：padding 放在 .show 里 —— box-sizing: border-box 下 max-height:0 只能
-     压到「padding+border」高度，若 padding 常驻则隐藏时仍会漏出可见空隙。 */
+
+
+
+
+
   .agent-init-progress {
     flex-shrink: 0;
     display: flex;
@@ -1831,9 +1831,9 @@ export const template = `
     flex-shrink: 0;
   }
 
-  /* 正在工作指示器：挂在 .msg-area-wrap 上绝对定位，固定在消息区底部，
-     不随对话内容滚动（此前挂在轮 body 里，长输出时会被滚出视口）。
-     pointer-events:none 避免遮挡下方消息的点击 / 文字选择 / 右键菜单。 */
+
+
+
   .working-indicator {
     position: absolute;
     left: 20px;
@@ -1875,7 +1875,7 @@ export const template = `
   @keyframes working-dot-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.5; transform: scale(0.85); } }
   @keyframes dot-bounce { 0%, 80%, 100% { transform: translateY(0); } 40% { transform: translateY(-6px); } }
 
-  /* 确认弹窗（showConfirm 复用，原权限审批弹窗样式骨架） */
+
   .permission-overlay {
     display: none;
     position: fixed;
@@ -1909,8 +1909,8 @@ export const template = `
     font-size: 13px;
     color: var(--c-text-2);
     line-height: 1.6;
-    /* 确认文案按纯文本渲染（textContent），多行提示（如撤销的"注意"段）靠 \n 分段，
-       必须保留换行；否则多段告警会挤成一段，用户容易略过风险说明 */
+
+
     white-space: pre-line;
   }
   .permission-detail-box {
@@ -1939,9 +1939,9 @@ export const template = `
 
 <div class="agent-root">
   <div class="agent-body">
-    <!-- 左侧导航栏 (240px, 无整体滚动) -->
+    
     <div class="agent-sidebar">
-      <!-- ① session-block: 新建会话 + 会话列表 (内部滚动) -->
+      
       <div class="session-block">
         <div class="sidebar-header">
           <div class="workspace-selector" id="agent-workspace-selector">
@@ -1951,14 +1951,14 @@ export const template = `
           </div>
           <button class="new-chat-btn" id="agent-new-chat">＋ ${_t("新建会话")}</button>
         </div>
-        <!-- 对话记录：单一列表头部（标题 + 一键清除所有对话） -->
+        
         <div class="conv-list-header">
           <span class="conv-list-title">${_t("对话记录")}</span>
           <button class="conv-clear-btn" id="agent-conv-clear-all" title="${_t("清除所有对话")}" disabled>🗑 ${_t("清除全部")}</button>
         </div>
-        <!-- 会话列表 (内部滚动) -->
+        
         <div class="conv-list-section" id="agent-conv-list">
-          <!-- 首次进入时的骨架屏（init() 完成由 renderConversationList 清空重绘） -->
+          
           <div class="skeleton-conv-item"><div class="skeleton-line"></div><div class="skeleton-line"></div></div>
           <div class="skeleton-conv-item"><div class="skeleton-line"></div><div class="skeleton-line"></div></div>
           <div class="skeleton-conv-item"><div class="skeleton-line"></div><div class="skeleton-line"></div></div>
@@ -1966,7 +1966,7 @@ export const template = `
         </div>
       </div>
 
-      <!-- ② tools-block: Skills/MCP/LSP (固定高度, 内部滚动, tab 切换) -->
+      
       <div class="tools-section" id="agent-tools-section">
         <div class="tools-header">
           <span>${_t("工具")}</span>
@@ -1981,14 +1981,14 @@ export const template = `
           <span class="tools-tab" data-tab="mcp">MCP</span>
         </div>
         <div class="tools-list" id="agent-tools-list">
-          <!-- 首次进入时的骨架屏（init() 完成由 renderToolsList 清空重绘） -->
+          
           <div class="skeleton-tool-item"><span class="skeleton-dot"></span><div class="skeleton-line"></div></div>
           <div class="skeleton-tool-item"><span class="skeleton-dot"></span><div class="skeleton-line"></div></div>
           <div class="skeleton-tool-item"><span class="skeleton-dot"></span><div class="skeleton-line"></div></div>
         </div>
       </div>
 
-      <!-- ③ 底部: 设置 (不滚动) -->
+      
       <div class="sidebar-footer">
         <button class="settings-btn-sidebar" id="agent-settings-btn">
           <span>⚙</span>
@@ -1997,28 +1997,28 @@ export const template = `
       </div>
     </div>
 
-    <!-- 右侧对话工作区 -->
+    
     <div class="agent-main">
-      <!-- 会话标题栏 (状态 · 操作) -->
+      
       <div class="chat-header">
         <span class="chat-header-status" id="agent-header-status"></span>
         <span class="chat-header-title" id="agent-conv-title">${_t("选择或创建一个会话")}</span>
       </div>
 
-      <!-- 消息列表 (滚动区域) -->
+      
       <div class="msg-area-wrap">
         <div class="msg-area" id="agent-msg-area">
-          <!-- 首次进入加载态：init() 完成后由 renderMessages 替换为 empty-state 或实际消息 -->
+          
           <div class="agent-loading">
             <div class="agent-loading-spinner"></div>
             <div class="agent-loading-text">${_t("正在初始化 Agent...")}</div>
           </div>
         </div>
-        <!-- 回到底部悬浮圆球 -->
+        
         <button class="scroll-bottom-btn" id="agent-scroll-bottom-btn" title="${_t("滚动到底部")}">↓</button>
-        <!-- 悬浮「对话记录导航」按钮：点击展开右侧面板，列出当前会话的所有消息，点击跳转 -->
+        
         <button class="agent-outline-fab" id="agent-outline-fab" title="${_t("对话记录导航")}">📑<span class="outline-fab-badge" id="agent-outline-fab-badge" style="display:none;"></span></button>
-        <!-- 悬浮消息大纲面板 -->
+        
         <div class="agent-outline-panel" id="agent-outline-panel">
           <div class="agent-outline-header">
             <span class="agent-outline-title">📑 ${_t("对话记录")}<span class="agent-outline-count" id="agent-outline-count">0</span></span>
@@ -2028,7 +2028,7 @@ export const template = `
         </div>
       </div>
 
-      <!-- Todo 固定面板（有 todos 时显示，实时反映完成状态） -->
+      
       <div class="todos-panel" id="agent-todos-panel" style="display:none;">
         <div class="todos-panel-header" id="agent-todos-header">
           <span>📋 ${_t("任务清单")}<span class="todos-panel-progress" id="agent-todos-progress"></span></span>
@@ -2037,14 +2037,14 @@ export const template = `
         <div class="todos-panel-list" id="agent-todos-list"></div>
       </div>
 
-      <!-- 输入框区域: textarea 在上, 工具栏在下 -->
+      
       <div class="input-area">
         <textarea class="input-textarea" id="agent-input" placeholder="${_t("输入消息... (Enter 发送, Shift+Enter 换行)")}" rows="1"></textarea>
-        <!-- 附件预览区 -->
+        
         <div class="attach-preview-area" id="agent-attach-preview"></div>
-        <!-- 底部工具栏: 模型▾ | 上下文用量 | 📎 📤发送 -->
+        
         <div class="agent-input-toolbar">
-          <!-- ① 模型选择下拉 -->
+          
           <div class="toolbar-model-selector">
             <button class="model-current" id="agent-model-btn">
               <span id="agent-model-name">Local Model</span>
@@ -2053,7 +2053,7 @@ export const template = `
             <div class="model-dropdown" id="agent-model-dropdown">
             </div>
           </div>
-          <!-- ①b 推理强度下拉（原 Agent 设置→模型配置里的控件，移到模型选择右侧） -->
+          
           <div class="toolbar-reasoning-selector">
             <button class="model-current toolbar-reasoning-btn" id="agent-reasoning-btn" title="${_t("推理强度")}：${_t("选「关闭」不启用模型思考（向支持该参数的模型发送 reasoning_effort: none）")}">
               <span class="reasoning-icon">🧠</span>
@@ -2081,7 +2081,7 @@ export const template = `
               <div class="model-item decision-mode-option" data-decision-mode="score" role="option" aria-selected="false"><span>${_t("决策·评分")}</span><span class="decision-mode-hint">Score</span></div>
             </div>
           </div>
-          <!-- ②a 技能选择下拉（只显示用户/项目技能；选中后作为 markdown 附件随下一条消息发送） -->
+          
           <div class="toolbar-skill-selector">
             <button class="model-current toolbar-skill-btn" id="agent-skill-btn" title="${_t("选择技能（仅显示用户与项目技能）；选中后将随下一条消息一起发送")}">
               <span class="toolbar-skill-icon">🧩</span>
@@ -2091,28 +2091,28 @@ export const template = `
             <div class="model-dropdown" id="agent-skill-dropdown">
             </div>
           </div>
-          <!-- ②a+ 手动压缩上下文：触发服务端生成摘要并替换历史；运行中按钮禁用 -->
+          
           <button class="toolbar-compact-btn" id="agent-compact-btn" title="${_t("手动压缩上下文：将当前会话的历史消息生成摘要以释放上下文窗口")}" disabled>
             <span class="compact-icon">🗜️</span>
             <span class="compact-text">${_t("压缩上下文")}</span>
           </button>
-          <!-- ②a++ 项目记忆：打开当前工作目录的跨会话持久记忆弹窗（查看/编辑 + 压缩时自动提取开关） -->
+          
           <button class="toolbar-compact-btn" id="agent-memory-btn" title="${_t("查看当前工作目录的项目记忆（跨会话持久约束与决策）")}">
             <span class="compact-icon">🧠</span>
             <span class="compact-text">${_t("项目记忆")}</span>
           </button>
-          <!-- ②b 微信消息开关：开 = 微信 Bot 消息进入当前打开的会话；关 = 不接收微信消息 -->
+          
           <button class="toolbar-wx-btn" id="agent-wx-follow-btn" title="${_t("微信消息开关：开启后微信 Bot 消息进入当前打开的会话；关闭后不再接收微信消息")}">
             <span class="wx-icon">💬</span>
             <span class="wx-text">${_t("微信")}</span>
           </button>
-          <!-- ③ 上下文用量 -->
+          
           <div class="toolbar-context-usage" id="agent-context-usage">
             <span class="usage-current">0</span>
             <span class="usage-separator">/</span>
             <span class="usage-max">0</span>
           </div>
-          <!-- ④ 附件与发送 -->
+          
           <div class="toolbar-actions">
             <button class="toolbar-attach-btn" id="agent-attach-btn" title="${_t("添加附件")}">📎</button>
             <button class="toolbar-stop-btn" id="agent-stop-btn" style="display:none" title="${_t("停止当前会话的运行")}">⏹ ${_t("停止")}</button>
@@ -2123,13 +2123,13 @@ export const template = `
     </div>
   </div>
 
-  <!-- 初始化进度条：init() 期间显示当前阶段文案，结束后收起（由 ui.js 控制） -->
+  
   <div class="agent-init-progress" id="agent-init-progress">
     <span class="agent-init-progress-spinner"></span>
     <span id="agent-init-progress-text">${_t("正在加载...")}</span>
   </div>
 
-  <!-- 底部状态栏: Agent 状态 · 工作区路径 · Token 统计 -->
+  
   <div class="agent-status-bar">
     <span class="status-item" id="agent-status-state">
       <span class="status-state-dot ready"></span>${_t("就绪")}
@@ -2145,7 +2145,7 @@ export const template = `
   </div>
 </div>
 
-<!-- 设置弹窗 -->
+
 <div class="settings-overlay" id="agent-settings-overlay">
   <div class="settings-modal">
     <div class="settings-header">
@@ -2154,7 +2154,7 @@ export const template = `
     </div>
     <div class="settings-body">
 
-      <!-- 基础设置 -->
+      
       <div class="param-group">
         <div class="param-group-title">${_t("基础设置")}</div>
         <div class="param-row">
@@ -2224,7 +2224,7 @@ export const template = `
         </div>
       </div>
 
-      <!-- 模型配置 -->
+      
       <div class="param-group">
         <div class="param-group-title">${_t("模型配置")}</div>
         <div class="param-row">
@@ -2245,8 +2245,8 @@ export const template = `
   </div>
 </div>
 
-<!-- 项目记忆弹窗（toolbar「🧠 项目记忆」打开）：查看/编辑当前工作目录的跨会话持久记忆，
-     并控制压缩上下文时是否自动提取记忆规则（写入 config.json 的 agent_project_memory_sync） -->
+
+
 <div class="settings-overlay" id="agent-project-memory-overlay">
   <div class="settings-modal">
     <div class="settings-header">
@@ -2286,7 +2286,7 @@ export const template = `
   </div>
 </div>
 
-<!-- 项目记忆 添加/修改弹窗（标题/提交文案由 memory.js 按模式切换） -->
+
 <div class="add-model-overlay" id="agent-memory-overlay">
   <div class="settings-modal" style="width:440px;">
     <div class="settings-header">
@@ -2311,7 +2311,7 @@ export const template = `
   </div>
 </div>
 
-<!-- MCP 添加/修改弹窗（配置写入 admAgent.json 顶层 mcp；保存后需重启 Agent 服务生效） -->
+
 <div class="add-model-overlay" id="agent-mcp-overlay">
   <div class="settings-modal" style="width:480px;">
     <div class="settings-header">

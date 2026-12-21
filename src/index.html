@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ADM</title>
   <style>
-    /* ===== 主题变量：默认「暗夜紫」，其余主题通过 <html data-theme> 覆盖 =====
-       全部前端视图内联在同一文档中，故 :root 变量对所有视图（含 agent）生效 */
+
+
     :root {
       --c-bg: #1a1a2e;
       --c-bg-deep: #0d1117;
@@ -197,7 +197,7 @@
       font-weight: 600;
     }
 
-    /* 多卡下拉：替代 vram-info 文本显示，允许逐卡查看（放宽宽度尽量显示完整卡名） */
+
     #gpu-select {
       color: var(--c-text-hi);
       font-weight: 600;
@@ -218,7 +218,7 @@
       color: var(--c-text);
     }
 
-    /* 更新弹窗样式 */
+
     #update-overlay {
       display: none;
       position: fixed;
@@ -262,28 +262,28 @@
     .llamacpp-progress-fill { height: 100%; background: var(--c-accent); border-radius: 3px; transition: width 0.3s ease; }
     .llamacpp-status-text { font-size: 12px; color: var(--c-text-3); margin-top: 6px; text-align: center; }
 
-    /* ===== 视图切换全局过渡 =====
-       流程：fade-out 当前视图（160ms）→ 可选展示顶部进度条 + 居中 spinner →
-       挂载新视图（opacity:0）→ fade-in（200ms）。
-       进度条 / spinner 仅在模块加载超过 180ms 才出现，避免瞬时切换闪烁；
-       fade-out / fade-in 始终执行，给用户视觉连续性。
-       注意：这里只用 opacity 做过渡，不用 transform —— view-root 内挂着
-       .modal-overlay 等 position:fixed 元素，transform 会让 root 成为它们的
-       containing block，过渡期间弹窗会错位。 */
+
+
+
+
+
+
+
+
     #view-root.view-leaving {
       opacity: 0;
       pointer-events: none;
     }
     #view-root.view-entering {
       opacity: 0;
-      transition: none; /* 挂载后下一帧再加 transition 才会播 */
+      transition: none;
     }
     #view-root.view-active {
       opacity: 1;
       transition: opacity 0.2s ease-out;
     }
 
-    /* 顶部细线进度条（模块加载超阈值时显示） */
+
     #view-progress {
       position: fixed;
       top: 0; left: 0;
@@ -306,7 +306,7 @@
       100% { width: 0%;   margin-left: 100%; }
     }
 
-    /* 视图切换 loading 动画（模块加载超阈值才显示，避免瞬时切换时 spinner 闪烁） */
+
     .view-loading {
       flex: 1;
       display: flex;
@@ -341,7 +341,7 @@
       cursor: default;
     }
 
-    /* Agent 服务不可用横幅：不阻断页面切换，保留缓存主题/语言继续渲染 */
+
     .agent-unavailable-banner {
       position: fixed;
       top: 12px;
@@ -372,8 +372,8 @@
 
   </style>
   <script>
-    // 主题：尽早同步应用（在 body 渲染前），避免首屏闪烁
-    // 名称字段为显示文案（设置页主题卡片用），id 才是持久化键；i18n 未就绪时保持中文
+
+
     window.__ADM_THEMES = [
       { id: "default", name: "暗夜紫",      colors: ["#1a1a2e", "#16213e", "#6c63ff"] },
       { id: "vscode",  name: "VS Code 深色", colors: ["#1e1e1e", "#252526", "#4a9eff"] },
@@ -397,7 +397,7 @@
   </script>
 </head>
 <body>
-  <!-- 更新弹窗 -->
+
   <div id="update-overlay">
     <div id="update-dialog">
       <div id="update-content"></div>
@@ -406,7 +406,7 @@
 
   <div id="view-progress"></div>
 
-  <!-- Agent 服务不可用横幅：不阻断页面切换，点击重试 ensureServer + loadSettings -->
+
   <div id="agent-unavailable-banner" class="agent-unavailable-banner">
     <span id="agent-unavailable-text"></span>
     <button type="button" id="agent-unavailable-retry"></button>
@@ -457,7 +457,8 @@
   </div>
 
   <script type="module">
-    // ===== 全局基础设施 =====
+
+    import { escapeHtml as escHtml, formatBytes, sleep } from "./views/agent/utils.js";
     const invoke = window.__TAURI__?.core?.invoke || window.__TAURI_INTERNALS__?.invoke;
     const listen = window.__TAURI__?.event?.listen || window.__TAURI_INTERNALS__?.listen;
     window.__adm_invoke = invoke;
@@ -478,16 +479,16 @@
     addEventListener("pagehide", function() { if (invoke) invoke("agent_debug_log_flush").catch(function() {}); });
     document.addEventListener("visibilitychange", function() { if (document.visibilityState === "hidden" && invoke) invoke("agent_debug_log_flush").catch(function() {}); });
 
-    // 预加载 i18n 模块并同步绑定 t()（顶层 await，后续所有动态文本走 t）
+
     const _i18n = await import("./i18n.js");
     const t = _i18n.t;
-    // 统一错误友好提示（语言感知：中文界面全中文，英文界面英文提示+原文）
+
     const _errMod = await import("./views/agent/error.js");
     const _settingsMod = await import("./settings.js");
 
-    // 启动顺序：缓存主题/语言首屏（头部已同步应用 adm-theme；语言读 adm_lang）→
-    // ensureServer + GET /v1/settings 覆盖服务端 ui.theme / ui.language → 路由渲染。
-    // 失败时保留缓存继续渲染并显示「Agent 服务不可用」横幅（不回退读写 config.json）。
+
+
+
     _i18n.syncLanguageFromSettings(null);
     _i18n.applyToDOM(document);
 
@@ -537,10 +538,10 @@
       }
     }
 
-    // 底部硬件栏（壳层常驻）禁用右键，屏蔽浏览器默认菜单
+
     document.getElementById("hardware-bar").addEventListener("contextmenu", function(e) { e.preventDefault(); });
 
-    // 共享状态（提升原 model_list 局部变量，跨视图共享）
+
     window.__adm_state = {
       systemInfo: null,
       runningModelId: null,
@@ -551,7 +552,7 @@
       downloadingMmproj: {},
       modelList: [],
       currentTypeFilter: "text",
-      // agent 是否正在工作（由 agent 视图 store.js syncAgentBusy 维护，用于导航拦截）
+
       agentBusy: false,
     };
 
@@ -559,23 +560,10 @@
     let hwinfo = { cpu: null, ram: null, gpu: null, os: null };
     let llamacppIsMandatory = false;
 
-    function formatBytes(bytes) {
-      if (bytes === 0) return "0 B";
-      const k = 1024;
-      const sizes = ["B", "KB", "MB", "GB", "TB"];
-      const i = Math.floor(Math.log(bytes) / Math.log(k));
-      return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + sizes[i];
-    }
-
-    // HTML 转义：远端 update.json 下发的版本号 / 地址会拼进弹窗 innerHTML，需真实转义防注入
-    function escHtml(s) {
-      if (s == null) return "";
-      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-    }
 
 
 
-    // ===== 导航激活态 =====
+
     function setActiveNav(id) {
       ["home-btn", "settings-btn", "agent-btn", "cloud-btn", "skills-btn"].forEach(function (b) {
         const el = document.getElementById(b);
@@ -583,9 +571,9 @@
       });
     }
 
-    // ===== 更新弹窗 =====
-    // owner 用于区分弹窗归属：'app-update' 之外的弹窗（VC++/llamacpp 引导）优先，
-    // 升级提示需等它关闭后再出现，避免互相覆盖
+
+
+
     let updateDialogOwner = null;
 
     function showUpdateDialog(html, owner) {
@@ -598,7 +586,7 @@
       if (llamacppIsMandatory || vcRedistMandatory) return;
       document.getElementById("update-overlay").classList.remove("show");
       updateDialogOwner = null;
-      // 升级提示被其它弹窗推迟过：等当前弹窗关闭后补一次
+
       if (appUpdatePromptPending) {
         appUpdatePromptPending = false;
         setTimeout(function () { tryShowAppUpdateReady(); }, 400);
@@ -606,7 +594,7 @@
     }
 
     function openUrl(url) {
-      // 仅允许 http(s)，防止远端下发的 download_url 被注入 javascript:/file: 等危险协议
+
       if (!/^https?:\/\//i.test(String(url || "").trim())) {
         console.warn("[index] 拒绝打开非 http(s) 链接:", url);
         return;
@@ -622,11 +610,11 @@
 
     let pendingLlamacppResult = null;
     let vcRedistMandatory = false;
-    // 平台未提供安装包地址时，「查看更新内容」用的一次性链接（appUpdate 链路直接用 appUpdate.changelogUrl）
+
     let systemUpdateChangelogUrl = "";
 
-    // 独立于网络更新的 VC++ 运行库检测（后端 check_vc_redist 不走网络）：
-    // 检测本身出错时按“已安装”处理，避免误拦正常用户
+
+
     async function vcRedistMissing() {
       try {
         return (await invoke("check_vc_redist")) === false;
@@ -645,8 +633,8 @@
         const result = await invoke("check_update");
 
         if (result.has_update && result.download_url) {
-          // 新版本：启动时静默后台下载（不打扰用户），下载完成后才弹窗询问是否升级；
-          // 用户主动点「检查新版本」时（silent=false）跟随弹窗展示下载进度
+
+
           if (silent) {
             startAppUpdateDownload(result);
           } else {
@@ -655,8 +643,8 @@
             return;
           }
         } else if (result.has_update) {
-          // 平台未提供安装包地址（update.json 无对应平台字段）时维持旧行为：
-          // 只提示版本、不渲染会点空的下载按钮；静默检查则完全不打扰用户
+
+
           if (!silent) {
             pendingLlamacppResult = result;
             systemUpdateChangelogUrl = /^https?:\/\//i.test(String(result.changelog_url || "")) ? result.changelog_url : "";
@@ -698,8 +686,8 @@
             </div>`);
         }
       } catch (e) {
-        // 更新接口依赖网络，失败不代表可以忽略运行库缺失：VC++ 缺失会让 llama-server
-        // 启动时直接弹系统错误框，所以网络异常时也要照常检测并提示安装
+
+
         if (await vcRedistMissing()) {
           showVcRedistInstallDialog();
           return;
@@ -740,8 +728,8 @@
     }
 
     async function onVcRedistInstalled() {
-      // 用户可能还没真正装完就点了「安装完成」，复验不通过就继续拦在引导页，
-      // 否则放行后启动模型依旧会弹系统错误框
+
+
       if (await vcRedistMissing()) {
         showUpdateDialog(`
           <div class="update-icon">⚠️</div>
@@ -775,12 +763,12 @@
       }
     }
 
-    // ===== 应用自升级（静默下载安装包 → 下载完成后提示升级）=====
-    // 启动时的更新检查只做后台静默下载，不打断用户；安装包落盘后才弹窗询问是否立即升级。
-    // 安装包保留在本地（get_base_dir/updates），用户「稍后再说」后重启即已就绪、无需重下。
+
+
+
     const APP_UPDATE_SKIP_KEY = "adm_skip_update_version";
-    let appUpdate = null;              // { version, currentVersion, path, status: downloading|ready|error, progress, error, manual, prompted }
-    let appUpdatePromptPending = false; // 升级提示被其它弹窗推迟
+    let appUpdate = null;
+    let appUpdatePromptPending = false;
 
     function skippedAppUpdateVersion() {
       try { return localStorage.getItem(APP_UPDATE_SKIP_KEY) || ""; } catch (_) { return ""; }
@@ -788,7 +776,7 @@
 
     function renderAppUpdateDialog() {
       if (!appUpdate) return;
-      // update.json 各平台的 content 字段（更新内容链接）；无有效链接时不渲染按钮
+
       const changelogBtn = /^https?:\/\//i.test(String(appUpdate.changelogUrl || ""))
         ? `<button class="update-btn-secondary" onclick="onAppUpdateChangelog()">${t("查看更新内容")}</button>`
         : "";
@@ -817,8 +805,8 @@
       }
 
       if (appUpdate.status === "error") {
-        // 安装阶段失败时给一个「打开安装包所在目录」入口：Linux 的 deb 自动安装失败
-        // 需要用户按提示手动执行命令，能直接看到安装包更省事
+
+
         const revealBtn = (appUpdate.phase === "install" && appUpdate.path)
           ? `<button class="update-btn-secondary" onclick="onAppUpdateReveal()">${t("打开安装包所在目录")}</button>`
           : "";
@@ -835,7 +823,7 @@
         return;
       }
 
-      // downloading：用户主动检查时展示进度（启动时的静默下载不会走到这里）
+
       showUpdateDialog(`
         <div class="update-icon">📥</div>
         <div class="update-title">${t("发现新版本")}</div>
@@ -849,10 +837,10 @@
         </div>`, "app-update");
     }
 
-    // 安装包就绪：无人打扰时就弹窗，弹窗被占用（VC++/llamacpp 引导）则等它关闭后补弹
+
     function tryShowAppUpdateReady() {
       if (!appUpdate || appUpdate.status !== "ready" || appUpdate.prompted) return;
-      // 用户点过「跳过此版本」：静默检查不再打扰（手动点「检查新版本」时仍照常提示）
+
       if (skippedAppUpdateVersion() === appUpdate.version && !appUpdate.manual) return;
       if (document.getElementById("update-overlay").classList.contains("show") && updateDialogOwner !== "app-update") {
         appUpdatePromptPending = true;
@@ -861,11 +849,11 @@
       renderAppUpdateDialog();
     }
 
-    // 后台静默下载安装包；返回是否新发起了一次下载
+
     function startAppUpdateDownload(result, opts) {
       opts = opts || {};
       if (!result || !result.has_update || !result.download_url) return false;
-      // 已跳过该版本的静默下载不再重跑；手动检查（manual）时忽略跳过记录
+
       if (opts.manual !== true && skippedAppUpdateVersion() === result.remote_version) return false;
       if (appUpdate && appUpdate.version === result.remote_version
         && (appUpdate.status === "downloading" || appUpdate.status === "ready")) {
@@ -883,7 +871,7 @@
         progress: 0,
         error: "",
         errorTitle: "",
-        phase: "download",     // download | install（决定失败弹窗标题与重试方式）
+        phase: "download",
         manual: !!opts.manual,
         prompted: false,
       };
@@ -902,13 +890,13 @@
         appUpdate.phase = "download";
         appUpdate.errorTitle = t("下载更新失败");
         appUpdate.error = _errMod.friendlyError(e, { prefix: "下载更新失败: " });
-        // 静默下载失败不弹窗（不打扰用户），仅用户主动查看过进度时把失败原因显示出来
+
         if (appUpdate.manual && updateDialogOwner === "app-update") renderAppUpdateDialog();
       });
       return true;
     }
 
-    // 对外统一入口（settings 页「检查新版本」复用）：manual=true 时展示下载进度
+
     function startAppUpdate(result, opts) {
       opts = opts || {};
       startAppUpdateDownload(result, { manual: opts.manual });
@@ -919,26 +907,26 @@
       if (!appUpdate || appUpdate.status !== "ready") return;
       const installerPath = appUpdate.path;
       if (!installerPath) { onAppUpdateRetry(); return; }
-      // Linux 的 deb 交给包管理器提权安装（弹系统授权框 -> 等安装结束），
-      // 与 Windows/macOS 拉起安装向导后立刻退出不同，这里的文案要分开
+
+
       const isDeb = /\.deb$/i.test(installerPath);
       appUpdate.phase = "install";
       appUpdate.errorTitle = "";
-      llamacppIsMandatory = true; // 升级期间禁止随手关掉弹窗
+      llamacppIsMandatory = true;
       showUpdateDialog(`
         <div class="update-icon">⚙️</div>
         <div class="update-title">${t(isDeb ? "正在安装新版本" : "正在启动安装程序")}</div>
         <div class="update-desc">${t(isDeb ? "请在系统授权弹窗中输入密码；安装完成后 ADM 会自动关闭。" : "ADM 即将关闭并完成升级，请按安装程序提示操作。")}</div>
         <div class="llamacpp-status-text">${t("请稍候...")}</div>`, "app-update");
       try {
-        // 后端拉起安装程序后会直接退出本进程，这里的 Promise 通常不会返回；
-        // deb 安装是例外：失败时后端带着原因返回，需要展示给用户（此时应用仍在运行）
+
+
         await invoke("install_app_update", { path: installerPath });
       } catch (e) {
         llamacppIsMandatory = false;
         appUpdate.status = "error";
-        // 这里的错是后端写好的中文指引（含 sudo 命令与 apt 输出），不能再走
-        // friendlyError——它会把夹带英文/路径的细节整段丢掉，只剩"操作失败，任务中断"
+
+
         appUpdate.errorTitle = t("升级失败");
         appUpdate.error = _errMod.getErrorMessage(e) || t("升级失败");
         renderAppUpdateDialog();
@@ -947,7 +935,7 @@
 
     function onAppUpdateRetry() {
       if (!appUpdate) return;
-      // 安装阶段失败：安装包已在本地，直接重跑安装，不重新下载
+
       if (appUpdate.phase === "install" && appUpdate.path) {
         appUpdate.status = "ready";
         appUpdate.error = "";
@@ -962,9 +950,9 @@
         current_version: appUpdate.currentVersion,
       };
       if (!result.download_url) { hideUpdateDialog(); return; }
-      // 必须先把状态挪出 downloading/ready：startAppUpdateDownload 对同版本的这两种
-      // 状态会直接返回，预置成 downloading 会让「重试」在没有下载在跑时空转；
-      // 已就绪（ready）时不重置——安装包已在本地，不该再下一遍
+
+
+
       if (appUpdate.status !== "ready") {
         appUpdate.status = "error";
         appUpdate.progress = 0;
@@ -976,7 +964,7 @@
       renderAppUpdateDialog();
     }
 
-    // 打开 update.json 各平台 content 字段里的更新内容链接
+
     function onAppUpdateChangelog() {
       if (appUpdate) openUrl(appUpdate.changelogUrl);
     }
@@ -985,7 +973,7 @@
       if (systemUpdateChangelogUrl) openUrl(systemUpdateChangelogUrl);
     }
 
-    // 在文件管理器中定位安装包（deb 自动安装失败时方便用户手动执行命令）
+
     function onAppUpdateReveal() {
       const target = appUpdate && appUpdate.path;
       if (!target) return;
@@ -1021,16 +1009,16 @@
     }
 
     async function startLlamacppUpdate(result) {
-      const isNotInstalled = !result.llamacpp_local_version || result.llamacpp_local_version === "未安装"; // 未安装: 后端返回固定值，不参与翻译
+      const isNotInstalled = !result.llamacpp_local_version || result.llamacpp_local_version === "未安装";
       llamacppIsMandatory = isNotInstalled;
 
-      const localVer = escHtml(result.llamacpp_local_version || "未安装"); // 同上
+      const localVer = escHtml(result.llamacpp_local_version || "未安装");
       const remoteVer = escHtml(result.llamacpp_remote_version || "");
       const downloadUrl = result.llamacpp_download_url;
 
       if (!downloadUrl) {
-        // 拿不到下载地址时必须解除「必须安装」状态，否则弹窗关不掉、应用卡在首屏。
-        // 走到这里只剩两种情况：未检测到支持的显卡，或该平台尚未适配 llamacpp 构建
+
+
         llamacppIsMandatory = false;
         showUpdateDialog(`
           <div class="update-icon">⚠️</div>
@@ -1047,8 +1035,8 @@
         buttonsHtml = `<div class="update-buttons" style="margin-top:16px;"><button class="update-btn-primary" id="llamacpp-start-btn" onclick="doLlamacppDownload()">${t("开始下载")}</button><button class="update-btn-secondary" onclick="hideUpdateDialog()">${t("稍后再说")}</button></div>`;
       }
 
-      // 运行库提示（Linux：缺 libvulkan1 / 显卡 Vulkan 驱动时只能 CPU 推理）。
-      // 检测失败或该平台无需提示时返回 null，不阻断下载
+
+
       let runtimeWarning = "";
       try {
         runtimeWarning = (await invoke("check_llamacpp_runtime")) || "";
@@ -1079,9 +1067,9 @@
 
     let pendingLlamacppUrl = null;
 
-    // 安装/下载错误的原文由后端写好（中文说明 + 系统报错，如 Access is denied 与安装路径）。
-    // friendlyError 遇到夹带英文的细节会整段丢弃，只剩“操作失败，任务中断”，含中文时原样展示；
-    // 纯英文错误仍走分类翻译，避免中文界面直接弹出英文报错
+
+
+
     function llamacppErrorText(e) {
       var detail = _errMod.getErrorMessage(e);
       if (detail && /[\u4e00-\u9fa5]/.test(detail)) return detail;
@@ -1107,8 +1095,8 @@
       }
     }
 
-    // 设置页「重新安装」：后端先删除 llamacpp 目录再重新下载解压，
-    // 复用升级弹窗的进度条与 llamacpp-download-progress 监听；成功返回 true
+
+
     async function reinstallLlamacpp() {
       llamacppIsMandatory = true;
       showUpdateDialog(`
@@ -1128,7 +1116,7 @@
         if (progressFill) progressFill.style.width = "0%";
         return false;
       } finally {
-        // 失败时立即允许关闭；成功时进度监听里的 done 分支会自行关闭弹窗
+
         llamacppIsMandatory = false;
       }
     }
@@ -1156,7 +1144,7 @@
       } catch (_) {}
     }
 
-    // ===== Agent 入口 =====
+
     async function goAgent() {
       try {
         const osName = String(await invoke("get_platform_os")).toLowerCase();
@@ -1189,9 +1177,9 @@
       showComingSoon._t = setTimeout(function () { tip.style.display = "none"; }, 2500);
     }
 
-    // ===== 导航拦截 =====
-    // Agent 正在工作时禁止切换到其它页面（壳层底部导航统一入口）。
-    // agentBusy 由 agent 视图 store.js syncAgentBusy 维护（startRun/completeRun/cancelRun 时更新）。
+
+
+
     function navigateTo(path) {
       if (window.__adm_state && window.__adm_state.agentBusy) {
         showAgentBusyTip();
@@ -1215,8 +1203,8 @@
       _agentBusyTipTimer = setTimeout(function () { tip.style.display = "none"; }, 2500);
     }
 
-    // 壳层全局提示（不依赖任何视图是否已挂载）：模型崩溃等后台事件要在
-    // Agent / 设置页同样可见
+
+
     let _globalNoticeTimer = null;
     function showGlobalToast(text, ms) {
       let tip = document.getElementById("global-notice-tip");
@@ -1232,11 +1220,11 @@
       _globalNoticeTimer = setTimeout(function () { tip.style.display = "none"; }, ms || 5000);
     }
 
-    // ===== 本地推理引擎全局状态 =====
-    // model-* 事件原先只在模型列表页监听：用户在 Agent 页时推理引擎崩溃，
-    // window.__adm_state.runningModelId 会停留在旧值，下一次发送直接打到已死的
-    // 端口（日志实测：Vulkan DeviceLost 崩溃后两次「继续」都是 connection refused）。
-    // 壳层常驻，这里统一同步状态；崩溃提示也由壳层负责，避免视图切换导致丢失。
+
+
+
+
+
     function initModelLifecycleNotices() {
       if (!listen || !window.__adm_state) return;
       const st = window.__adm_state;
@@ -1250,7 +1238,7 @@
       });
       on("model-stopped", function (ev) {
         const p = (ev && ev.payload) || {};
-        // 只清对应模型：停止后立刻启动同名模型时，旧进程的迟到事件不得清掉新状态
+
         if (!st.runningModelId || st.runningModelId === p.model_id) {
           st.runningModelId = null;
           st.runningModelPort = null;
@@ -1274,14 +1262,14 @@
     }
     initModelLifecycleNotices();
 
-    // 暴露给视图模块（如 settings 调用）
+
     window.ADM = {
       showUpdateDialog,
       hideUpdateDialog,
       checkForUpdate,
       showVcRedistInstallDialog,
       reinstallLlamacpp,
-      // 应用自升级：下载/升级状态查询与触发（settings 页「检查新版本」复用同一流程）
+
       startAppUpdate,
       getAppUpdate: function () { return appUpdate; },
     };
@@ -1300,8 +1288,8 @@
     window.onAppUpdateChangelog = onAppUpdateChangelog;
     window.onSystemUpdateChangelog = onSystemUpdateChangelog;
 
-    // ===== 硬件栏 =====
-    // 显卡栏：多张显卡时渲染下拉逐卡查看（卡名 + 显存），单卡/无卡维持原文本显示
+
+
     function updateGpuBar() {
       const select = document.getElementById("gpu-select");
       const vramEl = document.getElementById("vram-info");
@@ -1309,7 +1297,7 @@
       const gpus = (systemInfo.gpus || []).filter(function(g) { return g && g.name; });
 
       if (gpus.length > 1) {
-        // 多卡：下拉选卡（独显排前），右侧显示所选卡的显存用量（已用 / 总量）
+
         select.style.display = "";
         const prev = select.value;
         const ordered = gpus.slice().sort(function(a, b) {
@@ -1319,7 +1307,7 @@
         ordered.forEach(function(g, i) {
           const opt = document.createElement("option");
           opt.value = String(i);
-          // 核显显存是共享内存占位值（专用显存常为一两百 MB），不可信，只标注不显示数字
+
           opt.textContent = g.name + (g.is_integrated ? " (" + t("集成显卡") + ")" : "");
           opt.title = g.name;
           select.appendChild(opt);
@@ -1342,15 +1330,15 @@
       select.style.display = "none";
       vramEl.style.display = "";
       if (systemInfo.has_gpu && systemInfo.total_vram > 0) {
-        // 单卡：优先逐卡枚举值（nvidia-smi 准确），只显示总量
+
         const one = gpus.length === 1 ? gpus[0] : null;
         const oneTotal = one && one.total_vram > 0 ? one.total_vram : systemInfo.total_vram;
         vramEl.textContent = formatBytes(oneTotal);
-        // 型号优先：hwinfo 插件 > 单卡枚举结果 > 默认"显存"
+
         const model = (hwinfo.gpu && hwinfo.gpu.model) || (one ? one.name : null);
         if (model) {
           gpuLabel.textContent = one && one.is_integrated ? model + " (" + t("集成显卡") + ")" : model;
-          gpuLabel.removeAttribute("data-i18n"); // 型号优先，语言切换不再覆盖
+          gpuLabel.removeAttribute("data-i18n");
         }
       } else {
         vramEl.textContent = t("无显卡");
@@ -1375,7 +1363,7 @@
       }
     }
 
-    // ===== 路由器 =====
+
     const routes = {
       "/list":     { load: () => import("./views/model_list.js"),      nav: "home-btn" },
       "/settings": { load: () => import("./views/settings.js"),        nav: "settings-btn" },
@@ -1386,9 +1374,9 @@
 
     let currentView = null;
     let renderSeq = 0;
-    // 当前已渲染路由的 path 与 path+query：用于识别「同一路由的重复渲染请求」——
-    // Agent 运行中被浏览器级导航带离页面时，会把 hash 纠正回 #/agent 并再次触发
-    // hashchange，此时视图仍在位，直接跳过可避免无谓的卸载重挂（重拉会话/消息）。
+
+
+
     let currentRoutePath = null;
     let currentRouteKey = null;
     const TRANSITION_FADE_OUT_MS = 160;
@@ -1411,21 +1399,17 @@
       root.innerHTML = '<div style="padding:40px;color:#ff6b6b;">' + t("页面加载失败: ") + msg + '</div>';
     }
 
-    // 等待下一帧（保证 transition 真的生效）
+
     function nextFrame() {
       return new Promise(function (resolve) {
         requestAnimationFrame(function () { requestAnimationFrame(resolve); });
       });
     }
 
-    function sleep(ms) {
-      return new Promise(function (resolve) { setTimeout(resolve, ms); });
-    }
 
-    // 路由诊断日志：把 hash 变化与拦截情况写进 adm_api_debug.log（调试模式关闭时
-    // 服务端直接丢弃，无文件开销）。用于复盘「运行中偶发跳回首页」这类浏览器级
-    // 导航问题：对比相邻两行的 href 与 history.length 可判断是历史前进/后退
-    // （href 无 #、len 不增）还是落到空 fragment（href 以 # 结尾）。
+
+
+
     function logRouteDebug(msg) {
       try {
         if (window.__adm_invoke) window.__adm_invoke("agent_debug_log", { line: "[ROUTE] " + msg });
@@ -1457,12 +1441,12 @@
         " busy=" + !!(window.__adm_state && window.__adm_state.agentBusy) +
         " cur=" + (currentRoutePath || "-"));
 
-      // Agent 运行中禁止离开 Agent 页面：底部导航点击由 navigateTo 拦截，但浏览器级
-      // 历史导航（鼠标侧键 / Alt+← / 触控板横向滑动）与「链接拖放到页面」不经过
-      // navigateTo —— 它们会把 hash 清空或改成未知路由，路由器随后回退到首页
-      // （routes["/list"]），表现为运行中界面偶发跳回首页、Agent 视图被卸载重挂。
-      // 这里在卸载旧视图之前拦下：用 replace 纠正 hash（不新增历史记录），视图保持挂载。
-      // 仅在 Agent 视图确实挂载时生效：视图已卸载/渲染失败时不该把用户困在拦截里。
+
+
+
+
+
+
       if (window.__adm_state && window.__adm_state.agentBusy && currentView &&
           currentRoutePath === "/agent" && route.nav !== "agent-btn") {
         logRouteDebug("busy 拦截离开 Agent 页面（hash=" + (location.hash || "空") + "），已回退 #/agent");
@@ -1473,7 +1457,7 @@
         return;
       }
 
-      // 同一路由（含查询参数）重复请求：视图已在位，跳过渲染（避免卸载重挂与重初始化）
+
       const routeKey = path + "?" + queryStr;
       if (routeKey === currentRouteKey && currentView) return;
 
@@ -1481,29 +1465,29 @@
 
       const root = document.getElementById("view-root");
 
-      // 初次渲染（还没有任何 view）：跳过 fade-out，直接挂载并 fade-in
+
       const isFirstRender = !currentView && !root.querySelector("[data-view-mounted]");
 
-      // ===== Phase 1: fade-out 旧视图 =====
+
       if (!isFirstRender) {
         root.classList.remove("view-active");
         root.classList.add("view-leaving");
         await sleep(TRANSITION_FADE_OUT_MS);
-        if (seq !== renderSeq) return; // 期间又路由了，丢弃
-        // 卸载旧视图
+        if (seq !== renderSeq) return;
+
         if (currentView && currentView.unmount) {
           try { currentView.unmount(); } catch (_) {}
         }
         currentView = null;
         root.classList.remove("view-leaving");
-        // 立即清空旧内容：否则移除 view-leaving 后旧内容会从 opacity:0 淡回 1，
-        // 加载期间用户会看到"淡出→淡入→变 spinner"的闪烁
+
+
         root.innerHTML = "";
       }
 
       if (seq !== renderSeq) return;
 
-      // ===== Phase 2: 加载模块 + 可选 loading =====
+
       const loadingTimer = setTimeout(function () {
         if (seq !== renderSeq) return;
         setProgress(true);
@@ -1520,9 +1504,9 @@
       clearTimeout(loadingTimer);
       setProgress(false);
 
-      if (seq !== renderSeq) return; // 加载期间路由已切换，本次渲染作废
+      if (seq !== renderSeq) return;
 
-      // ===== Phase 3: 挂载并 fade-in =====
+
       root.innerHTML = "";
 
       if (loadErr) {
@@ -1534,21 +1518,21 @@
       try {
         const view = mod.default;
         console.log("[index] 加载视图模块:", path);
-        // mount 成功后才记账 currentView：mount 抛错时不把坏视图暴露给后续导航
+
         view.mount(root, params);
         currentView = view;
         currentRoutePath = path;
         currentRouteKey = routeKey;
-        // 给视图一个标记，便于下次识别 isFirstRender
+
         const first = root.firstElementChild;
         if (first) first.setAttribute("data-view-mounted", "1");
-        // 进入态：先 opacity 0，下一帧加 view-active 触发 transition
+
         root.classList.add("view-entering");
         await nextFrame();
         if (seq !== renderSeq) return;
         root.classList.remove("view-entering");
         root.classList.add("view-active");
-        // fade-in 完成后清理标记（保留 class 让后续切走还能 fade-out）
+
         setTimeout(function () {
           if (seq === renderSeq) root.classList.remove("view-active");
         }, TRANSITION_FADE_IN_MS + 30);
@@ -1559,7 +1543,7 @@
       }
     }
 
-    // 启动失败横幅重试成功后：强制重挂当前路由，按最新服务端设置重新初始化页面
+
     window.__adm_onSettingsBootRetry = function () {
       if (window.__adm_state && window.__adm_state.agentBusy) return;
       currentRouteKey = "";
@@ -1570,7 +1554,7 @@
 
     window.addEventListener("hashchange", renderRoute);
 
-    // ===== 初始化 =====
+
     async function init() {
       console.log("[index] init() 开始初始化");
       try {
@@ -1586,7 +1570,7 @@
         return;
       }
       console.log("[index] init() 完成");
-      // hwinfo 兜底数据（含一次 PowerShell 调用）放后台补齐，不拖住首屏
+
       enrichHardwareInfo();
     }
 
@@ -1598,7 +1582,7 @@
         hwinfo.os = await invoke("plugin:hwinfo|get_os_info");
 
         if (hwinfo.ram && hwinfo.ram.sizeMb) systemInfo.total_ram = hwinfo.ram.sizeMb * 1024 * 1024;
-        // hwinfo 插件只报单张卡显存，可能低于后端逐卡枚举结果，仅在后端未枚举到显卡时兜底
+
         if (hwinfo.gpu && hwinfo.gpu.vramMb && !(systemInfo.gpus && systemInfo.gpus.length > 0)) {
           systemInfo.total_vram = hwinfo.gpu.vramMb * 1024 * 1024; systemInfo.has_gpu = true;
         }
@@ -1606,15 +1590,15 @@
       } catch (hwe) {
         console.warn("hwinfo 插件获取失败，使用原有数据:", hwe);
       }
-      // 必须放在 catch 之外：4 个 hwinfo 调用中任一失败时，前面已取到的兜底值同样要刷进硬件栏
+
       updateHardwareBar();
     }
 
     setTimeout(() => { checkForUpdate(true); }, 3000);
 
-    // 系统信息只探测一次：壳层与视图（模型列表）共用同一个 Promise。
-    // 必须在 init()/renderRoute() 之前同步赋值，否则视图 mount 时会各跑一份重复探测
-    // （后端 AppState.sys 是互斥锁，两份探测会串行排队）。
+
+
+
     window.__adm_systemInfoPromise = invoke("get_system_info").then(function (info) {
       window.__adm_state.systemInfo = info;
       return info;

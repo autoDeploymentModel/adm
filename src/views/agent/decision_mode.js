@@ -2,22 +2,22 @@ import { t as _t } from "../../i18n.js";
 import { S } from "./store.js";
 import { patchSettings } from "../../settings.js";
 
-// 存储：服务端 /v1/settings 的 ui.decision_modes（sessionId → mode）。
-// 旧 localStorage["adm_agent_decision_modes_v1"]（{workspaceId:{sessionId:mode}}）按 sessionId
-// 合并进服务端（服务端已有值优先），成功后删除旧 key；失败保留旧 key 下次启动重试。
+
+
+
 var LEGACY_STORAGE_KEY = "adm_agent_decision_modes_v1";
-/** @type {Record<string, string>} sessionId → mode（内存镜像） */
+
 var memoryModes = {};
 var REQUEST_RE = /<adm_decision_request>\s*([\s\S]*?)\s*<\/adm_decision_request>/i;
 var RESULT_RE = /<adm_decision_result>\s*([\s\S]*?)\s*<\/adm_decision_result>/i;
-// 早期服务端把决策结果重放进模型上下文时用的标记（admAgent
-// internal/message/content.go 的 ContextText 旧格式）。它本只给模型看，但模型
-// 会把它当成输出格式照抄进正文，于是普通对话里出现裸 JSON / 决策标签。
-// ContextText 现已改成不含 JSON 的自然语言脚注，不再产出该标记；这里保留解析
-// 只为清理**已落库**的旧消息——遇到就静默剥掉，绝不再画成决策卡片。
+
+
+
+
+
 var CONTEXT_RESULT_RE = /\[decision result \((choice|bool|score|decision)\)\]/i;
 var CONTRACT_RE = /(?:<adm_decision_contract>\s*)?\[ADM Decision Output Contract\][\s\S]*?(?:<\/adm_decision_contract>|(?=\n<system_info>)|$)/i;
-// label 与模板下拉项文案保持一致（同一功能两处显示同一名称，便于 _t 复用）
+
 var MODES = {
   text: { label: "普通对话", requestMode: null },
   auto: { label: "决策·自动判断", requestMode: "auto" },
@@ -26,9 +26,9 @@ var MODES = {
   score: { label: "决策·评分", requestMode: "score" },
 };
 
-/** 旧 localStorage 形态（嵌套 workspace → session，或已扁平）拍平成 sessionId → mode */
+
 function flattenLegacyModes(obj) {
-  /** @type {Record<string, string>} */
+
   var out = {};
   if (!obj || typeof obj !== "object") return out;
   Object.keys(obj).forEach(function(k) {
@@ -44,15 +44,15 @@ function flattenLegacyModes(obj) {
   return out;
 }
 
-/**
- * 用 /v1/settings 快照初始化决策模式内存镜像；本地旧 key 中服务端尚未拥有的
- * sessionId 合并进服务端（服务端已有值优先），成功后删除旧 key；失败保留旧 key，
- * 下次启动重试。
- * @param {any} snapshot
- */
+
+
+
+
+
+
 export async function applyDecisionModesFromSettings(snapshot) {
   var raw = snapshot && snapshot.ui && snapshot.ui.decision_modes;
-  /** @type {Record<string, string>} */
+
   var serverModes = {};
   if (raw && typeof raw === "object") {
     Object.keys(raw).forEach(function(sid) {
@@ -66,7 +66,7 @@ export async function applyDecisionModesFromSettings(snapshot) {
   var legacy = null;
   try { legacy = JSON.parse(legacyRaw || "{}"); } catch (_) {}
   var flat = flattenLegacyModes(legacy);
-  /** @type {Record<string, string>} */
+
   var patch = {};
   Object.keys(flat).forEach(function(sid) {
     if (!Object.prototype.hasOwnProperty.call(serverModes, sid)) patch[sid] = flat[sid];
@@ -84,7 +84,7 @@ export async function applyDecisionModesFromSettings(snapshot) {
   }
 }
 
-/** 持久化变更（key-level merge：值为 null 表示删除该 session 的条目） */
+
 function persistModes(patch) {
   if (!patch || Object.keys(patch).length === 0) return;
   patchSettings({ ui: { decision_modes: patch } }).catch(function(e) {
@@ -129,7 +129,7 @@ export function clearDecisionMode(workspaceId, sessionId) {
 
 export function clearDecisionModes(workspaceId, sessionIds) {
   if (!Array.isArray(sessionIds)) return;
-  /** @type {Record<string, string | null>} */
+
   var patch = {};
   sessionIds.forEach(function(sid) {
     if (sid && Object.prototype.hasOwnProperty.call(memoryModes, sid)) {
@@ -191,10 +191,10 @@ export function bindDecisionModeEvents() {
   updateDecisionModeUI();
 }
 
-// 决策模式的请求载荷（POST /v1/workspaces/{id}/agent 的 decision 字段）。
-// 输出契约已由服务端负责（admAgent internal/decision + decision_turn.go），
-// 前端不再把控制块拼进用户消息，因此控制文本不会进入会话历史、自动标题，
-// 也不会出现在其它客户端（TUI / 微信）的消息里。
+
+
+
+
 export function decisionRequestPayload(mode) {
   var normalized = normalizeMode(mode);
   var requestMode = MODES[normalized].requestMode;
@@ -273,7 +273,7 @@ export function parseDecisionResult(text) {
   return normalizeDecision(parseJsonBlock(text, RESULT_RE));
 }
 
-// 从 start 处的 "{" 起按括号配平取出 JSON 对象（跳过字符串内的括号与转义）
+
 function extractJsonObject(text, start) {
   var depth = 0;
   var inString = false;
@@ -296,9 +296,9 @@ function extractJsonObject(text, start) {
   return "";
 }
 
-// 正文里的旧版服务端重放标记：拆出标记前后的文字与 JSON 原文。
-// 只用于把模型照抄的痕迹从气泡里清掉——decision 字段已废弃（服务端不再产出该
-// 标记，且正文里的回灌痕迹不代表本轮是决策轮，画卡片会让普通对话冒出决策标签）。
+
+
+
 export function decisionReplayFromText(text) {
   if (!text) return null;
   var match = text.match(CONTEXT_RESULT_RE);
@@ -330,7 +330,7 @@ export function stripDecisionRequestText(text) {
   return stripDecisionRequestAndContract(text);
 }
 
-// 去掉重放标记及其 JSON（保留其它文字），供标题/摘要与卡片路径使用
+
 function stripDecisionReplay(text) {
   var replay = decisionReplayFromText(text);
   return replay ? replay.before + replay.after : text;
@@ -404,7 +404,7 @@ function buildDecisionCard(decision) {
     if (decision.level) addTextRow(body, _t("等级"), decision.level);
     if (decision.reason) addTextRow(body, _t("依据"), decision.reason);
   }
-  // 统一声明：不提供概率，且结果不会被自动执行（模型自报数值不作为置信度使用）
+
   body.appendChild(Object.assign(document.createElement("div"), {
     className: "decision-note",
     textContent: _t("当前模式不提供概率；此结果不会自动执行任何操作。"),
@@ -418,7 +418,7 @@ export function appendDecisionResult(container, text) {
   if (decision) container.appendChild(buildDecisionCard(decision));
 }
 
-// 决策结果原文的折叠块：正文重放标记解析不出有效结果、或 decision part 是未知 kind 时共用
+
 export function buildDecisionRawBlock(raw) {
   var details = document.createElement("details");
   details.className = "msg-decision-raw";
@@ -433,8 +433,8 @@ export function buildDecisionRawBlock(raw) {
   return details;
 }
 
-// 服务端 P2 起结果作为专用 `decision` part 下发/落库（不再依赖正文标签）。
-// 把 part 数据还原成与 parseDecisionResult 相同的归一化结构，复用同一套卡片渲染。
+
+
 export function decisionFromPart(data) {
   if (!data || typeof data !== "object") return null;
   var kind = String(data.kind || data.type || "").toLowerCase();
@@ -471,7 +471,7 @@ export function decisionFromPart(data) {
   return null;
 }
 
-// 渲染一张决策卡片（part 优先，回落到正文标签）
+
 export function appendDecisionCard(container, decision) {
   if (!decision) return false;
   container.appendChild(buildDecisionCard(decision));

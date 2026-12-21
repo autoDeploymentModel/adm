@@ -1,30 +1,6 @@
 #!/bin/sh
-# 一键构建镜像：自动挑「模型种子镜像」，重建时不再下载 14.6GB 模型；
-# sources/ 里已有源码时（export-cache.sh 导出）克隆步骤也会自动跳过。
-#
-# 用法（一般直接执行即可，网络已配好）：
-#   bash build.sh [镜像名:tag]        # 默认 comfyui-qwen-image-2.1:latest
-#
-# 网络默认配置：
-#   - 除模型端点 hf-mirror.com 直连外，pip / apt / git 等全部走本机代理
-#     （容器内的 127.0.0.1 是容器自身，故代理地址写成 host.docker.internal）
-#   - pip 用官方 PyPI（经代理）；模型校验/下载走 hf-mirror 国内镜像（不经代理）
-# 可用环境变量覆盖：
-#   USE_PROXY=0 bash build.sh <tag>      关闭代理（pip 改回腾讯云镜像，全部直连）
-#   PROXY=http://host.docker.internal:7890 bash build.sh <tag>   自定义代理地址
-#   MODELS_SEED_IMAGE=<镜像> bash build.sh <tag>   手动指定种子镜像
-# 追加的 --build-arg ... 仍会原样透传给 docker build。
-#
-# Windows 注意：请在 Git Bash 里执行（WSL 自带的 bash 默认找不到 docker）。
-#
-# 种子镜像挑选顺序：
-#   1) MODELS_SEED_IMAGE 环境变量；
-#   2) 本地已有的 comfyui-qwen-image-2.1 镜像中带模型的那个（上一版构建产物，零额外成本）；
-#   3) models/ 目录 → 用 docker cp + commit 生成只含模型的镜像 comfyui-qwen-models:seed（一次性）；
-#   4) 都没有 → 不预置，构建时联网下载。
 set -eu
 
-# ---- 网络配置 ----
 USE_PROXY="${USE_PROXY:-1}"
 PROXY="${PROXY:-http://host.docker.internal:10809}"
 NO_PROXY_HOSTS="${NO_PROXY_HOSTS:-hf-mirror.com}"
@@ -39,14 +15,6 @@ fi
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-# ---- 运行环境预检 ----
-# Windows 上请在 Git Bash 里执行：WSL 发行版里的 docker CLI 有两个坑
-#   1) Docker Desktop 注入的凭证助手是 Windows 可执行文件，发行版没开 interop 时会报
-#      error getting credentials - err: fork/exec /usr/bin/docker-credential-desktop.exe: exec format error
-#   2) WSL 内的 docker CLI 直连 Docker Hub 常不通（需单独给 docker CLI 配代理），
-#      会在 load metadata for docker.io/pytorch/... 处 i/o timeout
-# 第 1 条这里自动绕过（改用去掉 credsStore 的临时配置，保留 auths；KEEP_DOCKER_CREDS=1 可跳过），
-# 第 2 条只提示 —— 最省事的做法是在 Windows 的 Git Bash 里跑本脚本。
 if [ -e /proc/version ] && grep -qi microsoft /proc/version 2>/dev/null; then
     echo "[build] 提示: 当前在 WSL 里执行。若卡在 docker.io 元数据解析（i/o timeout），" >&2
     echo "[build]       请改用 Windows 的 Git Bash 执行本脚本（Docker Desktop 的网络/代理设置才生效）" >&2
@@ -130,7 +98,6 @@ fi
 
 echo "[build] 目标镜像: $TAG"
 
-# ---- 组装 build-arg（放在用户透传参数之前，用户仍可用同名 --build-arg 覆盖）----
 set -- --build-arg "PIP_INDEX_URL=$PIP_INDEX_URL" \
        --build-arg "PIP_EXTRA_INDEX_URL=$PIP_EXTRA_INDEX_URL" \
        --build-arg "HF_ENDPOINT=$HF_ENDPOINT" \

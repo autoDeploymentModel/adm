@@ -1,7 +1,5 @@
-// admAgent HTTP API 客户端
-import { invoke } from "./store.js";
+const invoke = window.__adm_invoke;
 
-// 敏感字段值脱敏（只处理一层对象），避免 API Key 等凭据泄露到 devtools 控制台
 function maskBody(body) {
   if (!body || typeof body !== "object") return body;
   var masked = {};
@@ -15,13 +13,16 @@ function maskBody(body) {
   return masked;
 }
 
-// ===== API 客户端 =====
+export { invoke };
+
 export async function api(method, path, body) {
+  if (typeof window.__adm_invoke !== "function") {
+    throw new Error("桌面桥不可用，无法访问 Agent 服务");
+  }
   console.log("[agent] API:", method, path, body ? JSON.stringify(maskBody(body)).substring(0, 100) : "");
   try {
-    return await invoke("agent_http_request", { method, path, body: body || null });
+    return await window.__adm_invoke("agent_http_request", { method, path, body: body || null });
   } catch (e) {
-    // 统一记录失败的请求（含后端返回的 HTTP 状态与响应体片段），避免被调用方 catch 后静默吞掉无法定位
     console.error("[agent] API 失败:", method, path, "→", e);
     throw e;
   }

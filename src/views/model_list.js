@@ -1,11 +1,13 @@
-// @ts-nocheck -- 历史视图暂未类型化（jsconfig checkJs 全局开启，新代码请勿加此标记）
+// @ts-nocheck
 import { t as _t } from "../i18n.js";
 import { friendlyError, getErrorMessage } from "./agent/error.js";
+import { invoke } from "./agent/api.js";
+import { escapeHtml, formatBytes, sleep } from "./agent/utils.js";
 import { clipboardWriteText } from "./agent/ui.js";
 import { loadSettings } from "../settings.js";
 const template = `
 <style>
-  /* 全局 reset（*）由 index.html 壳层统一提供，视图内不重复定义；选择器尽量限定在本视图容器内 */
+
 
   .page-title {
     font-size: 18px;
@@ -122,7 +124,7 @@ const template = `
     gap: 6px;
   }
 
-  /* 平台/显卡不满足要求时的说明（Docker 部署的模型仅 Windows + NVIDIA） */
+
   .model-card.card-unsupported {
     border-color: rgba(244, 67, 54, 0.35);
   }
@@ -137,7 +139,7 @@ const template = `
     padding: 6px 10px;
   }
 
-  /* 不支持时附带的「复制修复提示词」入口：把环境问题整理成可直接交给 AI 执行的提示词 */
+
   .hint-fix-btn {
     display: block;
     margin-top: 8px;
@@ -155,7 +157,7 @@ const template = `
     background: rgba(244, 67, 54, 0.12);
   }
 
-  /* 剪贴板不可用时的兜底文本框（已选中，用户 Ctrl+C 即可） */
+
   .hint-prompt-box {
     display: block;
     width: 100%;
@@ -241,7 +243,7 @@ const template = `
     border: 1px solid rgba(33, 150, 243, 0.3);
   }
 
-  /* docker 模型：容器启动 / 镜像下载进行中 */
+
   .status-starting {
     background: rgba(255, 152, 0, 0.15);
     color: #ff9800;
@@ -463,7 +465,7 @@ const template = `
     border: 1px solid var(--c-border);
     border-radius: 8px;
     flex-shrink: 0;
-    /* TAB 会随模型类型增加而变多，窄窗口下换行而不是溢出到窗口外 */
+
     flex-wrap: wrap;
   }
 
@@ -530,19 +532,10 @@ const template = `
 
 let unlisteners = [];
 
-const invoke = () => window.__adm_invoke;
 const listen = () => window.__adm_listen;
 const S = () => window.__adm_state;
 
-function formatBytes(bytes) {
-  if (bytes === 0) return "0 B";
-  const k = 1024;
-  const sizes = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + sizes[i];
-}
 
-// 实时下载速度：>=1MB/s 显示 MB/s（如 1.2MB/s），否则显示 KB/s（如 100KB/s）
 function formatSpeed(bps) {
   if (!(bps > 0)) return "";
   const mb = bps / (1024 * 1024);
@@ -553,8 +546,8 @@ function formatSpeed(bps) {
   return Math.max(1, Math.round(bps / 1024)) + "KB/s";
 }
 
-// 按 模型ID:文件类型 追踪相邻两次进度事件的字节增量与时间差，算出瞬时速度（B/s）；
-// 采样间隔 <500ms 时跳过，避免高频事件导致速度数字跳动
+
+
 const dlSpeedTracker = {};
 const dlSpeedShown = {};
 function trackDownloadSpeed(key, downloaded) {
@@ -579,62 +572,52 @@ function getUrlFilename(url) {
   return url ? url.split('/').pop() : null;
 }
 
-// HTML 转义：远端 model.json 内容会拼进 innerHTML / 属性，必须真实转义防注入
-function escapeHtml(s) {
-  if (s == null) return "";
-  return String(s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
-// ===== 图片生成 / 语音合成（docker 部署）=====
-// model_list.json 里 model_images 有值的模型走 docker 流程：
-// 检查 Docker →（未安装）下载/安装 Docker Desktop → 拉镜像 → 启动容器
-// 具体端口 / 健康检查 / 挂载目录由后端按 model_type 决定（图片 64646→8188，语音 50000→50000）
+
+
+
+
 
 function isDockerModel(model) {
   return !!(model && model.model_images);
 }
 
-// 语音类模型（文本生成语音）：端口与就绪探测跟图片模型不同，后端按 model_type 归类
+
 function isTtsModel(model) {
   const t = ((model && model.model_type) || "").toUpperCase();
   return t.indexOf("语音") >= 0 || t.indexOf("TTS") >= 0;
 }
 
-// 后端拿不到端口时的兜底值（与 docker_model.rs 的 DockerKind::host_port 一致）
+
 function dockerDefaultPort(model) {
   return isTtsModel(model) ? 50000 : 64646;
 }
 
-// docker 模型在卡片按钮上带的额外属性：启动/关闭/删除都需要镜像与类型
+
 function dockerAttrs(model) {
   return ' data-model-image="' + escapeHtml(model.model_images || '') + '" data-model-type="' + escapeHtml(model.model_type || '') + '" data-docker="1"';
 }
 
-// 可取消的任务阶段：安装 Docker Desktop（install-desktop）会拉起安装程序，
-// 中途强杀可能把安装装坏，因此不提供取消
+
+
 const DOCKER_CANCELLABLE_STAGES = ["check", "download-desktop", "start-daemon", "pull", "start"];
 function isDockerTaskCancellable(stage) {
   return DOCKER_CANCELLABLE_STAGES.indexOf(stage) >= 0;
 }
 
-// 启动阶段（等待引擎 / 创建并启动容器 / 等待服务就绪）
+
 function isDockerStarting(stage) {
   return stage === "start" || stage === "start-daemon";
 }
 
-// 取消是用户主动行为，不作为失败提示
+
 function isCancelError(e) {
   const msg = typeof e === "string" ? e : String((e && e.message) || "");
   return msg.indexOf("已取消") >= 0;
 }
 
-// 下载刚点击 / 刚完成的极短时间内忽略「启动」点击：下载完成会重渲染卡片（「下载」按钮的
-// 位置变成「启动」），连击或手快的第二次点击会误落在新按钮上，表现为"下载完就自动启动"
+
+
 const dockerRecentAction = { at: 0, modelId: null };
 function markDockerAction(modelId) {
   dockerRecentAction.at = Date.now();
@@ -652,18 +635,18 @@ function getDockerState() {
   return st;
 }
 
-// 平台 / 显卡要求：Docker 部署的模型（图片生成 / 语音合成）仅 Windows + NVIDIA 可用
-// （后端 requirement_reason 判定）。结果用于卡片置灰与点击提示；探测失败按"未知"处理
-// （不置灰），真正的拦截在后端命令里。
+
+
+
 async function refreshDockerEnv() {
   const st = getDockerState();
-  // 没有 docker 模型时不必探测（探测要跑 docker info + nvidia-smi，1~2 秒子进程开销）
+
   if (!(st.modelList || []).some(isDockerModel)) {
     st.dockerEnv = null;
     return null;
   }
   try {
-    st.dockerEnv = await invoke()("check_docker_env");
+    st.dockerEnv = await invoke("check_docker_env");
   } catch (e) {
     console.warn("[model_list] 检查 Docker 环境失败:", e);
     st.dockerEnv = null;
@@ -671,7 +654,7 @@ async function refreshDockerEnv() {
   return st.dockerEnv;
 }
 
-// 不支持时返回原因文本，支持/未知返回空串
+
 function dockerBlockReason() {
   const env = S().dockerEnv;
   if (env && env.supported === false) {
@@ -680,18 +663,18 @@ function dockerBlockReason() {
   return "";
 }
 
-// ===== 不可用时的「AI 修复提示词」=====
-// 卡片不能只丢一句「不可用」：把判定原因 + 环境现状整理成一段自包含提示词，用户复制后交给
-// AI（ADM 的 Agent 视图 / 任意助手）继续排查。只写现状与目标、不写死修复命令——驱动 / WSL2 /
-// nvidia runtime 三层的排查顺序随机器而异，交给 AI 按实测输出决定。
-// 同时写清能力边界（无 NVIDIA 显卡、macOS / Linux 原理上跑不了），避免 AI 反复尝试安装。
+
+
+
+
+
 function dockerFixPrompt(modelId, reason) {
   const st = getDockerState();
   const env = st.dockerEnv || {};
   const model = (st.modelList || []).find(m => m.model_id === modelId);
   const image = (model && model.model_images) || "";
   const tts = isTtsModel(model);
-  // 关键验证命令带实际镜像名（AI 可直接照抄执行）；取不到镜像时退回占位符
+
   const verifyCmd = "docker run --rm --gpus all " + (image || _t("<目标镜像>")) + " nvidia-smi";
   const lines = [
     _t("我在 ADM（Auto Deploy Model）里无法使用模型「") + modelId + _t("」（Docker 部署），卡片显示不可用，请帮我排查并修复运行环境。"),
@@ -727,7 +710,7 @@ function dockerFixPrompt(modelId, reason) {
   return lines.join("\n");
 }
 
-// 剪贴板不可用（平台权限差异）时兜底：在卡片里放一个已选中的文本框，用户 Ctrl+C 即可
+
 function showFixPromptBox(btn, prompt) {
   const host = btn.parentElement;
   if (!host) return;
@@ -741,7 +724,7 @@ function showFixPromptBox(btn, prompt) {
   box.select();
 }
 
-// 「复制修复提示词」：原因 / 环境现状现场现取，避免卡片重渲染后提示词与判定不一致
+
 async function copyDockerFixPrompt(modelId, btn) {
   const prompt = dockerFixPrompt(modelId, dockerBlockReason());
   try {
@@ -759,7 +742,7 @@ async function refreshDockerImages() {
   const list = (st.modelList || []).filter(isDockerModel);
   for (const m of list) {
     try {
-      st.dockerImages[m.model_id] = await invoke()("check_docker_image", { image: m.model_images });
+      st.dockerImages[m.model_id] = await invoke("check_docker_image", { image: m.model_images });
     } catch (e) {
       console.warn("[model_list] 查询本地镜像失败:", e);
       st.dockerImages[m.model_id] = false;
@@ -767,25 +750,25 @@ async function refreshDockerImages() {
   }
 }
 
-// 启动时对账：上次被强杀/崩溃时容器会残留（--restart unless-stopped），
-// 逐个查询容器状态，仍在运行则恢复「已启动」显示；已停止的容器直接清除，
-// 避免 exited 容器一直堆在 `docker ps -a` 里
+
+
+
 async function refreshDockerRunning() {
   const st = getDockerState();
   try {
-    const pruned = await invoke()("prune_docker_containers");
+    const pruned = await invoke("prune_docker_containers");
     if (pruned > 0) console.log("[model_list] 已清理残留容器:", pruned);
   } catch (e) { console.warn("[model_list] 清理残留容器失败:", e); }
   const list = (st.modelList || []).filter(isDockerModel);
   for (const m of list) {
     try {
-      const running = await invoke()("sync_docker_container", { modelId: m.model_id, modelType: m.model_type || "" });
+      const running = await invoke("sync_docker_container", { modelId: m.model_id, modelType: m.model_type || "" });
       if (running) {
         if (st.runningModelId !== m.model_id) {
           st.runningModelId = m.model_id;
-          // 端口以后端为准（sync 已按 model_type 写入 running_port），取不到再回退默认值
+
           try {
-            const status = await invoke()("get_model_status");
+            const status = await invoke("get_model_status");
             st.runningModelPort = (status && status.port) || dockerDefaultPort(m);
           } catch (_) {
             st.runningModelPort = dockerDefaultPort(m);
@@ -835,7 +818,7 @@ function isModelDownloaded(modelId) {
   if (!local) return false;
   const model = S().modelList.find(m => m.model_id === modelId);
   if (model && model.model_type === "视觉多模态理解") {
-    // 与 Rust start_model 一致：mmproj 文件名两种风格均生效（mmproj-*.gguf / <模型名>.mmproj-*.gguf），大小写不敏感
+
     return local.files.some(f => f.toLowerCase().includes("mmproj"));
   }
   return true;
@@ -851,9 +834,9 @@ function showToast(message) {
   setTimeout(() => toast.remove(), 3000);
 }
 
-// 首页模型类型 TAB：按远端 model_list.json 的 model_type 归类；types 内含新旧名称，
-// 兼容历史数据（如「文本生成」与「纯文本模型」视为同一类）。未匹配到的类型归入
-// 第一个 TAB，避免将来新增类型时模型在首页凭空消失。
+
+
+
 const MODEL_TABS = [
   { key: "text",   types: ["文本生成", "纯文本模型", "纯文本"] },
   { key: "vision", types: ["视觉多模态理解", "多模态模型", "多模态"] },
@@ -891,10 +874,10 @@ function initModelTabs() {
   });
 }
 
-// 卡片按钮点击穿透保护：renderModelTable() 会整体替换按钮（「下载」完成变成「启动」、
-// 「关闭模型」后变成「启动」），连击/手快的第二下会落在新按钮上，表现为"自己又启动了"。
-// 渲染后极短时间内忽略卡片上的动作按钮点击（「查看模型」无害、不拦）；
-// 被拦时给提示，避免用户以为按钮坏了（llama 与 docker 卡片都适用）。
+
+
+
+
 const CLICK_THROUGH_MS = 350;
 let lastCardRenderAt = 0;
 function isClickThrough() {
@@ -908,7 +891,7 @@ function isClickThrough() {
 
 function renderModelTable() {
   const grid = document.getElementById("model-grid");
-  // 视图已卸载（本页异步加载链尚未结束）：只更新 store，等下次挂载时再渲染
+
   if (!grid) return;
   const filteredList = getFilteredModelList();
   const st = S();
@@ -922,14 +905,14 @@ function renderModelTable() {
 
   filteredList.forEach((model) => {
     const isDocker = isDockerModel(model);
-    // docker 模型仅 Windows + NVIDIA 可用：不支持时置灰（后端命令里还会再拦一次）
+
     const dockerReason = isDocker ? dockerBlockReason() : "";
     const dockerBlocked = !!dockerReason;
     const available = isModelAvailable(model.need_ram) && !dockerBlocked;
     const dockerImages = st.dockerImages || {};
     const downloaded = isDocker ? !!dockerImages[model.model_id] : isModelDownloaded(model.model_id);
     const dockerTask = isDocker ? (st.dockerTasks || {})[model.model_id] : null;
-    // 任务进行中（下载/启动）：只显示进度 + 取消，不显示启动/关闭/删除按钮
+
     const dockerBusy = isDocker && !!dockerTask;
     const isRunning = st.runningModelId === model.model_id;
 
@@ -938,7 +921,7 @@ function renderModelTable() {
 
     let statusHtml = "";
     if (dockerBusy && isDockerStarting(dockerTask.stage)) {
-      // 启动进行中：状态直接显示「启动中」，不再显示启动按钮
+
       statusHtml = '<span class="status-badge status-starting">' + _t("启动中") + '</span>';
     } else if (isRunning) {
       statusHtml = '<span class="status-badge status-running">' + _t("已启动") + '</span>';
@@ -954,10 +937,10 @@ function renderModelTable() {
     const safeModelId = escapeHtml(model.model_id);
     let downloadBtnHtml = "";
     if (isDocker) {
-      // docker 模型：downloaded = 本地已有镜像；dockerTask 存在 = 正在安装/下载
+
       if (dockerTask) {
         const pct = dockerTask.progress || 0;
-        // 启动阶段统一显示「模型启动中」，具体阶段说明放到卡片提示行
+
         const label = isDockerStarting(dockerTask.stage)
           ? _t("模型启动中…")
           : (dockerTask.message || _t("处理中..."));
@@ -1015,15 +998,15 @@ function renderModelTable() {
     if (model.support_images) features.push('<span class="feature-badge feature-supported">' + _t("图片识别") + '</span>');
     const featuresHtml = features.length > 0 ? '<div class="card-features">' + features.join('') + '</div>' : '';
     const descHtml = model.model_description ? '<div class="card-desc">' + escapeHtml(model.model_description) + '</div>' : '';
-    // 运行中说明该容器确实起来了，此时再挂"不支持"提示会自相矛盾
-    // 不支持时不止给一句原因：附「复制修复提示词」，把环境现状交给 AI 继续排查
-    // （模型页在 Agent 视图外，无法直接投喂会话，走剪贴板交接）
+
+
+
     let hintHtml = (dockerBlocked && !isRunning)
       ? '<div class="card-hint">' + escapeHtml(dockerReason) +
         '<button class="hint-fix-btn" data-docker-fix-prompt="' + safeModelId + '">' + _t("复制修复提示词") + '</button>' +
         '</div>'
       : '';
-    // 启动阶段：进度按钮只写「模型启动中」，详细阶段说明放这里
+
     if (dockerBusy && isDockerStarting(dockerTask.stage) && dockerTask.message) {
       hintHtml = '<div class="card-hint" data-hint="' + safeModelId + '">' + escapeHtml(dockerTask.message) + '</div>';
     }
@@ -1079,7 +1062,7 @@ function bindRowEvents() {
   const cancelBtns = document.querySelectorAll('#model-grid .btn-stop[data-docker-cancel]');
   cancelBtns.forEach(function(btn) {
     btn.addEventListener('click', function() {
-      // 取消按钮由阶段切换的重渲染刚刚插入，不做穿透保护，保证能立刻点
+
       handleDockerCancel(btn);
     });
   });
@@ -1119,7 +1102,7 @@ async function handleDownload(btn) {
   }
 
   try {
-    await invoke()("download_model", { modelId: modelId, modelUrl: modelUrl, modelMmproj: modelMmproj, modelType: modelType });
+    await invoke("download_model", { modelId: modelId, modelUrl: modelUrl, modelMmproj: modelMmproj, modelType: modelType });
     console.log("[model_list] 下载模型 invoke 完成:", modelId);
   } catch (e) {
     console.error("[model_list] 下载失败:", e);
@@ -1150,23 +1133,23 @@ async function handleStart(btn) {
     btn.textContent = _t("启动中...");
     btn.disabled = true;
 
-    await invoke()("start_model", { modelId: modelId, params: params, supportImages: supportImages, modelFilename: modelFilename });
+    await invoke("start_model", { modelId: modelId, params: params, supportImages: supportImages, modelFilename: modelFilename });
     console.log("[model_list] 启动模型 invoke 完成:", modelId);
   } catch (e) {
     console.error("[model_list] 启动失败:", e);
-    // VC++ 运行库缺失时后端会直接拒绝启动（避免弹「找不到 VCRUNTIME140_1.dll」系统错误框），
-    // 这里接着引导去安装，而不是只给一条错误提示
+
+
     const raw = getErrorMessage(e);
-    // 后端报错文本已点明缺运行库时直接引导安装（后端用的是同源检测，比再查一次更可信）
+
     let vcMissing = /vcruntime|visual c\+\+/i.test(raw);
     if (!vcMissing) {
-      try { vcMissing = (await invoke()("check_vc_redist")) === false; } catch (vcErr) { console.warn("[model_list] VC++ 运行库检测失败:", vcErr); }
+      try { vcMissing = (await invoke("check_vc_redist")) === false; } catch (vcErr) { console.warn("[model_list] VC++ 运行库检测失败:", vcErr); }
     }
     if (vcMissing && window.ADM && window.ADM.showVcRedistInstallDialog) {
       window.ADM.showVcRedistInstallDialog();
     } else if (/llama|llamacpp/i.test(raw)) {
-      // llama-server 拉起失败（可执行文件缺失/损坏等）属推理引擎问题：保留原始错误文本
-      // （含具体路径/命令），只在后面追加可操作提示
+
+
       showToast(friendlyError(e, { prefix: "启动失败: " }) + _t("，请到设置检查推理引擎"));
     } else {
       showToast(friendlyError(e, { prefix: "启动失败: " }));
@@ -1178,7 +1161,7 @@ async function handleStart(btn) {
 async function handleStop(btn) {
   console.log("[model_list] 停止模型");
   try {
-    await invoke()("stop_model");
+    await invoke("stop_model");
     S().runningModelId = null;
     S().runningModelPort = null;
     renderModelTable();
@@ -1189,11 +1172,11 @@ async function handleStop(btn) {
 
 function goModel(modelId) {
   const port = S().runningModelPort || 5678;
-  // 直接用系统浏览器打开模型 WebUI（壳层 openUrl 走 opener 插件）
+
   window.openUrl("http://127.0.0.1:" + port);
 }
 
-// ===== 图片生成 / 语音合成（docker 部署）操作 =====
+
 
 async function handleDockerDownload(btn) {
   const modelId = btn.dataset.modelId;
@@ -1201,7 +1184,7 @@ async function handleDockerDownload(btn) {
   const st = getDockerState();
   console.log("[model_list] docker 下载模型:", modelId, "image:", image);
   markDockerAction(modelId);
-  // 平台/显卡不满足时直接提示，不走安装流程（避免白下 Docker Desktop 与镜像）
+
   const blocked = dockerBlockReason();
   if (blocked) {
     showToast(blocked);
@@ -1210,7 +1193,7 @@ async function handleDockerDownload(btn) {
   btn.disabled = true;
   btn.textContent = _t("检查环境中...");
   try {
-    const env = await invoke()("check_docker_env");
+    const env = await invoke("check_docker_env");
     if (env && env.supported === false) {
       st.dockerEnv = env;
       renderModelTable();
@@ -1233,11 +1216,11 @@ async function handleDockerDownload(btn) {
     }
     st.dockerTasks[modelId] = { stage: "check", progress: 0, message: _t("正在检查 Docker 环境…") };
     updateProgressBar(modelId, 0);
-    await invoke()("setup_docker_model", { modelId: modelId, image: image });
+    await invoke("setup_docker_model", { modelId: modelId, image: image });
     delete st.dockerTasks[modelId];
     st.dockerImages[modelId] = true;
     markDockerAction(modelId);
-    // Docker 装好后才能判断 GPU 直通能力，重新取一次环境（不满足时卡片会置灰并给出原因）
+
     await refreshDockerEnv();
     showToast(_t("镜像下载完成"));
     renderModelTable();
@@ -1245,21 +1228,21 @@ async function handleDockerDownload(btn) {
     console.error("[model_list] docker 准备失败:", e);
     delete st.dockerTasks[modelId];
     if (isCancelError(e)) {
-      // 用户主动取消：不算失败，刷新镜像状态让按钮回到「下载」
+
       await refreshDockerImages();
       showToast(_t("已取消下载"));
       renderModelTable();
       return;
     }
-    // 失败原因可能是 GPU 直通能力不足（后端在此复检），刷新环境让卡片同步置灰
+
     await refreshDockerEnv();
     showToast(friendlyError(e, { prefix: _t("下载失败: ") }));
     renderModelTable();
   }
 }
 
-// 取消进行中的 docker 任务：后端置取消标志并强杀 docker pull 等子进程，
-// 挂起的 setup/start 命令会以「已取消」结束（下面 catch 里按提示而非失败展示）
+
+
 async function handleDockerCancel(btn) {
   const modelId = btn.dataset.dockerCancel;
   const st = getDockerState();
@@ -1272,8 +1255,8 @@ async function handleDockerCancel(btn) {
   btn.disabled = true;
   btn.textContent = _t("取消中...");
   try {
-    // 提示统一由挂起命令的 catch 给出（避免重复弹两次）
-    await invoke()("cancel_docker_task", { modelId: modelId });
+
+    await invoke("cancel_docker_task", { modelId: modelId });
     delete st.dockerTasks[modelId];
     await refreshDockerImages();
     renderModelTable();
@@ -1294,7 +1277,7 @@ async function handleDockerStart(btn) {
     showToast(blocked);
     return;
   }
-  // 下载刚结束的误触保护：启动必须是一次独立的手动点击（见 markDockerAction 注释）
+
   if (isRecentDockerAction(modelId)) {
     console.log("[model_list] 忽略下载结束后的误触启动:", modelId);
     showToast(_t("已忽略下载结束后的误触，如需启动请再次点击「启动」"));
@@ -1303,15 +1286,15 @@ async function handleDockerStart(btn) {
   btn.textContent = _t("启动中...");
   btn.disabled = true;
   try {
-    await invoke()("start_docker_model", { modelId: modelId, image: image, modelType: modelType });
+    await invoke("start_docker_model", { modelId: modelId, image: image, modelType: modelType });
     try {
-      const status = await invoke()("get_model_status");
+      const status = await invoke("get_model_status");
       if (status && status.running) {
         S().runningModelId = status.model_id;
         S().runningModelPort = status.port;
       }
     } catch (_) {}
-    // 启动任务结束，清掉残留的进度/取消按钮
+
     delete getDockerState().dockerTasks[modelId];
     showToast(isTtsModel(model)
       ? _t("已启动：可在浏览器打开 http://127.0.0.1:50000 使用语音测试页")
@@ -1326,7 +1309,7 @@ async function handleDockerStart(btn) {
       renderModelTable();
       return;
     }
-    // 启动前后端会复检 GPU 直通能力，失败时刷新环境让卡片同步置灰
+
     await refreshDockerEnv();
     showToast(friendlyError(e, { prefix: _t("启动失败: ") }));
     renderModelTable();
@@ -1338,7 +1321,7 @@ async function handleDockerStop(btn) {
   btn.textContent = _t("关闭中...");
   btn.disabled = true;
   try {
-    await invoke()("stop_docker_model", { modelId: modelId });
+    await invoke("stop_docker_model", { modelId: modelId });
     S().runningModelId = null;
     S().runningModelPort = null;
     renderModelTable();
@@ -1351,7 +1334,7 @@ async function handleDockerStop(btn) {
 async function handleDockerDelete(modelId, image) {
   const st = getDockerState();
   try {
-    await invoke()("delete_docker_image", { modelId: modelId, image: image });
+    await invoke("delete_docker_image", { modelId: modelId, image: image });
     st.dockerImages[modelId] = false;
     renderModelTable();
   } catch (e) {
@@ -1378,7 +1361,7 @@ function hideDeleteConfirm() {
 
 async function handleDelete(modelId) {
   try {
-    await invoke()("delete_local_model", { modelId: modelId });
+    await invoke("delete_local_model", { modelId: modelId });
     const idx = S().localModels.findIndex(function(m) { return m.model_id === modelId; });
     if (idx !== -1) S().localModels.splice(idx, 1);
     delete S().partFiles[modelId];
@@ -1410,7 +1393,7 @@ function handleTauriEvent(type, payload) {
         updateProgressBar(model_id, 100);
         renderModelTable();
       } else if (payload.stage === "cancelled") {
-        // 用户取消：任务结束，镜像未就绪，按钮回到「下载」
+
         delete dst.dockerTasks[model_id];
         renderModelTable();
       } else {
@@ -1418,13 +1401,13 @@ function handleTauriEvent(type, payload) {
         updateProgressBar(model_id, payload.progress || 0);
         const btn = document.querySelector('[data-model-id="' + model_id + '"]');
         if (btn) {
-          // 启动阶段按钮统一显示「模型启动中」，细节放卡片提示行
+
           const label = isDockerStarting(payload.stage) ? _t("模型启动中…") : (payload.message || _t("处理中..."));
           btn.textContent = label + " " + (payload.progress || 0) + "%";
         }
         const hint = document.querySelector('[data-hint="' + model_id + '"]');
         if (hint && isDockerStarting(payload.stage) && payload.message) hint.textContent = payload.message;
-        // 阶段切换会影响「取消」按钮是否出现（安装 Docker Desktop 阶段不可取消）
+
         const hasCancelBtn = !!document.querySelector('[data-docker-cancel="' + model_id + '"]');
         if (isDockerTaskCancellable(payload.stage) !== hasCancelBtn) renderModelTable();
       }
@@ -1505,7 +1488,7 @@ function handleTauriEvent(type, payload) {
 case "model-started": {
       st.runningModelId = model_id;
       st.runningModelPort = port;
-      // 启动任务已结束：清掉残留的进度/取消按钮（后端 clear_task 不发事件）
+
       delete getDockerState().dockerTasks[model_id];
       renderModelTable();
       break;
@@ -1518,11 +1501,11 @@ case "model-started": {
       break;
     }
     case "model-error": {
-      // llamacpp 启动异常（未进入监听就退出，后端 model_list.rs 监控线程发出）
+
       const code = payload.exit_code;
       const codeText = (typeof code === "number" && /^-?\d+$/.test(String(code))) ? " (" + String(code) + ")" : "";
       const detail = (typeof error === "string" && error) ? _t(error) : _t("推理引擎启动异常");
-      // 用后端显式标志判断端口占用：错误文案已按当前语言翻译过，不能拿中文关键字匹配
+
       const hint = payload.port_busy === true ? _t("，请先释放被占用的端口") : _t("，请到设置检查推理引擎");
       showToast(_t("启动失败: ") + detail + codeText + hint);
       break;
@@ -1530,24 +1513,24 @@ case "model-started": {
   }
 }
 
-// 并行加载的薄封装：单个命令失败只影响自身数据，不阻断其余内容的渲染
+
 async function call(name, args) {
   try {
-    return { ok: true, value: await invoke()(name, args) };
+    return { ok: true, value: await invoke(name, args) };
   } catch (e) {
     return { ok: false, error: e };
   }
 }
 
-// 系统信息由壳层（index.html）统一探测并通过 window.__adm_systemInfoPromise 暴露：
-// 两边各自 invoke 会因 AppState.sys 的互斥锁排队，且重复跑一遍 hwinfo 探测。
-// 壳层 Promise 不可用时（理论上不会发生）才自行兜底一次。
+
+
+
 async function loadSystemInfo(st) {
   if (st.systemInfo) return;
   try {
     st.systemInfo = window.__adm_systemInfoPromise
       ? await window.__adm_systemInfoPromise
-      : await invoke()("get_system_info");
+      : await invoke("get_system_info");
   } catch (e) {
     console.error("获取系统信息失败:", e);
   }
@@ -1557,7 +1540,7 @@ async function init() {
   console.log("[model_list] init() 开始");
   const st = S();
 
-  // 冷启动秒开：先用磁盘缓存的上次远程列表画卡片，联网校验结果稍后覆盖
+
   if (!(st.modelList || []).length) {
     const cacheRes = await call("get_cached_model_list");
     const cached = (cacheRes.ok && cacheRes.value && cacheRes.value.models) || [];
@@ -1569,7 +1552,7 @@ async function init() {
 
   await loadSystemInfo(st);
 
-  // 首屏数据并行拉取：原先逐个 await 串行，总耗时等于各命令耗时之和
+
   const [localRes, partRes, dlRes, phaseRes, statusRes, listRes] = await Promise.all([
     call("scan_local_models"),
     call("scan_part_files"),
@@ -1602,7 +1585,7 @@ async function init() {
       st.runningModelId = status.model_id;
       st.runningModelPort = status.port;
     } else if (st.runningModelId) {
-      // 后端已无运行中的模型（如图片生成容器被外部停止）：清掉前端残留状态
+
       st.runningModelId = null;
       st.runningModelPort = null;
     }
@@ -1615,28 +1598,28 @@ async function init() {
   renderModelTable();
   console.log("[model_list] init() 完成, 模型数量:", st.modelList.length);
 
-  // docker 模型（图片生成 / 语音合成）：运行要求（平台/显卡）+ 进行中的任务 + 本地是否已有镜像。
-  // 每个探测都要 spawn docker CLI 子进程（本机实测 ~1.5s，引擎启动/停止期间更慢），
-  // 放在首屏渲染之后补，避免拖住整个列表的展示。
+
+
+
   await refreshDockerState();
   renderModelTable();
 }
 
 async function refreshDockerState() {
   const st = getDockerState();
-  // 列表里没有 docker 模型时整体跳过：这些探测都要 spawn docker CLI 子进程，
-  // 没有对应用户可见状态，纯属浪费
+
+
   if (!(st.modelList || []).some(isDockerModel)) {
     st.dockerEnv = null;
     return;
   }
-  // 三项互不依赖，并发探测（各自内部已吞掉异常），总耗时取最慢的一项
+
   await Promise.all([
     refreshDockerEnv(),
     refreshDockerImages(),
     refreshDockerRunning(),
-    // 进行中的任务状态：纯内存读取，与上面并发
-    invoke()("get_docker_tasks")
+
+    invoke("get_docker_tasks")
       .then(function(tasks) { st.dockerTasks = tasks || {}; })
       .catch(function(e) { console.warn("[model_list] 获取 docker 任务失败:", e); }),
   ]);
@@ -1659,16 +1642,16 @@ export default {
   mount(root) {
     console.log("[model_list] mount()");
     root.innerHTML = template;
-    // TAB 选择跨视图保留；兼容旧值/非法值时回退到第一个 TAB
+
     if (!MODEL_TABS.some(function(tab) { return tab.key === S().currentTypeFilter; })) {
       S().currentTypeFilter = MODEL_TABS[0].key;
     }
-    // 列表数据异步加载，先同步 TAB 高亮，避免加载期间三个 TAB 均无选中态
+
     syncModelTabUI();
-    // 上次的数据还在（切回本页）：先把卡片画出来，不必空等一轮 IPC 才有内容
+
     if ((S().modelList || []).length > 0) renderModelTable();
 
-    // 禁用页面右键（屏蔽浏览器默认菜单，删除弹窗在根容器内一并覆盖）
+
     var listRoot = document.getElementById("model-list-root");
     if (listRoot) listRoot.addEventListener("contextmenu", function(e) { e.preventDefault(); });
 

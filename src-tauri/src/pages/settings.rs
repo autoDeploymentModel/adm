@@ -1,14 +1,13 @@
-// settings.html 对应逻辑（配置管理）
-
-use crate::common::*;
 use crate::common::config;
-use crate::dbg_log;
-
-// ===== Tauri Command =====
+use crate::common::*;
 
 #[tauri::command]
 pub async fn get_app_version(app: tauri::AppHandle) -> Result<String, AppError> {
-    let version = app.config().version.clone().unwrap_or_else(|| "0.0.0".to_string());
+    let version = app
+        .config()
+        .version
+        .clone()
+        .unwrap_or_else(|| "0.0.0".to_string());
     Ok(version)
 }
 
@@ -21,8 +20,6 @@ pub async fn get_tauri_version() -> Result<String, AppError> {
 pub async fn get_llamacpp_version(app: tauri::AppHandle) -> Result<String, AppError> {
     let server_path = config::get_llama_server_path(Some(&app))?;
 
-    // Windows：VC++ 运行库缺失时系统加载器会弹「找不到 VCRUNTIME140_1.dll」系统错误框
-    // （即便这里只是想读版本号），先拦截，避免用户看到误导性的系统弹窗
     #[cfg(target_os = "windows")]
     if !crate::pages::index::check_vc_redist_installed(server_path.parent()) {
         return Err(AppError::msg(
@@ -32,11 +29,6 @@ pub async fn get_llamacpp_version(app: tauri::AppHandle) -> Result<String, AppEr
 
     let server_path_str = server_path.to_string_lossy().to_string();
 
-    // 用 CREATE_NO_WINDOW 避免 console 窗口闪烁：
-    // - 其他子进程（admAgent -v）也用同模式，正常工作
-    // - Rust `Command::output()` 已通过 STARTF_USESTDHANDLES 把 stdout/stderr
-    //   接到管道，无需另开控制台窗口
-    // - 这里把 stdin 显式置 null，避免从父进程继承到无效的 console 句柄
     let mut cmd = std::process::Command::new(&server_path);
     cmd.stdin(std::process::Stdio::null());
     #[cfg(target_os = "windows")]
@@ -47,19 +39,22 @@ pub async fn get_llamacpp_version(app: tauri::AppHandle) -> Result<String, AppEr
     #[cfg(target_os = "macos")]
     {
         if let Ok(llamacpp_dir) = config::get_llamacpp_dir(Some(&app)) {
-            cmd.env("DYLD_LIBRARY_PATH", llamacpp_dir.to_string_lossy().to_string());
+            cmd.env(
+                "DYLD_LIBRARY_PATH",
+                llamacpp_dir.to_string_lossy().to_string(),
+            );
         }
     }
     #[cfg(target_os = "linux")]
     {
         if let Ok(llamacpp_dir) = config::get_llamacpp_dir(Some(&app)) {
-            cmd.env("LD_LIBRARY_PATH", llamacpp_dir.to_string_lossy().to_string());
+            cmd.env(
+                "LD_LIBRARY_PATH",
+                llamacpp_dir.to_string_lossy().to_string(),
+            );
         }
     }
 
-    // 5 秒超时：超过通常意味着 AV/EDR 拦截或子进程挂在 stdin 上等异常。
-    // .output() 是阻塞调用，用 spawn_blocking 移到专用线程，避免阻塞 tokio runtime；
-    // 再用 oneshot + tokio::time::timeout 强制超时（spawn_blocking 自身不感知超时）。
     let (tx, rx) = tokio::sync::oneshot::channel();
     tokio::task::spawn_blocking(move || {
         let _ = tx.send(cmd.arg("--version").output());
@@ -68,10 +63,10 @@ pub async fn get_llamacpp_version(app: tauri::AppHandle) -> Result<String, AppEr
     let output = match tokio::time::timeout(std::time::Duration::from_secs(5), rx).await {
         Ok(Ok(Ok(out))) => out,
         Ok(Ok(Err(e))) => {
-            // PermissionDenied 是 Windows 上 AV/EDR/Controlled Folder Access
-            // 拦截子进程最常见的 OS 错误（错误码 5 ERROR_ACCESS_DENIED）。
-            // 其他 PermissionDenied-like 关键词也覆盖 SmartScreen、Defender。
-            let raw = format!("执行 llama-server --version 失败: {} | path: {}", e, server_path_str);
+            let raw = format!(
+                "执行 llama-server --version 失败: {} | path: {}",
+                e, server_path_str
+            );
             return Err(AppError::msg(decorate_permission_hint(&e, raw)));
         }
         Ok(Err(_)) => {
@@ -111,7 +106,6 @@ pub async fn get_llamacpp_version(app: tauri::AppHandle) -> Result<String, AppEr
                         after_version
                     };
                     if !clean_part.is_empty() {
-                        // 只提取 semver 部分（如 "0.1.0"），去掉 "(build ...)" 后缀
                         let semver = clean_part.split_whitespace().next().unwrap_or(clean_part);
                         return Ok(semver.to_string());
                     }
@@ -127,9 +121,6 @@ pub async fn get_llamacpp_version(app: tauri::AppHandle) -> Result<String, AppEr
     )))
 }
 
-/// Windows 上 PermissionDenied（错误码 5）/Access is denied 通常来自 AV/EDR/
-/// Controlled Folder Access 对 `%LOCALAPPDATA%` 下子进程的拦截。在错误信息后追加
-/// 中文提示，便于前端 toast 直接展示给用户。
 fn decorate_permission_hint(io_err: &std::io::Error, raw_msg: String) -> String {
     let looks_blocked = matches!(io_err.kind(), std::io::ErrorKind::PermissionDenied)
         || io_err.raw_os_error() == Some(5)
@@ -145,19 +136,4 @@ fn decorate_permission_hint(io_err: &std::io::Error, raw_msg: String) -> String 
     } else {
         raw_msg
     }
-}
-
-#[tauri::command]
-pub async fn delete_llamacpp(app: tauri::AppHandle) -> Result<(), AppError> {
-    let llamacpp_dir = config::get_llamacpp_dir(Some(&app))?;
-
-    if !llamacpp_dir.exists() {
-        return Err(AppError::msg("llamacpp 目录不存在"));
-    }
-
-    std::fs::remove_dir_all(&llamacpp_dir)
-        .map_err(|e| AppError::msg(format!("删除 llamacpp 目录失败: {}", e)))?;
-
-    dbg_log!("[DEBUG] llamacpp directory deleted: {:?}", llamacpp_dir);
-    Ok(())
 }
