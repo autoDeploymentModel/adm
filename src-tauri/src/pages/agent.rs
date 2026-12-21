@@ -3219,7 +3219,7 @@ fn exit_action_for_control_status(status: Option<u16>) -> AgentExitAction {
     }
 }
 
-/// 退出前按服务端契约（doc/server-api.md B.1/B.5）注销本进程的 client 并请求空闲关闭。
+/// 退出前按服务端契约（doc/server/server-api.md B.1/B.5）注销本进程的 client 并请求空闲关闭。
 /// 返回 shutdown_if_idle 的状态码；请求失败 / 超时返回 None。
 /// 在独立线程 + 独立 current_thread runtime 中执行：退出清理可能位于 tokio worker
 /// 线程（如 install_app_update 调用 cleanup_processes），不能在那里嵌套 block_on。

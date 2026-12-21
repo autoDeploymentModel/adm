@@ -21,6 +21,6 @@
 - **查找 Release 的两个坑**（v0.8.7 构建全绿却没有 Release 的原因）：① `GET /releases/tags/<tag>` 对草稿 Release 返回 404，重跑时草稿已存在也会被误判为不存在；必须用列表接口 `releases?per_page=100` 过滤 `tag_name`（会在草稿中找）。② `gh api` 在 HTTP 错误时把错误 JSON 打到 **stdout**（`--jq` 不生效），若配 `|| true` 会把 `{"message":"Not Found",...}` 当成 id 继续执行，`tauri-action` 收到非数字 `releaseId` 后只打印 `No releaseId or tagName provided, skipping all uploads...` 并让构建成功 —— 表面全绿、实际没传任何资产。因此取到的 id 必须用 `^[0-9]+$` 校验，为空时任务失败退出。
 - 内置 admAgent 按平台选包（`scripts/prepare-agent-binary.mjs` 的 `platformSpec`）：Windows `_Windows_x86_64.zip`、macOS `_Darwin_arm64.tar.gz`、Linux `_Linux_x86_64.tar.gz`（仅 x86_64），新增平台需同时加匹配规则与 CI matrix。
 - 更新内置二进制：编译 admAgent（压缩包自动写入 `adm-binaries/`）→ `pnpm agent:push` 强制覆盖远端（CI 下次构建即用）。
-- **发布前手动跑一次 agent 行为 eval**：`admAgent/scripts/eval.sh`（Windows `admAgent\scripts\eval.ps1`），退出码 `0` 通过 / `1` 回归（需查 `out/eval/summary.md` 的翻转表再决定是否发） / `2` 跳过（无云端模型）。**eval 不接入构建链路**，`build.ps1` / `build.sh` 不会自动调用它，漏跑等于没有门禁。规则见 [admAgent-eval-harness-plan.md](admAgent-eval-harness-plan.md)。
+- **发布前手动跑一次 agent 行为 eval**：`admAgent/scripts/eval.sh`（Windows `admAgent\scripts\eval.ps1`），退出码 `0` 通过 / `1` 回归（需查 `out/eval/summary.md` 的翻转表再决定是否发） / `2` 跳过（无云端模型）。**eval 不接入构建链路**，`build.ps1` / `build.sh` 不会自动调用它，漏跑等于没有门禁。规则见 [admAgent-eval-harness-plan.md](../plans/admAgent-eval-harness-plan.md)。
 - 发布：`pnpm tauri:build:<平台>` 然后 `pnpm sign:<平台>`。
 - 图标：`python scripts/generate-icons.py` 从 `src-tauri/icons/source.png` 生成。

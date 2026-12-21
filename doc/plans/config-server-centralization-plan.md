@@ -1,6 +1,6 @@
 # 配置全面服务端化实施规格（面向 AI 开发）
 
-> **状态：已定稿（待实施）**（2026-12-20 审核确认；原 8 项待审核问答已并入 §2 决策）。按 §9 分阶段 P0 → P3 实施，每阶段通过 §10 对应验收后再进入下一阶段。
+> **状态：已落地（P0–P3，2026-12-21）**（2026-12-20 审核定稿；原 8 项待审核问答已并入 §2 决策）。现行行为见 [`doc/desktop/agent-settings.md`](../desktop/agent-settings.md)、[`doc/server/server-api.md`](../server/server-api.md) 与 [`doc/desktop/frontend-architecture.md`](../desktop/frontend-architecture.md)；本文件保留为实施规格与决策记录。
 >
 > **范围**：`admAgent/`（Go 服务端）、`adm`（`src/` + `src-tauri/`）、`adm-go/`（Go 桌面端）；TUI 不改。
 >
@@ -29,7 +29,7 @@
 
 - **存储分散**：全局 `admAgent.json`（Win `%LOCALAPPDATA%\admAgent\admAgent.json`；macOS/Linux `~/.config/admAgent/admAgent.json`，`ADMAGENT_GLOBAL_DATA`）、工作区 `<workdir>/.admAgent/admAgent.json`、桌面 `config.json`（ADM 数据目录；ADM-Go `config.DataDir()`）、WebView `localStorage`。
 - **双份权威**：`agent_vision_model` / `agent_proxy` / `agent_allow_all_tools` / `agent_lsp_enabled` / `agent_project_memory_sync` / `agent_browser_enabled` / `agent_browser_headless` 同时存于 `config.json` 与 `admAgent.json`，靠 `save_settings` 镜像到 `/v1/config/desktop`、`/v1/config/browser` + 启动时 `apply_startup_desktop_config` / `applyStartupConfig` 补推；服务未运行时保存必然分叉。
-- **整对象读写脆弱**：`load_settings` / `save_settings` 整份 JSON 读改写，历史上多次丢 `agent_workdirs`（见 `doc/frontend-architecture.md`、`settings_dialog.js` 逐字段重建）；每加一个设置要同时改 Rust `Settings`、Go `Settings`、前端 `saveSettings`。
+- **整对象读写脆弱**：`load_settings` / `save_settings` 整份 JSON 读改写，历史上多次丢 `agent_workdirs`（见 `doc/desktop/frontend-architecture.md`、`settings_dialog.js` 逐字段重建）；每加一个设置要同时改 Rust `Settings`、Go `Settings`、前端 `saveSettings`。
 - **模型两条线**：桌面存 `agent_default_provider` / `agent_thinking_enabled` / `agent_reasoning_effort` / `agent_temperature` + `agent_model_sync_pending`，服务端存 `model`；启动时 `reconcileAgentModelOnStartup` / `adoptServerModelFromInfo` 判断推送还是采纳。
 - **配置不共享**：ADM 与 ADM-Go 各自一份 `config.json`。
 - **生命周期不匹配**：server 只在进入 Agent 页时由 `start_agent_server` 拉起；最后 workspace 无客户端持有（`teardown`，`workspaces==0 && pending==0`）时调 `shutdownFn` 退出。
@@ -62,7 +62,7 @@ TUI（不改）：直连同一 server，读同一份 admAgent.json
 | D10 客户端范围 | 桌面壳保留传输桥 + 本机执行器 | WebView 无法直连 socket / pipe；原生对话框、剪贴板、进程与文件、模型启动/下载、llama.cpp、Docker、iLink 审核确认由宿主执行。被否：客户端只剩纯 WebView |
 | D11 TUI | 不改动：不管理工作目录、不新增语义；旧端点继续保留供其使用 | TUI 后续整体移除；不加 `admAgent settings` CLI |
 | D12 降级 | 服务端不可用时页面显示错误态 + 「Agent 服务不可用」横幅重试；**不得回退读写本地 `config.json`** | `localStorage` 仅保留 `adm-theme` / `adm_lang` 首屏缓存 + `adm_skip_update_version` |
-| D13 顺序 | 先本方案 P0–P1，再做 `doc/agent-stats-page-plan.md` | 统计页工作目录取 `/v1/settings/workdirs`，聚合放服务端 `GET /v1/stats/overview` |
+| D13 顺序 | 先本方案 P0–P1，再做 `doc/plans/agent-stats-page-plan.md` | 统计页工作目录取 `/v1/settings/workdirs`，聚合放服务端 `GET /v1/stats/overview` |
 
 ## 3. 存储模型（全局 `admAgent.json`）
 
@@ -288,7 +288,7 @@ TUI（不改）：直连同一 server，读同一份 admAgent.json
 
 ### 4.8 旧端点兼容
 
-- 既有服务端配置 API（见 `doc/admAgent-server-config-api-plan.md`）：`/v1/config/desktop`、`/v1/config/browser`、`/v1/config/model`、`/v1/config/providers/*`、`/v1/config/mcp*`、`/v1/workspaces/{id}/config/*` **全部保留**，与 `/v1/settings` 读写同一个 `admAgent.json`，语义不变；其原始 map 补丁保留不认识的 `desktop` 段。
+- 既有服务端配置 API（见 `doc/plans/admAgent-server-config-api-plan.md`）：`/v1/config/desktop`、`/v1/config/browser`、`/v1/config/model`、`/v1/config/providers/*`、`/v1/config/mcp*`、`/v1/workspaces/{id}/config/*` **全部保留**，与 `/v1/settings` 读写同一个 `admAgent.json`，语义不变；其原始 map 补丁保留不认识的 `desktop` 段。
 - `GET /v1/config` 返回的 `config.Config` 包含新 `desktop` 字段（`schema.json` 同步）。
 - 桌面旧 IPC（`load_settings` / `save_settings` / `get_agent_workdir` / `set_agent_workdir` / `get_workdirs` / `add_workdir` / `remove_workdir` / `set_default_workdir` / `validate_workdirs` / `set_agent_model_sync_pending` / `adopt_agent_model_settings`）：P1–P2 作为**服务端转发垫片**保留（不再碰 `config.json`），P3 删除。
 
@@ -339,7 +339,7 @@ TUI（不改）：直连同一 server，读同一份 admAgent.json
 | `pages/skills.rs` / `pages/ilink.rs` | 不再读 `config.json`：项目技能目录取前端传入的当前工作目录（前端来自 `/v1/settings`），或通过本地 HTTP 读 `/v1/settings/workdirs`；`ilink.rs` 跟随目录同理（iLink 运行时仍由桌面执行） |
 | `lib.rs` | `setup` 后台预热 daemon（调用 `ensure_agent_server`，不阻塞窗口）；首次升级导入旧 `config.json`（7.1，在 ensure 成功后、前端首屏读取前完成或失败重试）；`cleanup_processes` best-effort `DELETE /v1/clients/{client_id}`；更新 `invoke_handler` 命令清单 |
 | `common/config.rs` / `common/types.rs` | `Settings` 结构仅保留给垫片/导入（P3 删除常规读写，仅留导入读取旧 `config.json` 的只读逻辑）；`get_data_dir` 等路径函数不变（仍用于桌面日志、模型、llama.cpp、更新、附件） |
-| 文档 | `doc/rust-backend.md` 模块表与命令清单同步 |
+| 文档 | `doc/desktop/rust-backend.md` 模块表与命令清单同步 |
 
 ### 6.2 ADM-Go（`adm-go/internal/`）
 
@@ -446,7 +446,7 @@ TUI（不改）：直连同一 server，读同一份 admAgent.json
 
 ## 8. 与统计页方案的关系
 
-- 顺序：先本方案 P0–P1，先不做 `doc/agent-stats-page-plan.md`。
+- 顺序：先本方案 P0–P1，先不做 `doc/plans/agent-stats-page-plan.md`。
 
 ## 9. 分阶段实施
 
@@ -469,7 +469,7 @@ TUI（不改）：直连同一 server，读同一份 admAgent.json
 ### P3 删除旧存储 / 旧 IPC + 文档收口
 
 - 删除 Rust `load_settings` / `save_settings` / workdir IPC / `set_agent_model_sync_pending` / `adopt_agent_model_settings` 及旧 `Settings` 常规读写（仅保留首次导入路径）；删除 Go 对应桥接 case 与 `config.go` 写盘/工作目录辅助函数（仅保留导入用读取）；清理 `localStorage` 旧键迁移代码（一次性迁移逻辑保留至确认已发布过一版后再删）。
-- 文档同步：`doc/frontend-architecture.md`（启动顺序、settings 模块、IPC 约定）、`doc/agent-settings.md`（整篇改为服务端 `admAgent.json.desktop` + `/v1/settings` 说明，旧镜像链路标为历史）、`doc/rust-backend.md`（命令与常量）、`doc/server-api.md`（新增 `/v1/settings*`、租约、错误码；`GET /v1/config` 含 `desktop` 段）、`doc/admAgent-server.md`（`desktop` 段 / 租约 / 空闲退出 / schema 变更）、`adm-go/docs/DEVELOPMENT_PLAN.md`（页面 / 命令 / 数据目录 / 租约）、`doc/conventions.md`（「工作目录切换仅桌面端」改为「工作目录由服务端 `admAgent.json.desktop.workdirs` 持有、仅在桌面端切换」等工作边界描述）。
+- 文档同步：`doc/desktop/frontend-architecture.md`（启动顺序、settings 模块、IPC 约定）、`doc/desktop/agent-settings.md`（整篇改为服务端 `admAgent.json.desktop` + `/v1/settings` 说明，旧镜像链路标为历史）、`doc/desktop/rust-backend.md`（命令与常量）、`doc/server/server-api.md`（新增 `/v1/settings*`、租约、错误码；`GET /v1/config` 含 `desktop` 段）、`doc/server/admAgent-server.md`（`desktop` 段 / 租约 / 空闲退出 / schema 变更）、`adm-go/docs/DEVELOPMENT_PLAN.md`（页面 / 命令 / 数据目录 / 租约）、`doc/conventions.md`（「工作目录切换仅桌面端」改为「工作目录由服务端 `admAgent.json.desktop.workdirs` 持有、仅在桌面端切换」等工作边界描述）。
 
 > 明确不做（非目标 / 无 P4）见 1.2。
 

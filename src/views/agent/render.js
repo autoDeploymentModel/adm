@@ -244,7 +244,7 @@ function flushMarkdownText(pe, st) {
 // ===== 推理内容懒渲染 =====
 // 默认（设置「实时思考」关闭）：思考期间只显示摘要，正文延后到用户展开时才构建；
 // 开启设置后回到旧行为（思考时自动展开 + 逐字追加）。方案见
-// doc/admAgent-reasoning-lazy-render-plan.md。
+// doc/plans/admAgent-reasoning-lazy-render-plan.md。
 function liveReasoningEnabled() {
   return !!(S.settings && S.settings.agent_live_reasoning === true);
 }

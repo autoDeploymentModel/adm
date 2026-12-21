@@ -314,11 +314,11 @@ reset 方式：**用目录副本，不用 `UndoSession`**——undo 有保留窗
 - **被测模型作弊**：grader 定义与 fixture 的期望结果不得落在被测工作目录内；任务 prompt 里不暴露判分关键词。
 - **环境抖动**：Windows 上 `internal/shell`/`TempDir` 偶发失败属已知环境问题（见 AGENTS.md），`command` grader 允许一次重试并记录重试次数。
 - **装配耦合**：`app.New` / `backend` 签名变化会打断 eval，P0 必须让 `internal/eval` 在 `go build ./...` 里即可发现问题。
-- **没人跑（手动入口的固有问题）**：不接构建链路后，最容易的死法是"脚本存在但没人执行"。对策：§1.1 的触发时机写进 release 检查清单与 `doc/build-and-release.md`，报告文件随评审记录留存；退出码 2（跳过）必须显式提示，不允许被当成通过。
+- **没人跑（手动入口的固有问题）**：不接构建链路后，最容易的死法是"脚本存在但没人执行"。对策：§1.1 的触发时机写进 release 检查清单与 `doc/desktop/build-and-release.md`，报告文件随评审记录留存；退出码 2（跳过）必须显式提示，不允许被当成通过。
 - **默认模型是本地模型**：`config.defaultActiveModel()` 优先返回 `local`（`internal/config/load.go:605-640`），§1.2 的跳过规则必须实现并写单测，否则会把“没测到云端模型”误报成通过。
 
 ## 10. 同步更新
 
 落地时同批更新：`doc/conventions.md`（代码↔文档映射表新增 `internal/eval` 与 `admAgent/scripts/eval.*` 归属）、
-`doc/build-and-release.md`（仅说明 release 前需手动跑一次 eval，不改构建步骤）、
+`doc/desktop/build-and-release.md`（仅说明 release 前需手动跑一次 eval，不改构建步骤）、
 `AGENTS.md`（命令速查新增 `admAgent/scripts/eval.sh` / `eval.ps1`），本文件状态从「待审核」改为「已实现」并补实测数字与首次基线。

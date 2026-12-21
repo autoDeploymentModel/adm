@@ -1,6 +1,6 @@
 # Rust 后端（桌面端，`src-tauri/src/`）
 
-> 范围：Rust 侧命令地图、应用自升级、下载链路、运行库预检与平台差异。构建/发布流程见 `doc/build-and-release.md`。
+> 范围：Rust 侧命令地图、应用自升级、下载链路、运行库预检与平台差异。构建/发布流程见 `doc/desktop/build-and-release.md`。
 
 ---
 
@@ -40,14 +40,14 @@
 
 ## 平台差异与运行库预检
 
-- **Windows**：`main.rs` 中的 `#![windows_subsystem = "windows"]` + `build.rs` 中的 `/SUBSYSTEM:WINDOWS` 隐藏控制台。主程序是 GUI 子系统，它拉起的控制台子进程（`pages/agent.rs` 的 `run_config_migrate_legacy` / `run_config_cli`）必须设 `creation_flags(0x08000000)`（`CREATE_NO_WINDOW`），否则每次调用都会闪一个黑框；服务端自身子进程的同类处理见 `doc/admAgent-server.md` 的 `internal/executil`。
+- **Windows**：`main.rs` 中的 `#![windows_subsystem = "windows"]` + `build.rs` 中的 `/SUBSYSTEM:WINDOWS` 隐藏控制台。主程序是 GUI 子系统，它拉起的控制台子进程（`pages/agent.rs` 的 `run_config_migrate_legacy` / `run_config_cli`）必须设 `creation_flags(0x08000000)`（`CREATE_NO_WINDOW`），否则每次调用都会闪一个黑框；服务端自身子进程的同类处理见 `doc/server/admAgent-server.md` 的 `internal/executil`。
 - **Linux**：数据目录（config.json / models / llamacpp / agent 数据）与 macOS 一致走用户数据目录（`config.rs` 的 `get_data_dir` / `get_base_dir` → `~/.local/share/com.adm.admapp`）——deb 装在 `/usr/bin`、AppImage 是只读挂载点，写 exe 同目录必然失败；内置 admAgent sidecar 与主程序同目录（`/usr/bin`，`agent.rs` 的 `adm_agent_target_dir`）。llama.cpp 用 `https://adm.tuduoduo.top/llamacpp/ubuntu-vulkan.tar.gz`（只发布 Vulkan 构建，NVIDIA/AMD/Intel 通用，**运行时依赖用户机器的 `libvulkan1` + 显卡 Vulkan 驱动**）；启动/取版本时设 `LD_LIBRARY_PATH`（`model_list.rs` / `settings.rs`）。
 - **llama.cpp 运行库预检**：Windows 在 `start_model` / `get_llamacpp_version` / `reinstall_llamacpp` 前硬拦 VC++ 运行库缺失（缺 DLL 会弹系统错误框）。Linux 的对应依赖是 `libvulkan1` + 显卡 Vulkan 驱动（`index.rs` 的 `llamacpp_runtime_warning()`：`ldconfig -p` 找 `libvulkan.so.1` + `/usr/share/vulkan/icd.d` 找 ICD，认 `VK_ICD_FILENAMES`/`VK_DRIVER_FILES`），**只提示不阻断**（缺了仍可 CPU 推理）：装 llamacpp 的弹窗开始下载前调 `check_llamacpp_runtime` 命令把原因显示出来，`start_model` 另发一条 `[WARN]` model-log。
 
 ## 进程清理
 
 - **窗口关闭**：`on_window_event` 通过 `taskkill /F`（Windows）或 `kill -9` 杀死 llama-server。
-- **admAgent server 退出（`agent::kill_agent_session`，由 `cleanup_processes` 调用）**：先停止本进程所有 SSE 任务，再按服务端契约（`doc/server-api.md` B.1/B.5）对本进程持有的每个 `client_id` 调 `DELETE /v1/clients/{client_id}` 并 `POST /v1/control {"command":"shutdown_if_idle"}`（独立线程 + current_thread runtime + 短超时，避免在 tokio worker 线程里嵌套 `block_on`）。注销列表 = `agent_sessions` 里的 `client_id` + iLink Bridge 的 `BridgeShared.client_id`（`ilink::active_client_id`；Bridge 用自己的 client_id 直连 SSE，不在 `agent_sessions` 里，漏掉它会让 `shutdown_if_idle` 返回 409 并拖到 detachGrace=10s 才退出）；桌面租约 client_id（`take_lease_client_id`，`cleanup_processes` 追加）一并注销（`DELETE /v1/clients/{id}` 返回 204 并释放租约）。
+- **admAgent server 退出（`agent::kill_agent_session`，由 `cleanup_processes` 调用）**：先停止本进程所有 SSE 任务，再按服务端契约（`doc/server/server-api.md` B.1/B.5）对本进程持有的每个 `client_id` 调 `DELETE /v1/clients/{client_id}` 并 `POST /v1/control {"command":"shutdown_if_idle"}`（独立线程 + current_thread runtime + 短超时，避免在 tokio worker 线程里嵌套 `block_on`）。注销列表 = `agent_sessions` 里的 `client_id` + iLink Bridge 的 `BridgeShared.client_id`（`ilink::active_client_id`；Bridge 用自己的 client_id 直连 SSE，不在 `agent_sessions` 里，漏掉它会让 `shutdown_if_idle` 返回 409 并拖到 detachGrace=10s 才退出）；桌面租约 client_id（`take_lease_client_id`，`cleanup_processes` 追加）一并注销（`DELETE /v1/clients/{id}` 返回 204 并释放租约）。
   - 返回 `409`（仍有其它客户端持有工作区）：不杀自有子进程——`std::mem::forget(child)` 解除 `kill_on_drop`，共享 server 留给其它客户端继续用，写 `desktop.server.detach`；服务端在 `workspaces==0 && pending==0 && leases==0` 时自行退出（对应 `start_agent_server` 注释中的共享生命周期约定）。
   - 其它情况（200 空闲关闭 / 注销后自行关闭 / 探测失败 / 旧版服务端）：等自有子进程自行退出（最多 1.5s），未退出再 `taskkill /T /F` + `start_kill` 兜底并写 `desktop.server.stop reason=app_exit`。
   - 根因记录：桌面端原先退出时无条件强杀自有子进程，ADM 与 ADM-Go 同时运行时（后者按 `GET /v1/health` 复用前者拉起的 server），先退出的一方会杀掉共享 server，另一方正在进行的对话直接断流且只能反复报「admAgent server 未运行」。ADM-Go 的 `stopInternal` 对 `app_exit`/`tray_quit` 走同一套契约，`user_stop` 等显式停止保持强杀语义。

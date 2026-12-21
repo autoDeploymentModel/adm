@@ -2,7 +2,7 @@
 
 > 用途：把当前**已实现**的压缩机制完整摊开，供逐条审核。
 > 范围：服务端 `admAgent/internal/agent` + `admAgent/internal/context`（桌面端只负责发 `/summarize` 请求，不含压缩逻辑）。
-> 代码基线：本文件中的行号对应当前工作区源码；改动后请同步更新本文与 `doc/admAgent-server.md` 第 7 节。
+> 代码基线：本文件中的行号对应当前工作区源码；改动后请同步更新本文与 `doc/server/admAgent-server.md` 第 7 节。
 
 ---
 
@@ -439,8 +439,8 @@ user    = 被动召回块（Rail 3，ephemeral，不落库）
 
 ## 12. 与现有文档的关系
 
-- 行为与调优结论的**权威摘要**仍在 `doc/admAgent-server.md` 第 7 节；
-- 事实块 / `#N` 编号的设计与实施记录在 `doc/admAgent-fact-block-and-recall-refs-plan.md`；
+- 行为与调优结论的**权威摘要**仍在 `doc/server/admAgent-server.md` 第 7 节；
+- 事实块 / `#N` 编号的设计与实施记录在 `doc/plans/admAgent-fact-block-and-recall-refs-plan.md`；
 - 本文是**流程级**说明（谁在什么时机做什么、参数从哪来、失败怎么收），用于审核；三处若出现不一致，以代码为准并同步修正文档。
 
 ## 13. 2026-12-17 日志复盘修正

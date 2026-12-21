@@ -1,6 +1,6 @@
 # Agent 特殊决策输出模式开发计划
 
-> 状态：桌面端无概率 MVP 已实现，待运行态联调验收  
+> 状态：**桌面端无概率 MVP 已实现**；P1 起输出契约已由服务端决策模式接管（见 [`agent-decision-mode-server-plan.md`](agent-decision-mode-server-plan.md)，P0–P3 已实施），本文件保留为方案与实现记录。  
 > 实施范围：桌面端（`src/`）；关联只读端 admAgent（`admAgent/`）未修改
 > 参考模式：JEV 风格的 Choice / Noul / Score 决策输出
 
@@ -8,7 +8,7 @@
 
 > 本节描述当前代码的真实行为。第 4~8 节的请求字段、专用消息 part、自动判断策略与服务端依赖清单是**原提案，尚未实现**，不要据此找代码。
 
-- **协议**：**P1 起输出契约由服务端负责**（`admAgent/internal/decision` + `internal/agent/decision_turn.go`，见 `doc/agent-decision-mode-server-plan.md`）。桌面端不再往 `prompt` 里拼控制块，只发送一个请求字段：
+- **协议**：**P1 起输出契约由服务端负责**（`admAgent/internal/decision` + `internal/agent/decision_turn.go`，见 `doc/plans/agent-decision-mode-server-plan.md`）。桌面端不再往 `prompt` 里拼控制块，只发送一个请求字段：
 
   ```json
   { "decision": { "mode": "auto|choice|bool|score", "tool_policy": "none", "structured_output": "auto" } }

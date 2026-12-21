@@ -1,10 +1,12 @@
-# admAgent 改动清单（供审核）：确定性事实块 + 归档条目标号
+# admAgent 改动清单：确定性事实块 + 归档条目标号
 
+> 状态：**已实施（A + B1 + B2；B3「每文件最后引用」未做）**，实施记录见 §6；现行行为见 [`doc/server/admAgent-server.md`](../server/admAgent-server.md)。
+>
 > 借鉴 [pi-vcc](https://github.com/sting8k/pi-vcc) 的两项：**确定性事实段**（`src/extract/*`）与
 > **会话级 `#N` 标号 + 区间/展开取回**（`src/core/global-indices.ts`、`src/core/recall-run.ts`）。
 >
-> 范围：**仅 admAgent（服务端 Go）**，桌面端 / TUI 代码不改。按项目约定，本文件只是清单，
-> admAgent 目录未做任何写入；确认后再实施，改完需 `build.ps1` 重编译并 `pnpm agent:push` 推送 sidecar 才在 ADM 生效。
+> 范围：**仅 admAgent（服务端 Go）**，桌面端 / TUI 代码不改。本文件保留为设计记录，实现已按 §6 落地；
+> 改完需 `build.ps1` 重编译并 `pnpm agent:push` 推送 sidecar 才在 ADM 生效。
 >
 > 文中所有行号对应当前工作区代码，实施时以实际为准。
 
@@ -227,7 +229,7 @@ A 与 B1 无依赖冲突，可并行；B2 依赖 B1 的编号。
 
 ---
 
-## 5. 决策建议（待确认）
+## 5. 决策建议（已确认并实施，见 §6）
 
 下表是**建议值**；括号里是"不接受时的备选"。
 

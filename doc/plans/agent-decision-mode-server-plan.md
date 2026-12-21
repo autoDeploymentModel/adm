@@ -2,7 +2,7 @@
 
 > 状态：**P0–P3 已实施**（服务端旁路决策轮 + 客户端传 `decision` 字段 + 专用 `decision` part + `json_schema` 强制）
 > 实施范围：admAgent（`internal/decision`、`internal/agent/decision_turn.go`、`internal/message` 新 part、`internal/llm` response_format）+ 桌面端（`src/views/agent/send.js`、`decision_mode.js`、`render.js`）+ 文档；TUI 不感知（opt-in）
-> 关联文档：`doc/agent-decision-output-plan.md`（前端注入式 MVP，已由本方案取代）、`doc/server-api.md`（`decision` 请求字段）
+> 关联文档：`doc/plans/agent-decision-output-plan.md`（前端注入式 MVP，已由本方案取代）、`doc/server/server-api.md`（`decision` 请求字段）
 
 ## 0. 实施现状（本轮已落地）
 
@@ -84,7 +84,7 @@
 - 校验（`agent.ValidateCall`，`internal/backend/agent.go:39` 已在此调用）：`mode` 必须属于枚举，否则 `400 invalid decision mode: …`；`structured_output`/`tool_policy` 非法值同样是 400，不做静默降级（前端拼错要能立刻发现）。`tool_policy` 非 `none` 时才需要工具面处理（首版可先只支持 `none`，其余值返回 400 “not supported yet”）。
 - `GET /v1/workspaces/{id}/agent` 的回包无需变动（决策模式是**每轮参数**，不落配置、不落会话）。
 - 会话级"记住模式"仍由客户端负责（桌面端已有 localStorage 实现），服务端保持无状态。
-- swagger（`internal/swagger/*`）与 `doc/server-api.md` 同步更新。
+- swagger（`internal/swagger/*`）与 `doc/server/server-api.md` 同步更新。
 
 ### 3.2 系统提示词（服务端定义）
 
@@ -209,7 +209,7 @@ if call.Decision != nil {
 
 - 决策模式是**每轮 opt-in**，TUI 不传 `decision` → 行为与现在完全一致（不注入提示词、不收敛工具面、不豁免 nudge）。
 - 反向收益：桌面端决策轮的控制块不再进用户消息，TUI/微信不再看到英文契约；P2 后也不再看到裸结果 JSON。
-- 需在 `doc/server-api.md` 中标注"`decision` 仅桌面端使用，TUI 可忽略"。
+- 需在 `doc/server/server-api.md` 中标注"`decision` 仅桌面端使用，TUI 可忽略"。
 
 ## 6. 兼容与迁移
 

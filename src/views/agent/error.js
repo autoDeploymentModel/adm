@@ -146,7 +146,7 @@ var DOCKER_INSTALL_RE = /docker desktop 安装失败|docker\.dmg|docker\.app|手
 // 本地推理引擎运行期故障（llama-server）：
 // - engine_crash：GPU 驱动重置/显存压力导致 Vulkan 设备丢失，llama.cpp 直接把
 //   "decode() failed: vk::Device::waitForFences: ErrorDeviceLost" 带回，
-//   随后进程退出（见 doc/rust-backend.md 的崩溃自动重启）。
+//   随后进程退出（见 doc/desktop/rust-backend.md 的崩溃自动重启）。
 // - engine_down：本地端口连接被拒，说明引擎进程已不在（崩溃后未重启/被手动关闭）。
 // - proxy_down：错误发生在 agent_proxy 指向的本地代理上（Go 的 "proxyconnect tcp:
 //   dial tcp 127.0.0.1:1080: connectex ..." 或 socks 的 "socks connect ...:

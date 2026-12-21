@@ -2,7 +2,7 @@
 
 > 状态：**已实施（P0/P1/P2 主链路）**。
 >
-> 后续实施与现行契约见 [`doc/conventions.md`](conventions.md)、[`doc/admAgent-server.md`](admAgent-server.md)、[`doc/rust-backend.md`](rust-backend.md) 与 [`doc/admAgent-log-schema.json`](admAgent-log-schema.json)；本文件保留为原始决策记录。
+> 后续实施与现行契约见 [`doc/conventions.md`](../conventions.md)、[`doc/server/admAgent-server.md`](../server/admAgent-server.md)、[`doc/desktop/rust-backend.md`](../desktop/rust-backend.md) 与 [`doc/reference/admAgent-log-schema.json`](../reference/admAgent-log-schema.json)；本文件保留为原始决策记录。
 >
 > 范围：`admAgent/`（Go server / TUI）+ ADM 桌面端（`src-tauri/` + `src/`）。
 >
@@ -473,7 +473,7 @@ admAgent diagnose [--since 30m] [--session S] [--out adm-diagnose.zip]
 
 ### P0：双文件、锁、终态、可查询
 
-- [ ] schema v1 + `doc/admAgent-log-schema.json`。
+- [ ] schema v1 + `doc/reference/admAgent-log-schema.json`。
 - [ ] Go `internal/log`：handler/trace/finalizer/recovery/共享文件/跨进程锁/批量 append/轮转/基础脱敏。
 - [ ] Go 核心事件：turn/tool start+end/step/tool slow/permission interactive/retry/SSE conn+bytes/process+heartbeat/panic；工具终态覆盖全部原因。
 - [ ] `/v1/health` 基础 capability + `POST /v1/log/source`。
@@ -568,7 +568,7 @@ P2 验收：诊断包可用；运行时改级可审计；9 类 fixture 纳入 ev
 - 新 schema 对原始日志消费者是破坏性变更；仓库内读取器与文档必须同阶段更新。
 - 环境优先级：`ADMAGENT_LOG_DIR` > `ADMAGENT_CACHE_DIR` > XDG/平台默认；`ADM_LOG_DIR/ADM_DESKTOP_LOG` 为桌面覆盖。
 - 桌面检查 health capability；旧 server 走兼容路径并记录 warning；验收仅在双端升级后进行。
-- 同阶段更新：`doc/conventions.md`、`doc/admAgent-server.md`、`doc/rust-backend.md`、`doc/frontend-agent-conventions.md`、`doc/server-api.md`、`AGENTS.md`。
+- 同阶段更新：`doc/conventions.md`、`doc/server/admAgent-server.md`、`doc/desktop/rust-backend.md`、`doc/desktop/frontend-agent-conventions.md`、`doc/server/server-api.md`、`AGENTS.md`。
 
 ## 13. 完成定义（DoD）
 

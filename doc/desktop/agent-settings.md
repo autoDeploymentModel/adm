@@ -2,7 +2,7 @@
 
 > 范围：桌面端所有配置项（启动参数、工作目录、主题/语言、Agent 开关、模型/代理、调试日志、决策模式与技能映射）的存储与读写链路。
 >
-> **2026-12 实施变更（配置全面服务端化）**：桌面配置全部并入全局 `admAgent.json` 的 `desktop` 段，由 admAgent server `ConfigStore` 唯一持有；ADM 与 ADM-Go 共享同一份配置，客户端只读写 `/v1/settings*`，不再读写本地 `config.json`（旧文件仅作首次升级一次性导入只读）。旧 `/v1/config/*` 全部保留并与新端点共用同一 store。规格见 [`config-server-centralization-plan.md`](config-server-centralization-plan.md)。
+> **2026-12 实施变更（配置全面服务端化）**：桌面配置全部并入全局 `admAgent.json` 的 `desktop` 段，由 admAgent server `ConfigStore` 唯一持有；ADM 与 ADM-Go 共享同一份配置，客户端只读写 `/v1/settings*`，不再读写本地 `config.json`（旧文件仅作首次升级一次性导入只读）。旧 `/v1/config/*` 全部保留并与新端点共用同一 store。规格见 [`config-server-centralization-plan.md`](../plans/config-server-centralization-plan.md)。
 
 ## 存储（`admAgent.json.desktop`）
 

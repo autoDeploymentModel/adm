@@ -5,11 +5,11 @@
 > admAgent 改动即可运行——服务端运行态本就按会话隔离（`activeRequests`/`messageQueue`/`cancelMark`/
 > `sessionMu` 均以 sessionID 为键，见 `internal/agent/agent.go`，子 Agent 早已在同目录并发运行）。
 >
-> 本文档记录**并行带来的文件级风险**与对应的服务端防护（P0/P1/P2 均已在 admAgent 侧实现）。
+> 本文档记录**并行带来的文件级风险**与对应的服务端防护（P0–P3 均已在 admAgent 侧实现）。
 > 注意：admAgent 改动后需重新编译并推送 sidecar（`admAgent/build.ps1` → `pnpm agent:push`）才会在 ADM 里生效。
 >
 > **后续变更**：P3 的读后校验之后，`write` 守卫又加入了「覆盖度 + 内容指纹 + 注入上下文 hash」，
-> 现行行为以 [`doc/admAgent-server.md`](admAgent-server.md) 的「覆盖度 + 内容指纹」条目为准。
+> 现行行为以 [`doc/server/admAgent-server.md`](../server/admAgent-server.md) 的「覆盖度 + 内容指纹」条目为准。
 
 ## P0 — undo 并发保护（已实现）
 

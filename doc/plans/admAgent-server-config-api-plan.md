@@ -1,6 +1,6 @@
 # admAgent 配置 API 化 — AI 实施规格
 
-> 状态：**待实施**。本文件是可执行规格，不是讨论稿。
+> 状态：**已落地**（`/v1/config/*`、`admAgent config check|restore|migrate-legacy` CLI 与桌面端 API 客户端均已上线；桌面端常规配置读写后续进一步统一到 `/v1/settings*`，见 [`config-server-centralization-plan.md`](config-server-centralization-plan.md)）。本文件保留为实施规格与决策记录，现行契约见 [`doc/server/server-api.md`](../server/server-api.md) 与 [`doc/desktop/agent-settings.md`](../desktop/agent-settings.md)。
 >
 > 适用仓库：`admAgent/`（Go 服务端 + CLI）、`src-tauri/`（Rust）、`src/views/`（前端）、`doc/`。
 >
@@ -810,10 +810,10 @@ export async function adoptServerModelFromInfo(info)
 
 | 文档 | 内容 |
 | --- | --- |
-| `doc/server-api.md` | 新增 §「全局配置管理 API」及端点表 |
-| `doc/agent-settings.md` | 写入链路改为 `/v1/config/*`，移除 Rust 直写描述 |
-| `doc/admAgent-server.md` | 单写入者、全局 reload、错误码、CLI |
-| `doc/rust-backend.md` | 删除直接写配置说明，改为 API 客户端 |
+| `doc/server/server-api.md` | 新增 §「全局配置管理 API」及端点表 |
+| `doc/desktop/agent-settings.md` | 写入链路改为 `/v1/config/*`，移除 Rust 直写描述 |
+| `doc/server/admAgent-server.md` | 单写入者、全局 reload、错误码、CLI |
+| `doc/desktop/rust-backend.md` | 删除直接写配置说明，改为 API 客户端 |
 | `doc/conventions.md` | 新增错误码/契约字符串 |
 | `AGENTS.md` | 文档路由/代码地图补充本计划与 `admAgent config` |
 

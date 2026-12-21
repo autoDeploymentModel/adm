@@ -138,7 +138,7 @@ type LSPConfig struct {
 | 4 | `StateStopped` | 已停止 |
 | 5 | `StateDisabled` | 已禁用 |
 
-> `state` 是 int（0-5）。`doc/server-api.md` 已按整数描述；但 `LSPClientInfo` 的字段表漏了 `error_type`（proto 里有），本次新增 `reason`/`fix` 时一并补齐。
+> `state` 是 int（0-5）。`doc/server/server-api.md` 已按整数描述；但 `LSPClientInfo` 的字段表漏了 `error_type`（proto 里有），本次新增 `reason`/`fix` 时一并补齐。
 
 ### 2.4 Client：握手、文件同步与诊断
 
@@ -602,7 +602,7 @@ Windows：`%LOCALAPPDATA%\admAgent\cache\lsp`；macOS/Linux：`$XDG_CACHE_HOME/a
 
 - `reason` 取值见 5.4；`fix.kind` 取 `install_runtime` / `install_server` / `upgrade_runtime` / `upgrade_server` / `reinstall` / `rollback` / `retry` / `open_log` / `none`。
 - `fix` 只描述“可执行动作”，不带客户端本地规则：桌面端有 `fix` 就按 `kind` 展示按钮，没有就只展示 `error`。
-- 后续变更（已落地）：`fix` 只在托管未安装且系统 PATH 也解析不到入口时下发（系统安装的 gopls 不再被判成 `missing_package`）；桌面端对 `state=1/2`（启动中/已连接）不再展示 `install_server`。见 [admAgent-server.md](admAgent-server.md) LSP 托管安装与 [frontend-agent-conventions.md](frontend-agent-conventions.md)。
+- 后续变更（已落地）：`fix` 只在托管未安装且系统 PATH 也解析不到入口时下发（系统安装的 gopls 不再被判成 `missing_package`）；桌面端对 `state=1/2`（启动中/已连接）不再展示 `install_server`。见 [admAgent-server.md](../server/admAgent-server.md) LSP 托管安装与 [frontend-agent-conventions.md](../desktop/frontend-agent-conventions.md)。
 - `guide` 是无法自动修复时的安装指引（URL/命令/说明），由 manifest 提供；桌面端不再本地维护 `LSP_GUIDES`。
 - `managed` 表示 server 包是否来自托管安装；runtime 的系统/托管来源看 `runtime.source`。
 - `open_log`/`none` 是 UI 动作，不产生 job；`install_*`/`upgrade_*`/`reinstall`/`rollback`/`retry` 才可提交 `/fix`；`repair` 是 `reinstall` 同一 pin 的别名。
@@ -879,7 +879,7 @@ Windows：`%LOCALAPPDATA%\admAgent\cache\lsp`；macOS/Linux：`$XDG_CACHE_HOME/a
 4. 状态与修复 API（5.11）：`GET /lsps` 扩展 `reason`/`fix`/`guide`/`runtime`/`server_version`/`managed`；新增 `GET /v1/lsp/catalog`、`POST /v1/lsp/doctor`、`POST /v1/lsp/install`、`POST /v1/lsp/fix`、`GET /v1/lsp/jobs`、`GET /v1/lsp/jobs/{job_id}`、`POST /v1/lsp/jobs/{job_id}/cancel`、`POST /v1/lsp/uninstall`、`POST /v1/workspaces/{id}/lsps/{lsp}/start|restart`；SSE 增加 `install_progress`/`job_finished`。
 5. 错误分类：`probeServerFailure` 按 manifest 探测（runtime 版本 → 入口存在/哈希 → server `--version`）；`startupFailureType` 保留 umbrella，新增 `reason`；补齐 `checksum_failed`/`unsupported_platform`/`license_blocked`/`disk_space`。
 6. CLI：`admAgent lsp list|doctor|install|repair|restart|uninstall|cancel`，输出与 API JSON 同构。
-7. 文档同步：`doc/admAgent-server.md`、`doc/server-api.md`、`doc/agent-settings.md`、`doc/conventions.md`、`AGENTS.md`；只读约束已放开，后续只同步行为/契约变化。
+7. 文档同步：`doc/server/admAgent-server.md`、`doc/server/server-api.md`、`doc/desktop/agent-settings.md`、`doc/conventions.md`、`AGENTS.md`；只读约束已放开，后续只同步行为/契约变化。
 8. 桌面端零改动：现有 `agent_lsp_fix` 暂留可用但不再扩展；后续单独任务切到 5.11 API（只改调用与展示）。
 
 ### P1：resolver / 单语言单主 / 回退链（仍在 admAgent）
@@ -893,7 +893,7 @@ Windows：`%LOCALAPPDATA%\admAgent\cache\lsp`；macOS/Linux：`$XDG_CACHE_HOME/a
 3. 扩充 curated manifest（5.2、第 6 节），与 powernap 目录解耦，补齐缺失的常用 server；manifest 的 `priority`/`primary`/`guide` 字段完整化。
 4. resolver 结果写入 `state.json`；`GET /lsps` 显示实际选中的候选，其余匹配项标为「备用」（5.5）。
 5. 消费 `workspace/didChangeWatchedFiles` 注册；工具错误文本带 `reason`/`fix`/`guide`；符号解析改进，并修复 `lsp_diagnostics` 相对路径归类与 `lsp_replace_symbol` 的 workspace 边界不一致。
-6. 文档同步：`doc/admAgent-server.md`、`doc/server-api.md`、`doc/agent-settings.md`、`AGENTS.md`（P1 新增字段/行为部分）。
+6. 文档同步：`doc/server/admAgent-server.md`、`doc/server/server-api.md`、`doc/desktop/agent-settings.md`、`AGENTS.md`（P1 新增字段/行为部分）。
 
 ### P2：固定运行时 / 原生优先 / 离线 pack
 
@@ -928,7 +928,7 @@ Windows：`%LOCALAPPDATA%\admAgent\cache\lsp`；macOS/Linux：`$XDG_CACHE_HOME/a
 | 服务端 | `admAgent/internal/cmd/*` | `admAgent lsp ...` CLI |
 | 服务端 | `admAgent/internal/lsp/*_test.go`、`internal/lsp/runtime/*_test.go`、`internal/server/*_test.go` | 解析/错误分类/单主/锁/原子安装/API 契约测试（不依赖公网） |
 | 桌面端 | 不改 | 本方案不触碰 `src/`、`src-tauri/`；后续接入只调用 5.11 API（只改 `lsp_fix.js`/`tools.js` 的调用地址与展示，不新增安装逻辑） |
-| 文档 | 本文 + `doc/admAgent-server.md` + `doc/server-api.md` + `doc/agent-settings.md` + `doc/conventions.md` + `AGENTS.md` | 行为/契约同步；`doc/rust-backend.md`、`doc/frontend-agent-conventions.md` 仅在桌面端后续下线旧命令时更新 |
+| 文档 | 本文 + `doc/server/admAgent-server.md` + `doc/server/server-api.md` + `doc/desktop/agent-settings.md` + `doc/conventions.md` + `AGENTS.md` | 行为/契约同步；`doc/desktop/rust-backend.md`、`doc/desktop/frontend-agent-conventions.md` 仅在桌面端后续下线旧命令时更新 |
 
 ---
 
@@ -956,7 +956,7 @@ Windows：`%LOCALAPPDATA%\admAgent\cache\lsp`；macOS/Linux：`$XDG_CACHE_HOME/a
 1. **改动边界**：所有代码改动只在 `admAgent/`；桌面端 `src/`、`src-tauri/` 不改。
 2. **状态与修复 API 化**：LSP 状态、错误分类、修复/安装/重启统一由 server API（+SSE/CLI）提供；桌面端只展示与调用。
 3. **安装/修复下沉 Go server**（原第 6 问）：Rust `LSP_FIX_TABLE`/`agent_lsp_fix` 不再扩展，桌面端后续接入 API 时删除本地实现。
-4. **`doc/server-api.md` 的 `state` 整数表述**（原第 10 问）：已修正；`LSPClientInfo` 字段表需补 `error_type`，本次新增 `reason`/`fix` 时一并更新。
+4. **`doc/server/server-api.md` 的 `state` 整数表述**（原第 10 问）：已修正；`LSPClientInfo` 字段表需补 `error_type`，本次新增 `reason`/`fix` 时一并更新。
 
 ### 后续修复（2026-11-26）
 
@@ -1010,7 +1010,7 @@ Windows：`%LOCALAPPDATA%\admAgent\cache\lsp`；macOS/Linux：`$XDG_CACHE_HOME/a
 | `src/views/agent/lsp_fix.js` | 现状：T1/T2/T3 修复、自动修复、启动轮询（本方案不改，后续改为调用 API） |
 | `src/views/agent/tools.js` | 现状：LSP 面板、状态、修复/指引/AI 安装（后续改为消费 API 字段） |
 | `src/views/agent/sse.js` | 现状：`lsp_event` 处理、自动修复入口（后续处理 `install_progress`/`job_finished`） |
-| `doc/server-api.md` | LSP HTTP API（`state` 为 int；需补 `error_type` 与新增 `reason`/`fix`） |
-| `doc/admAgent-server.md` | 服务端行为/边界（实施时补 LSP 托管运行时章节） |
-| `doc/rust-backend.md` | 桌面端 Rust 命令地图（本方案不改；后续下线旧安装命令时更新） |
-| `doc/frontend-agent-conventions.md` | Agent 视图交互（本方案不改；后续接入 API 时补 LSP 面板状态机） |
+| `doc/server/server-api.md` | LSP HTTP API（`state` 为 int；需补 `error_type` 与新增 `reason`/`fix`） |
+| `doc/server/admAgent-server.md` | 服务端行为/边界（实施时补 LSP 托管运行时章节） |
+| `doc/desktop/rust-backend.md` | 桌面端 Rust 命令地图（本方案不改；后续下线旧安装命令时更新） |
+| `doc/desktop/frontend-agent-conventions.md` | Agent 视图交互（本方案不改；后续接入 API 时补 LSP 面板状态机） |

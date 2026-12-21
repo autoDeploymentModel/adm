@@ -339,7 +339,7 @@ const template = `
 
         <div class="param-row" style="margin-top:16px;">
           <div class="param-label"></div>
-          <div class="param-input"><span style="font-size:12px;color:var(--c-text-3);">${_t("其余启动参数（GPU 层数自动、线程、KV 缓存、推理等）已固定为 llama-server 默认值，如需调整请直接修改 doc/llamacpp.txt 列出的参数。")}</span></div>
+          <div class="param-input"><span style="font-size:12px;color:var(--c-text-3);">${_t("其余启动参数（GPU 层数自动、线程、KV 缓存、推理等）已固定为 llama-server 默认值，如需调整请直接修改 doc/reference/llamacpp.txt 列出的参数。")}</span></div>
         </div>
 
         <button class="btn-reset" id="reset-btn">${_t("恢复默认")}</button>

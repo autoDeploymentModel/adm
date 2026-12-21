@@ -1,7 +1,7 @@
 // iLink Bot（微信个人号机器人）桥接：扫码登录、收消息、转发 admAgent、回复微信。
 // 微信侧协议（登录 / 凭据持久化 / 长轮询游标 / context_token / sendmessage / typing）
 // 全部委托给 wechatbot crate（https://www.wechatbot.dev/zh/rust），本模块只做 ADM 桥接：
-// admAgent 侧仅调用现有 HTTP API（doc/server-api.md），admAgent 源码零改动。
+// admAgent 侧仅调用现有 HTTP API（doc/server/server-api.md），admAgent 源码零改动。
 //
 // 结构：
 //   section 1: 常量 / 持久化（ilink_state.json — 仅 Bot 行为配置；登录凭据由 crate 管理）

@@ -1,9 +1,9 @@
 # admAgent 浏览器操作与调试工具实施规格（面向 AI 开发）
 
-> 状态：**未落地**，审核通过后严格按第 6 节顺序实施。
+> 状态：**P0 + P1 已落地，P2 部分落地**（browser 工具 / 权限与会话隔离 / 截图与 console·network 调试 / 桌面端「启用浏览器工具」「无头浏览器模式」开关与 `GET/PATCH /v1/config/browser` 已上线；`/browser/status`、`/browser/close` HTTP 端点、Chrome for Testing 按需下载与 Linux 依赖 doctor 未做，可选离线包未做）。
 > 边界：核心改动只在 `admAgent/`；P2 的桌面设置开关必须在同一次改动里同步 ADM 与 ADM-Go。
 > 冻结决策：内置单一 `browser` 工具 + go-rod/CDP；agent 自启独立 Chrome/Chromium；默认 headless；按 `workspace + sessionID` 隔离；**不接管已有浏览器/WebView**；浏览器按需下载，不进主安装包。
-> 实施完成后本文只作历史记录；运行行为写进 `doc/admAgent-server.md`。契约字符串必须逐字实现。
+> 运行行为见 `doc/server/admAgent-server.md` 的「内置 browser 工具（opt-in）」；桌面设置随配置服务端化走 `/v1/settings` 的 `agent.browser_enabled` / `agent.browser_headless`（`/v1/config/browser` 保留兼容）。本文保留为实施规格与历史记录。
 
 ---
 
@@ -166,7 +166,7 @@ token：`not_started`、`stale_ref`、`host_not_allowed`、`file_url_not_allowed
 - 同步：`save_settings` 写本地后调用 `PATCH /v1/config/browser {"headless": <bool>}`；服务未运行时沿用 `agent_sync_error`，下次 Agent 启动对齐。
 - 生效：只影响新启动的浏览器；已启动实例需 `close` 后重新 `start` 或等空闲回收。
 - TUI/其它客户端：直接改 `admAgent.json` 的 `browser.headless`。
-- ADM 与 ADM-Go 同一次改动实现；实现后同步 `doc/agent-settings.md`。
+- ADM 与 ADM-Go 同一次改动实现；实现后同步 `doc/desktop/agent-settings.md`。
 
 ### 4.5 注册与门控
 
@@ -305,7 +305,7 @@ token：`not_started`、`stale_ref`、`host_not_allowed`、`file_url_not_allowed
 | `src/views/agent/settings_dialog.js` | P2：无头浏览器模式开关 |
 | `src-tauri/src/pages/settings.rs` / `agent.rs` | P2：`agent_browser_headless` + `sync_agent_browser_headless` |
 | `adm-go/internal/service/settings.go` / `config.go` / `agent/manager.go` | P2：ADM-Go 对齐实现 |
-| `doc/admAgent-server.md` / `doc/agent-settings.md` / `doc/server-api.md` | 落地后同步 |
+| `doc/server/admAgent-server.md` / `doc/desktop/agent-settings.md` / `doc/server/server-api.md` | 落地后同步 |
 
 ---
 
@@ -375,8 +375,8 @@ go test ./internal/... -count=1
 
 | 文档 | 内容 |
 | --- | --- |
-| `doc/admAgent-server.md` | `browser` 工具注册条件、action/错误 token、会话隔离、headless 默认、事件缓冲 |
-| `doc/agent-settings.md` | `agent_browser_headless` → `PATCH /v1/config/browser` 链路、生效时机、双端同步 |
-| `doc/server-api.md` | `/v1/config/browser`、`/browser/status`、`/browser/close` |
-| `doc/build-and-release.md` | 若做离线包，记录分发方式与 sidecar 增量实测 |
+| `doc/server/admAgent-server.md` | `browser` 工具注册条件、action/错误 token、会话隔离、headless 默认、事件缓冲 |
+| `doc/desktop/agent-settings.md` | `agent_browser_headless` → `PATCH /v1/config/browser` 链路、生效时机、双端同步 |
+| `doc/server/server-api.md` | `/v1/config/browser`、`/browser/status`、`/browser/close` |
+| `doc/desktop/build-and-release.md` | 若做离线包，记录分发方式与 sidecar 增量实测 |
 | `AGENTS.md` | 本文已索引，无需重复加行 |

@@ -1,6 +1,6 @@
 # Agent 统计页面实施规格（面向 AI 开发）
 
-> **状态：已按配置服务端化同步（待实施）。** 前置依赖 `config-server-centralization-plan.md` 的 P0–P1 产物（服务端常驻租约、`admAgent.json.desktop.workdirs`、`/v1/settings`、`src/settings.js`）；实施排期不在该方案 P0–P1 内（见其 §8：先做 P0–P1，暂不做本页）。
+> **状态：已按配置服务端化同步（待实施）。** 前置依赖 `config-server-centralization-plan.md` 已落地（P0–P3；服务端常驻租约、`admAgent.json.desktop.workdirs`、`/v1/settings`、`src/settings.js` 已就绪）；实施排期见其 §8（先做配置服务端化，暂不做本页）。
 >
 > **范围**：`admAgent/`（新增 `GET /v1/stats/overview` 与统计聚合）、`src/`（新增 `views/stats.js` 等共享前端）；ADM Rust（`src-tauri/`）与 ADM-Go Go 后端**不改**、不新增 SQLite 依赖与 IPC；ADM-Go 前端由 `adm-go/scripts/sync-frontend.mjs` 镜像。
 >
@@ -581,4 +581,4 @@ ORDER BY count DESC, name ASC;
 4. **共享前端**：`index.html` 入口与路由 → `stats.js` 视图与样式 → `i18n.js` 词条 → `types.d.ts` 类型；`pnpm typecheck`。
 5. **ADM-Go 镜像**：`node scripts/sync-frontend.mjs` + `verify-frontend.mjs`。
 6. **回归与验收**：按 §6 逐项手工验收（ADM 与 ADM-Go）。
-7. **同步文档**：`doc/frontend-architecture.md`（视图清单 5 → 6，补 stats 视图与 `#/stats` 说明）、`doc/server-api.md`（新增 `GET /v1/stats/overview`）、`doc/admAgent-server.md`（统计 API / 缓存 / 只读 SQLite）、`adm-go/docs/DEVELOPMENT_PLAN.md`（页面清单补 `#/stats`、命令映射与底部导航 5 → 6 个入口）；Rust 无改动，`doc/rust-backend.md` 无需更新。按 `AGENTS.md` 约定提交时检查 `adm` / `adm-go` / `admAgent` 三仓库，只提交本次涉及的端。
+7. **同步文档**：`doc/desktop/frontend-architecture.md`（视图清单 5 → 6，补 stats 视图与 `#/stats` 说明）、`doc/server/server-api.md`（新增 `GET /v1/stats/overview`）、`doc/server/admAgent-server.md`（统计 API / 缓存 / 只读 SQLite）、`adm-go/docs/DEVELOPMENT_PLAN.md`（页面清单补 `#/stats`、命令映射与底部导航 5 → 6 个入口）；Rust 无改动，`doc/desktop/rust-backend.md` 无需更新。按 `AGENTS.md` 约定提交时检查 `adm` / `adm-go` / `admAgent` 三仓库，只提交本次涉及的端。

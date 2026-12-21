@@ -2,7 +2,7 @@
 
 > 状态：**已落地**（默认懒渲染；设置「实时思考」可切回实时模式）。本文件保留为方案记录。
 > 边界：桌面端前端（`src/views/agent/*`、`src/i18n.js`）+ 桌面端设置（Rust `Settings` / `save_settings`、Wails `config.Settings` / `SettingsService`）与文档；`adm-go/frontend` 仍由镜像脚本生成；服务端 / DB / SSE 协议不改。
-> 运行行为见 [`frontend-agent-conventions.md`](frontend-agent-conventions.md) 与 [`agent-settings.md`](agent-settings.md)。
+> 运行行为见 [`frontend-agent-conventions.md`](../desktop/frontend-agent-conventions.md) 与 [`agent-settings.md`](../desktop/agent-settings.md)。
 
 ---
 
@@ -141,7 +141,7 @@
   - 默认（`None` / `false`）走懒渲染；开启后新建的推理块默认展开并实时追加；
   - 开启瞬间对“当前仍在思考”的消息执行一次 `ensureReasoningBody` + `open = true`；
   - 关闭时不销毁已展开的正文（避免滚动跳动），只让后续新消息/新渲染回到懒模式。
-- 文档：`doc/agent-settings.md` 增加该开关；`doc/frontend-agent-conventions.md` 增加“设置开/关两种渲染路径”的约定。
+- 文档：`doc/desktop/agent-settings.md` 增加该开关；`doc/desktop/frontend-agent-conventions.md` 增加“设置开/关两种渲染路径”的约定。
 
 ---
 
@@ -191,7 +191,7 @@
 3. 重建恢复路径补建；
 4. 设置项接线：`template.js` / `agent.js` / `settings_dialog.js` + Rust `Settings` + Wails `config.Settings`（ADM 与 ADM-Go 同一次改动）；
 5. `template.js` / `i18n.js` 样式与文案；
-6. `doc/agent-settings.md` / `frontend-agent-conventions.md` 文档同步；
+6. `doc/desktop/agent-settings.md` / `frontend-agent-conventions.md` 文档同步；
 7. 手动长会话验证与指标对比；
 8. 与低风险渲染优化批次（大纲不每帧刷新、写-only 滚动、签名预计算、工具输入缓存）一起复测输入延迟。
 

@@ -1,10 +1,10 @@
-# 撤销能力：每轮撤销 / 跨轮撤销 / 非 git 目录（服务端方案，待审核）
+# 撤销能力：每轮撤销 / 跨轮撤销 / 非 git 目录（服务端方案，P1 / P2 已落地）
 
 > 状态：**P1（anchor 参数）与 P2（快照保留窗口 `options.undo_checkpoints`）已落地**，P3（非 git 目录的文件快照）按本文结论先不做。
-> 当前行为以 `doc/server-api.md` §4.11 与 `doc/frontend-agent-conventions.md` 为准；本文件保留为方案记录。
-> 前端实现见 `src/views/agent/undo.js`，行为约定见 `doc/frontend-agent-conventions.md`
+> 当前行为以 `doc/server/server-api.md` §4.11 与 `doc/desktop/frontend-agent-conventions.md` 为准；本文件保留为方案记录。
+> 前端实现见 `src/views/agent/undo.js`，行为约定见 `doc/desktop/frontend-agent-conventions.md`
 > 的「撤销入口挂在每个对话容器上」。
-> 本文件是**审核材料**：列出现状约束、需要改的点、风险与验证方式。审核通过后再动 admAgent。
+> 本文件保留为**审核与方案记录**：列出现状约束、需要改的点、风险与验证方式；P1 / P2 已按本文落地，P3 不做。
 
 ---
 

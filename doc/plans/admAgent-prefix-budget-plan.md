@@ -1,8 +1,8 @@
-# admAgent 固定前缀瘦身与预算守卫 — 开发计划（待审核）
+# admAgent 固定前缀瘦身与预算守卫 — 开发计划（P0 + P1 已落地）
 
 > 状态：**P0 + P1 已落地**（T1/T2/T3/T4/T5/T6，见文末「实施结果」）；P2 分档、P3 MCP 延迟未做，留待实测数据决定
 > 范围：`admAgent/` 服务端（系统提示词 + 工具目录 + eval），不涉及桌面端 `src/`、`src-tauri/`
-> 关联文档：[`admAgent-server.md`](admAgent-server.md)（系统提示词预算与提示词缓存）、[`admAgent-eval-harness-plan.md`](admAgent-eval-harness-plan.md)
+> 关联文档：[`admAgent-server.md`](../server/admAgent-server.md)（系统提示词预算与提示词缓存）、[`admAgent-eval-harness-plan.md`](admAgent-eval-harness-plan.md)
 > 后续变更：`admAgent/` 只读约束已于 2026-11-19 放开，见 `AGENTS.md` 硬规则 2 / `doc/conventions.md`。
 > 背景：参考 Anthropic《Building agents: When to fold subagents into your main agent loop》的结论——先量化、一次只改一处、只保留站得住的改动；不要为了"架构正确"引入新机制。
 
@@ -109,9 +109,9 @@
 
 | 改动落点 | 文档 |
 | --- | --- |
-| 系统提示词预算、工具目录、按窗口分档、前缀预算常量（`admAgent/internal/agent/**`） | [`admAgent-server.md`](admAgent-server.md) |
+| 系统提示词预算、工具目录、按窗口分档、前缀预算常量（`admAgent/internal/agent/**`） | [`admAgent-server.md`](../server/admAgent-server.md) |
 | eval 新指标 / 基线字段 | [`admAgent-eval-harness-plan.md`](admAgent-eval-harness-plan.md) |
-| 新增配置键（若采用 `options.project_tree_depth` / `options.tools_minimal`） | `schema.json` 重新生成 + [`server-api.md`](server-api.md)（若涉及 API 字段） |
+| 新增配置键（若采用 `options.project_tree_depth` / `options.tools_minimal`） | `schema.json` 重新生成 + [`server-api.md`](../server/server-api.md)（若涉及 API 字段） |
 | 新增本文档 | 根 `AGENTS.md` 的「文档索引」加一行 |
 
 ## 6. 风险与回退
@@ -121,7 +121,7 @@
 - **分档导致某本地模型任务下降**：`options.tools_minimal=off` 一键退回。
 - 每项改动独立可回退（文案独立、常量独立、过滤开关独立）。
 
-## 7. 待审核决策点
+## 7. 决策点（已确认，见 §9）
 
 1. **PR 流程**放哪里：并入 `git-commit` skill（推荐，避免 skill sprawl）还是新建 `git-pr` skill？
 2. **`<project_structure>`** 直接收到 depth 2，还是做成配置项 `options.project_tree_depth`（默认 2）？
@@ -144,7 +144,7 @@
 
 ## 9. 实施结果（后续补记，不改上文方案）
 
-**实测（默认配置、27 工具、`TestPrefixBudget` 输出）**：系统提示 3202 tok + 工具 schema 5704 tok = **8906 tok**，最大单工具 bash 892 tok；改造前同一测量口径下 bash 描述渲染约 8.8k 字符、整包 ≈14.1k tok（见 `doc/admAgent-server.md` 的固定开销小节）。预算常量按此定为 `prefixBudgetTokens = 9200` / `maxToolPrefixTokens = 1500` / `maxToolCatalogueSize = 32`——留少量余量，但"再塞回一段剧本"（≈1.3k tok）一定爆。
+**实测（默认配置、27 工具、`TestPrefixBudget` 输出）**：系统提示 3202 tok + 工具 schema 5704 tok = **8906 tok**，最大单工具 bash 892 tok；改造前同一测量口径下 bash 描述渲染约 8.8k 字符、整包 ≈14.1k tok（见 `doc/server/admAgent-server.md` 的固定开销小节）。预算常量按此定为 `prefixBudgetTokens = 9200` / `maxToolPrefixTokens = 1500` / `maxToolCatalogueSize = 32`——留少量余量，但"再塞回一段剧本"（≈1.3k tok）一定爆。
 
 | 任务 | 结果 |
 | --- | --- |
@@ -156,7 +156,7 @@
 | T6 | `eval.RunResult` 增 `prefix_tokens` / `tool_count`；来源是可选接口 `eval.PrefixReporter`（`workspace.AppWorkspace.PrefixStats` → `coordinator.PrefixStats` → `sessionAgent.PrefixStats`）。**没有**把它们加进 `agent.Coordinator` / `workspace.Workspace` 接口：那会逼 6 个测试 stub 各写一份实现；报告与基线都记录这两个字段，但**不参与判定** |
 | P2/P3 | 未做。前缀已降到 8.9k，按窗口分档（T7）和 MCP 延迟（T8）都应该先有 eval 数据再决定 |
 
-**待审核决策点的选择**：① PR 流程并入 `git-commit` skill（不新建 skill）；② `<project_structure>` 做成配置项 `options.project_tree_depth`（默认 2），保留回退手段；③ P2 阈值与核心集未定（未做）；④ 本轮直接实施。
+**决策点的选择**：① PR 流程并入 `git-commit` skill（不新建 skill）；② `<project_structure>` 做成配置项 `options.project_tree_depth`（默认 2），保留回退手段；③ P2 阈值与核心集未定（未做）；④ 本轮直接实施。
 
 **已知风险**：`internal/agent/testdata/TestCoderAgent/**` 是逐字节匹配请求体的 vcr 录制（`charm.land/x/vcr` 的 customMatcher），任何提示词/工具描述改动都会让它在**非 Windows** 上失配——本次改动前后都会（基线本就落后于 bash.md.tpl 的多轮修改），录新 cassette 需要真实密钥，因此按"已有历史偏差"处理，未重新录制。
 

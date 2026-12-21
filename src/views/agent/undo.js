@@ -10,7 +10,7 @@
 //      admAgent internal/undo 的 DefaultMaxCheckpoints），更早的轮次没有快照 →
 //      只能回滚对话记录，文件改动会残留；
 //   2) 工作目录不是 git 仓库（或没装 git）时服务端从不开快照 → 同样只能回滚对话记录。
-// 第 2 条用 Rust 命令 check_git_repo 探测（见 doc/rust-backend.md）。
+// 第 2 条用 Rust 命令 check_git_repo 探测（见 doc/desktop/rust-backend.md）。
 import { t as _t } from "../../i18n.js";
 import { S, invoke } from "./store.js";
 import { api } from "./api.js";
@@ -33,7 +33,7 @@ export function initUndo(opts) {
 
 // 撤销入口的可用性：空串 = 可用，否则是给用户看的原因（同时作为按钮 tooltip）。
 // 服务端 undo 是整仓库回滚，因此「同工作区其它会话在跑」也必须拦住：否则会连带回滚
-// 别人的改动与提交（见 doc/admAgent-parallel-sessions-file-guards.md）。
+// 别人的改动与提交（见 doc/plans/admAgent-parallel-sessions-file-guards.md）。
 function undoBlockReason() {
   if (!S.currentConvId) return _t("请先选择一个会话");
   if (undoInFlight) return _t("正在撤销，请稍候");
