@@ -5,7 +5,7 @@ import { api } from "./api.js";
 import { autoResize, generateRunId } from "./utils.js";
 import { log } from "./log.js";
 import { friendlyError } from "./error.js";
-import { updateSendButton, updateStatusBar, startSendSafetyTimer, clearSendSafetyTimer, showError, showWarning, showInfo, showNotice, reportError, updateContextUsage } from "./ui.js";
+import { updateSendButton, updateStatusBar, startSendSafetyTimer, clearSendSafetyTimer, showError, showWarning, showInfo, showNotice, reportError, updateContextUsage, clearTodosIncompleteNotice } from "./ui.js";
 import { renderMessages } from "./render.js";
 import { newConversation, renderConversationList } from "./session.js";
 import { refreshAgentInfo, reloadAgentConfig } from "./model.js";
@@ -327,6 +327,7 @@ async function sendText(overrideText, filesOverride, expectedTarget) {
       await api("POST", "/v1/workspaces/" + workspaceId + "/agent", body);
     }
     log.debug("SEND", "sendMessage: 消息已发送, runId=" + (runId || "(fold)") + " wsId=" + workspaceId + " sessionId=" + sessionId);
+    clearTodosIncompleteNotice();
 
 
     if (!foldIn) {

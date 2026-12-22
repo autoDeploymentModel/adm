@@ -20,7 +20,7 @@
 | 改动落点 | 必须同步更新 |
 | --- | --- |
 | 外壳 / 视图模块 / 路由 / IPC 调用方式（`src/index.html`、`src/views/*.js`、`jsconfig.json`、`src/types.d.ts`） | [desktop/frontend-architecture.md](desktop/frontend-architecture.md) |
-| Agent 视图交互与状态（`src/views/agent/` 的 store / render / ui / sse / autocontinue / workspace 等） | [desktop/frontend-agent-conventions.md](desktop/frontend-agent-conventions.md) |
+| Agent 视图交互与状态（`src/views/agent/` 的 store / render / ui / sse / workspace 等） | [desktop/frontend-agent-conventions.md](desktop/frontend-agent-conventions.md) |
 | 剪贴板粘贴、PDF 附件（`attach.js`、`pdf.js`、`pdf_batch.js`、`src/vendor/pdfjs`、Rust 侧 `read_clipboard_files` / `clipboard_*`） | [desktop/attachments.md](desktop/attachments.md) |
 | `src-tauri/src/**`（除 docker 与构建链路：自升级、下载、运行库预检、平台差异） | [desktop/rust-backend.md](desktop/rust-backend.md) |
 | Docker 部署的模型（图片生成 / 文本生成语音）链路与模型页卡片流程（`docker_model.rs`、`model_list.js`） | [desktop/docker-image-models.md](desktop/docker-image-models.md) |

@@ -3,7 +3,7 @@ import { t as _t } from "../../i18n.js";
 import { S, invoke, listen, store } from "./store.js";
 import { api } from "./api.js";
 import { getErrorMessage, classifyError, friendlyError, ERROR_STEP_CAP, ERROR_NO_PROGRESS_GUARD, ERROR_REPETITION_GUARD, ERROR_JOB_WAIT_GUARD, ERROR_CANCEL } from "./error.js";
-import { updateSendButton, updateStatusBar, startSendSafetyTimer, clearSendSafetyTimer, showError, showWarning, showInfo, showNotice, reportError, updateContextUsage } from "./ui.js";
+import { updateSendButton, updateStatusBar, startSendSafetyTimer, clearSendSafetyTimer, showError, showWarning, showInfo, showNotice, reportError, updateContextUsage, showTodosIncompleteNotice, clearTodosIncompleteNotice } from "./ui.js";
 import { renderMessages, renderTodos, scheduleRenderMessages } from "./render.js";
 import { loadConversations, refreshMessages, refreshConversationMeta, renderConversationList, selectConversation, syncWxFollowSession } from "./session.js";
 import { handlePermissionRequest, resetPermissionState } from "./permission.js";
@@ -389,8 +389,6 @@ function reconnectSSE() {
 
 var lastErrorBubble = null;
 
-
-var todosNoticeEl = null;
 function appendErrorBubble(err, opts) {
   opts = opts || {};
   var wsId = opts.wsId || S.serverInfo.workspace_id;
@@ -587,9 +585,9 @@ function onRunCompleteSSEEvent(ev, ctx) {
 
   if (action.kind === "ok" && actualData && actualData.incomplete_todos > 0) {
     console.warn("[agent] run_complete 任务清单仍有未完成项: " + actualData.incomplete_todos);
-    var todosMsg = _t("任务清单还有 ") + actualData.incomplete_todos + _t(" 项未完成，本轮已结束；可发送“继续”让模型收尾");
-    if (todosNoticeEl && todosNoticeEl.parentNode) todosNoticeEl.textContent = todosMsg;
-    else todosNoticeEl = showNotice(todosMsg, "warn", true);
+    showTodosIncompleteNotice(actualData.incomplete_todos);
+  } else {
+    clearTodosIncompleteNotice();
   }
   maybeReloadPendingModel();
 
@@ -919,6 +917,9 @@ function handleSessionSSEEvent(action, sessData, ctx) {
       document.getElementById("agent-conv-title").textContent = sessData.title || _t("会话");
 
       renderTodos(Array.isArray(sessData.todos) ? sessData.todos : []);
+      if (!Array.isArray(sessData.todos) || !sessData.todos.some(function(t) { return t && t.status !== "completed"; })) {
+        clearTodosIncompleteNotice();
+      }
 
       if (sessData.context_tokens) {
         updateContextUsage();

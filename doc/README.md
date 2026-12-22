@@ -24,7 +24,7 @@ doc/
 | --- | --- |
 | 工作边界、改动端判定、代码↔文档同步映射、日志字段约定 | [conventions.md](conventions.md) |
 | 前端页面 / 视图模块 / 路由 / IPC / 类型检查 | [desktop/frontend-architecture.md](desktop/frontend-architecture.md) |
-| Agent 聊天视图：错误处理、自动续跑、消息懒渲染、拖拽、多会话并行 | [desktop/frontend-agent-conventions.md](desktop/frontend-agent-conventions.md) |
+| Agent 聊天视图：错误处理、消息懒渲染、拖拽、多会话并行 | [desktop/frontend-agent-conventions.md](desktop/frontend-agent-conventions.md) |
 | 剪贴板粘贴、PDF 分批、文本附件 MIME 白名单 | [desktop/attachments.md](desktop/attachments.md) |
 | Rust 后端：命令地图、自升级、下载、运行库预检、平台差异 | [desktop/rust-backend.md](desktop/rust-backend.md) |
 | Docker 模型（图片生成 / 语音）：环境要求、拉镜像 / 启停 / 清理、模型页 | [desktop/docker-image-models.md](desktop/docker-image-models.md) |
@@ -48,7 +48,7 @@ doc/
 | 文档 | 范围与内容 |
 | --- | --- |
 | [frontend-architecture.md](desktop/frontend-architecture.md) | `src/` SPA 结构（视图模块 / 样式隔离 / 类型检查）、Tauri IPC 约定、多 workspace 并发与 Agent server 模式跨端分工 |
-| [frontend-agent-conventions.md](desktop/frontend-agent-conventions.md) | Agent 视图错误处理、自动续跑、假完成检测、拖拽选择保护、工作目录切换、消息按轮懒渲染、同目录多会话并行前台状态 |
+| [frontend-agent-conventions.md](desktop/frontend-agent-conventions.md) | Agent 视图错误处理、假完成检测、拖拽选择保护、工作目录切换、消息按轮懒渲染、同目录多会话并行前台状态 |
 | [attachments.md](desktop/attachments.md) | 剪贴板粘贴与 PDF 分批：三平台剪贴板差异、文本附件 MIME 白名单（与服务端联动）、pdf.js 用法 |
 | [rust-backend.md](desktop/rust-backend.md) | Rust 侧命令地图、应用自升级、下载链路、运行库预检与平台差异 |
 | [docker-image-models.md](desktop/docker-image-models.md) | Docker 部署的模型（图片生成 / 文本生成语音）：运行环境硬性要求、拉镜像 / 启动 / 取消 / 清理链路、模型页加载顺序 |

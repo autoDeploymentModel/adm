@@ -6,6 +6,8 @@ import { formatTokens, isMsgAreaAtBottom, isFullyAtBottom } from "./utils.js";
 import { getErrorMessage, friendlyError } from "./error.js";
 import { log } from "./log.js";
 
+var todosNoticeEl = null;
+
 
 export function exitManualScrollMode() {
   S.manualScrollMode = false;
@@ -439,7 +441,20 @@ export function showInfo(msg) {
 }
 
 
+export function showTodosIncompleteNotice(count) {
+  if (!count) return;
+  var msg = _t("任务清单还有 ") + count + _t(" 项未完成，本轮已结束；可发送“继续”让模型收尾");
+  if (todosNoticeEl && todosNoticeEl.parentNode) todosNoticeEl.textContent = msg;
+  else todosNoticeEl = showNotice(msg, "warn", true);
+}
+
+export function clearTodosIncompleteNotice() {
+  if (todosNoticeEl && todosNoticeEl.parentNode) todosNoticeEl.remove();
+  todosNoticeEl = null;
+}
+
 export function clearErrorNotices() {
+  clearTodosIncompleteNotice();
   var area = document.getElementById("agent-msg-area");
   if (!area) return;
   area.querySelectorAll(".msg.error, .msg.warn, .msg.info").forEach(function(e) { e.remove(); });
