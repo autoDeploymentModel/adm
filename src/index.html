@@ -620,8 +620,6 @@
   </div>
 
   <style id="adm-skin">
-
-
 #view-root ::-webkit-scrollbar { width: 8px; height: 8px; }
 #view-root ::-webkit-scrollbar-track { background: transparent; }
 #view-root ::-webkit-scrollbar-thumb { background: var(--c-border-hi); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
@@ -2177,6 +2175,834 @@
 .wxbot-dir { display: inline-flex; align-items: center; gap: 3px; vertical-align: -2px; }
 .wxbot-dir.warn { color: var(--c-warning); }
 .model-add-label { display: inline-flex; align-items: center; gap: 6px; }
+:root {
+  --ctl-h: 40px;
+  --ctl-r: 12px;
+  --btn-h: 36px;
+  --btn-h-sm: 32px;
+  --btn-h-micro: 28px;
+  --btn-r: 12px;
+  --btn-r-sm: 10px;
+  --btn-px: 16px;
+  --btn-px-sm: 12px;
+  --icon-btn: 32px;
+  --icon-btn-r: 10px;
+  --icon-btn-sm: 26px;
+  --icon-btn-r-sm: 8px;
+  --icon-btn-micro: 18px;
+  --icon-btn-r-micro: 6px;
+}
+
+:is(#app, #update-dialog) button {
+  font-family: var(--font-sans);
+  letter-spacing: 0;
+  cursor: pointer;
+  transition: background-color 0.16s var(--ease), border-color 0.16s var(--ease), color 0.16s var(--ease), box-shadow 0.16s var(--ease), transform 0.16s var(--ease), filter 0.16s var(--ease);
+}
+:is(#app, #update-dialog) button:disabled { cursor: not-allowed; }
+:is(#app, #update-dialog) button:active:not(:disabled) { transform: scale(0.985); }
+:is(#app, #update-dialog) button:focus-visible,
+:is(#app, #update-dialog) select:focus-visible,
+:is(#app, #update-dialog) input:focus-visible,
+:is(#app, #update-dialog) textarea:focus-visible { outline: 2px solid var(--c-accent-line); outline-offset: 2px; }
+
+:is(#app, #update-dialog) .back-btn,
+:is(#app, #update-dialog) .btn,
+:is(#app, #update-dialog) .btn-save,
+:is(#app, #update-dialog) .btn-reset,
+:is(#app, #update-dialog) .btn-cancel,
+:is(#app, #update-dialog) .btn-confirm,
+:is(#app, #update-dialog) .btn-confirm-delete,
+:is(#app, #update-dialog) .skills-dialog-btn,
+:is(#app, #update-dialog) .cloud-btn,
+:is(#app, #update-dialog) .settings-btn,
+:is(#app, #update-dialog) .update-btn-primary,
+:is(#app, #update-dialog) .update-btn-secondary,
+:is(#app, #update-dialog) .new-chat-btn,
+:is(#app, #update-dialog) .skills-upload-btn,
+:is(#app, #update-dialog) .btn-add-cloud,
+:is(#app, #update-dialog) .skills-btn,
+:is(#app, #update-dialog) .wxbot-bind-btn,
+:is(#app, #update-dialog) .wxbot-toggle-btn,
+:is(#app, #update-dialog) .wxbot-unbind-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--btn-h);
+  min-height: var(--btn-h);
+  padding: 0 var(--btn-px);
+  border-radius: var(--btn-r);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: none;
+  text-decoration: none;
+}
+
+:is(#app, #update-dialog) .card-actions .btn,
+:is(#app, #update-dialog) .skill-btn,
+:is(#app, #update-dialog) .cloud-action-btn,
+:is(#app, #update-dialog) .browse-btn,
+:is(#app, #update-dialog) .settings-btn-sidebar,
+:is(#app, #update-dialog) .btn-delete-llamacpp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: var(--btn-h-sm);
+  min-height: var(--btn-h-sm);
+  padding: 0 var(--btn-px-sm);
+  border-radius: var(--btn-r-sm);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: none;
+}
+:is(#app, #update-dialog) .skill-btn { padding: 0 12px; }
+
+:is(#app, #update-dialog) .btn-start,
+:is(#app, #update-dialog) .btn-save,
+:is(#app, #update-dialog) .btn-confirm,
+:is(#app, #update-dialog) .skill-btn.primary,
+:is(#app, #update-dialog) .skills-dialog-btn.ok,
+:is(#app, #update-dialog) .cloud-btn-primary,
+:is(#app, #update-dialog) .settings-btn-primary,
+:is(#app, #update-dialog) .update-btn-primary,
+:is(#app, #update-dialog) .new-chat-btn,
+:is(#app, #update-dialog) .toolbar-send-btn:not(.cancel),
+:is(#app, #update-dialog) .wxbot-bind-btn {
+  background: var(--c-accent);
+  color: var(--c-on-accent);
+  border: 1px solid transparent;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+:is(#app, #update-dialog) .btn-start:hover:not(:disabled),
+:is(#app, #update-dialog) .btn-save:hover:not(:disabled),
+:is(#app, #update-dialog) .btn-confirm:hover:not(:disabled),
+:is(#app, #update-dialog) .skill-btn.primary:hover:not(:disabled),
+:is(#app, #update-dialog) .skills-dialog-btn.ok:hover:not(:disabled),
+:is(#app, #update-dialog) .cloud-btn-primary:hover:not(:disabled),
+:is(#app, #update-dialog) .settings-btn-primary:hover:not(:disabled),
+:is(#app, #update-dialog) .update-btn-primary:hover:not(:disabled),
+:is(#app, #update-dialog) .new-chat-btn:hover:not(:disabled),
+:is(#app, #update-dialog) .toolbar-send-btn:not(.cancel):hover:not(:disabled),
+:is(#app, #update-dialog) .wxbot-bind-btn:hover:not(:disabled) { background: var(--c-accent); filter: brightness(1.06); transform: none; }
+:is(#app, #update-dialog) .btn-start:disabled,
+:is(#app, #update-dialog) .btn-save:disabled,
+:is(#app, #update-dialog) .btn-confirm:disabled,
+:is(#app, #update-dialog) .skill-btn.primary:disabled,
+:is(#app, #update-dialog) .skills-dialog-btn.ok:disabled,
+:is(#app, #update-dialog) .cloud-btn-primary:disabled,
+:is(#app, #update-dialog) .settings-btn-primary:disabled,
+:is(#app, #update-dialog) .update-btn-primary:disabled,
+:is(#app, #update-dialog) .new-chat-btn:disabled,
+:is(#app, #update-dialog) .toolbar-send-btn:disabled,
+:is(#app, #update-dialog) .wxbot-bind-btn:disabled {
+  background: var(--c-overlay-strong);
+  color: var(--c-text-4);
+  border-color: transparent;
+  box-shadow: none;
+  filter: none;
+  opacity: 1;
+}
+
+:is(#app, #update-dialog) .btn-confirm-delete,
+:is(#app, #update-dialog) .cloud-btn-danger {
+  background: var(--c-danger);
+  color: #ffffff;
+  border: 1px solid transparent;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+:is(#app, #update-dialog) .btn-confirm-delete:hover:not(:disabled),
+:is(#app, #update-dialog) .cloud-btn-danger:hover:not(:disabled) { background: var(--c-danger); filter: brightness(1.06); }
+
+:is(#app, #update-dialog) .back-btn,
+:is(#app, #update-dialog) .btn-reset,
+:is(#app, #update-dialog) .btn-view,
+:is(#app, #update-dialog) .btn-cancel,
+:is(#app, #update-dialog) .skills-upload-btn,
+:is(#app, #update-dialog) .btn-add-cloud,
+:is(#app, #update-dialog) .skills-dialog-btn.cancel,
+:is(#app, #update-dialog) .cloud-btn-secondary,
+:is(#app, #update-dialog) .settings-btn-secondary,
+:is(#app, #update-dialog) .update-btn-secondary,
+:is(#app, #update-dialog) .wxbot-toggle-btn,
+:is(#app, #update-dialog) .skills-btn {
+  background: var(--c-overlay);
+  color: var(--c-text);
+  border: 1px solid var(--c-border-soft);
+}
+:is(#app, #update-dialog) .back-btn:hover:not(:disabled),
+:is(#app, #update-dialog) .btn-reset:hover:not(:disabled),
+:is(#app, #update-dialog) .btn-view:hover:not(:disabled),
+:is(#app, #update-dialog) .btn-cancel:hover:not(:disabled),
+:is(#app, #update-dialog) .skills-upload-btn:hover:not(:disabled),
+:is(#app, #update-dialog) .btn-add-cloud:hover:not(:disabled),
+:is(#app, #update-dialog) .skills-dialog-btn.cancel:hover:not(:disabled),
+:is(#app, #update-dialog) .cloud-btn-secondary:hover:not(:disabled),
+:is(#app, #update-dialog) .settings-btn-secondary:hover:not(:disabled),
+:is(#app, #update-dialog) .update-btn-secondary:hover:not(:disabled),
+:is(#app, #update-dialog) .wxbot-toggle-btn:hover:not(:disabled),
+:is(#app, #update-dialog) .skills-btn:hover:not(:disabled) {
+  background: var(--c-overlay-strong);
+  border-color: var(--c-border-hi);
+  color: var(--c-text-hi);
+}
+:is(#app, #update-dialog) .skill-btn.ghost,
+:is(#app, #update-dialog) .settings-btn-sidebar,
+:is(#app, #update-dialog) .browse-btn {
+  background: var(--c-overlay);
+  color: var(--c-text-2);
+  border: 1px solid var(--c-border-soft);
+}
+:is(#app, #update-dialog) .skill-btn.ghost:hover:not(:disabled),
+:is(#app, #update-dialog) .settings-btn-sidebar:hover:not(:disabled),
+:is(#app, #update-dialog) .browse-btn:hover:not(:disabled) {
+  background: var(--c-overlay-strong);
+  border-color: var(--c-border-hi);
+  color: var(--c-text-hi);
+}
+
+:is(#app, #update-dialog) .cloud-action-btn {
+  background: transparent;
+  color: var(--c-text-3);
+  border: 1px solid transparent;
+}
+:is(#app, #update-dialog) .cloud-action-btn:hover:not(:disabled) {
+  background: var(--c-overlay);
+  color: var(--c-text-hi);
+  border-color: var(--c-border-soft);
+}
+:is(#app, #update-dialog) .cloud-action-btn.danger:hover:not(:disabled) {
+  background: rgba(var(--c-danger-rgb), 0.1);
+  color: var(--c-danger);
+  border-color: rgba(var(--c-danger-rgb), 0.3);
+}
+
+:is(#app, #update-dialog) .btn-download {
+  background: rgba(var(--c-accent-rgb), 0.1);
+  color: var(--c-accent);
+  border: 1px solid rgba(var(--c-accent-rgb), 0.3);
+}
+:is(#app, #update-dialog) .btn-download:hover:not(:disabled) {
+  background: rgba(var(--c-accent-rgb), 0.16);
+  border-color: rgba(var(--c-accent-rgb), 0.55);
+  color: var(--c-accent);
+}
+:is(#app, #update-dialog) .btn-download.downloaded {
+  background: rgba(var(--c-success-rgb), 0.12);
+  color: var(--c-success);
+  border-color: rgba(var(--c-success-rgb), 0.28);
+}
+
+:is(#app, #update-dialog) .btn-stop,
+:is(#app, #update-dialog) .btn-delete-llamacpp,
+:is(#app, #update-dialog) .skill-btn.danger,
+:is(#app, #update-dialog) .wxbot-unbind-btn,
+:is(#app, #update-dialog) .browse-btn.log-clear-btn,
+:is(#app, #update-dialog) .hint-fix-btn {
+  background: rgba(var(--c-danger-rgb), 0.08);
+  color: var(--c-danger);
+  border: 1px solid rgba(var(--c-danger-rgb), 0.28);
+}
+:is(#app, #update-dialog) .btn-stop:hover:not(:disabled),
+:is(#app, #update-dialog) .btn-delete-llamacpp:hover:not(:disabled),
+:is(#app, #update-dialog) .skill-btn.danger:hover:not(:disabled),
+:is(#app, #update-dialog) .wxbot-unbind-btn:hover:not(:disabled),
+:is(#app, #update-dialog) .browse-btn.log-clear-btn:hover:not(:disabled),
+:is(#app, #update-dialog) .hint-fix-btn:hover:not(:disabled) {
+  background: rgba(var(--c-danger-rgb), 0.14);
+  border-color: rgba(var(--c-danger-rgb), 0.5);
+  color: var(--c-danger);
+}
+
+:is(#app, #update-dialog) .btn-delete {
+  background: transparent;
+  color: var(--c-text-3);
+  border: 1px solid transparent;
+}
+:is(#app, #update-dialog) .btn-delete:hover:not(:disabled) {
+  background: rgba(var(--c-danger-rgb), 0.1);
+  color: var(--c-danger);
+  border-color: rgba(var(--c-danger-rgb), 0.28);
+}
+
+:is(#app, #update-dialog) .btn-reset { margin: 4px 0 0; }
+:is(#app, #update-dialog) .new-chat-btn,
+:is(#app, #update-dialog) .btn-add-cloud { width: 100%; }
+:is(#app, #update-dialog) .btn-add-cloud {
+  background: rgba(var(--c-accent-rgb), 0.08);
+  border: 1px dashed rgba(var(--c-accent-rgb), 0.42);
+  color: var(--c-accent);
+}
+:is(#app, #update-dialog) .btn-add-cloud:hover:not(:disabled) {
+  background: rgba(var(--c-accent-rgb), 0.14);
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+:is(#app, #update-dialog) .skills-upload-btn { margin-left: auto; }
+
+:is(#app, #update-dialog) .cloud-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 var(--btn-px);
+  border-radius: var(--r-md);
+  border: 1px dashed var(--c-border-hi);
+  background: var(--c-overlay);
+  color: var(--c-text-2);
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1;
+  box-shadow: none;
+}
+:is(#app, #update-dialog) .cloud-add-btn:hover { background: rgba(var(--c-accent-rgb), 0.08); border-color: var(--c-accent); color: var(--c-accent); }
+
+:is(#app, #update-dialog) .btn-confirm,
+:is(#app, #update-dialog) .btn-confirm-delete,
+:is(#app, #update-dialog) .btn-cancel { min-width: 88px; padding: 0 22px; }
+:is(#app, #update-dialog) .skills-dialog-btn { min-width: 76px; padding: 0 20px; }
+:is(#app, #update-dialog) .btn-delete-llamacpp { padding: 0 12px; font-size: 12.5px; }
+:is(#app, #update-dialog) .hint-fix-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--btn-h-micro);
+  min-height: var(--btn-h-micro);
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+:is(#app, #update-dialog) .param-input input:not([type="checkbox"]):not([type="radio"]),
+:is(#app, #update-dialog) .param-input select,
+:is(#app, #update-dialog) .cloud-input,
+:is(#app, #update-dialog) .skills-search,
+:is(#app, #update-dialog) .settings-input:not(textarea),
+:is(#app, #update-dialog) .settings-select,
+:is(#app, #update-dialog) #wxbot-code-input {
+  box-sizing: border-box;
+  height: var(--ctl-h);
+  padding: 0 14px;
+  border-radius: var(--ctl-r);
+  border: 1px solid var(--c-border);
+  background: var(--c-bg-deep);
+  color: var(--c-text-hi);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 450;
+  line-height: 1.4;
+  box-shadow: 0 1px 2px rgba(var(--shadow-color), 0.08);
+  transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease), background-color 0.16s var(--ease);
+}
+:is(#app, #update-dialog) .param-input input:not([type="checkbox"]):not([type="radio"]):hover,
+:is(#app, #update-dialog) .param-input select:hover,
+:is(#app, #update-dialog) .cloud-input:hover,
+:is(#app, #update-dialog) .skills-search:hover,
+:is(#app, #update-dialog) .settings-input:not(textarea):hover,
+:is(#app, #update-dialog) .settings-select:hover,
+:is(#app, #update-dialog) #wxbot-code-input:hover { border-color: var(--c-border-hi); }
+:is(#app, #update-dialog) .param-input input:not([type="checkbox"]):not([type="radio"]):focus,
+:is(#app, #update-dialog) .param-input select:focus,
+:is(#app, #update-dialog) .cloud-input:focus,
+:is(#app, #update-dialog) .skills-search:focus,
+:is(#app, #update-dialog) .settings-input:not(textarea):focus,
+:is(#app, #update-dialog) .settings-select:focus,
+:is(#app, #update-dialog) #wxbot-code-input:focus {
+  outline: none;
+  border-color: rgba(var(--c-accent-rgb), 0.68);
+  box-shadow: 0 0 0 4px rgba(var(--c-accent-rgb), 0.14);
+}
+:is(#app, #update-dialog) .param-input input::placeholder,
+:is(#app, #update-dialog) .cloud-input::placeholder,
+:is(#app, #update-dialog) .skills-search::placeholder,
+:is(#app, #update-dialog) .settings-input::placeholder,
+:is(#app, #update-dialog) .memory-textarea::placeholder { color: var(--c-text-4); }
+:is(#app, #update-dialog) .param-input input:disabled,
+:is(#app, #update-dialog) .param-input select:disabled,
+:is(#app, #update-dialog) .cloud-input:disabled,
+:is(#app, #update-dialog) .settings-input:disabled,
+:is(#app, #update-dialog) .settings-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: var(--c-overlay);
+}
+
+:is(#app, #update-dialog) .param-input select,
+:is(#app, #update-dialog) .settings-select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 38px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23838b9f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 14px 14px;
+  cursor: pointer;
+}
+:is(#app, #update-dialog) .param-input select option,
+:is(#app, #update-dialog) .settings-select option { background: var(--c-panel-2); color: var(--c-text); }
+
+:is(#app, #update-dialog) textarea.settings-input,
+:is(#app, #update-dialog) .memory-textarea {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 84px;
+  padding: 10px 14px;
+  border-radius: var(--ctl-r);
+  border: 1px solid var(--c-border);
+  background: var(--c-bg-deep);
+  color: var(--c-text-hi);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.55;
+  resize: vertical;
+  box-shadow: 0 1px 2px rgba(var(--shadow-color), 0.08);
+  transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+:is(#app, #update-dialog) textarea.settings-input:hover,
+:is(#app, #update-dialog) .memory-textarea:hover { border-color: var(--c-border-hi); }
+:is(#app, #update-dialog) textarea.settings-input:focus,
+:is(#app, #update-dialog) .memory-textarea:focus {
+  outline: none;
+  border-color: rgba(var(--c-accent-rgb), 0.68);
+  box-shadow: 0 0 0 4px rgba(var(--c-accent-rgb), 0.14);
+}
+
+:is(#app, #update-dialog) .skills-search-field .skills-search { padding-left: 38px; }
+:is(#app, #update-dialog) #wxbot-code-input {
+  display: block;
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  margin: 0 0 16px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 4px;
+  text-align: center;
+}
+:is(#app, #update-dialog) .input-textarea {
+  padding: 14px 18px 8px;
+  background: transparent;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--c-text-hi);
+  font-family: var(--font-sans);
+}
+
+:is(#app, #update-dialog) .model-tabs,
+:is(#app, #update-dialog) .skills-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--c-track);
+  border: 1px solid var(--c-border-soft);
+  border-radius: 14px;
+  box-shadow: none;
+}
+:is(#app, #update-dialog) .model-tab,
+:is(#app, #update-dialog) .skills-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--c-text-3);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.005em;
+  box-shadow: none;
+}
+:is(#app, #update-dialog) .model-tab:hover,
+:is(#app, #update-dialog) .skills-tab:hover { color: var(--c-text-hi); }
+:is(#app, #update-dialog) .model-tab.active,
+:is(#app, #update-dialog) .skills-tab.active {
+  background: var(--c-track-active);
+  color: var(--c-text-hi);
+  font-weight: 600;
+  box-shadow: 0 2px 8px -3px rgba(var(--shadow-color), 0.45), inset 0 0 0 1px var(--c-border-soft);
+}
+
+:is(#app, #update-dialog) .tools-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 8px 10px 6px;
+  padding: 3px;
+  background: var(--c-track);
+  border: 1px solid var(--c-border-soft);
+  border-radius: 12px;
+}
+:is(#app, #update-dialog) .tools-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--c-text-3);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1;
+  box-shadow: none;
+}
+:is(#app, #update-dialog) .tools-tab:hover { color: var(--c-text-hi); }
+:is(#app, #update-dialog) .tools-tab.active {
+  background: var(--c-track-active);
+  color: var(--c-text-hi);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--c-border-soft);
+}
+
+:is(#app, #update-dialog) .settings-close,
+:is(#app, #update-dialog) .cloud-dialog-close,
+:is(#app, #update-dialog) .agent-outline-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-btn);
+  height: var(--icon-btn);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--icon-btn-r);
+  background: transparent;
+  color: var(--c-text-3);
+  line-height: 1;
+  flex-shrink: 0;
+}
+:is(#app, #update-dialog) .settings-close:hover,
+:is(#app, #update-dialog) .cloud-dialog-close:hover,
+:is(#app, #update-dialog) .agent-outline-close:hover {
+  background: var(--c-overlay);
+  border-color: var(--c-border-soft);
+  color: var(--c-text-hi);
+}
+
+:is(#app, #update-dialog) .conv-action-btn,
+:is(#app, #update-dialog) .memory-action,
+:is(#app, #update-dialog) .msg-round-undo,
+:is(#app, #update-dialog) .workdir-dropdown-del,
+:is(#app, #update-dialog) .skill-dropdown-refresh,
+:is(#app, #update-dialog) .tool-edit-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-btn-sm);
+  height: var(--icon-btn-sm);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--icon-btn-r-sm);
+  background: transparent;
+  color: var(--c-text-3);
+  line-height: 1;
+  flex-shrink: 0;
+}
+:is(#app, #update-dialog) .conv-action-btn:hover,
+:is(#app, #update-dialog) .memory-action:hover,
+:is(#app, #update-dialog) .msg-round-undo:hover,
+:is(#app, #update-dialog) .workdir-dropdown-del:hover,
+:is(#app, #update-dialog) .skill-dropdown-refresh:hover,
+:is(#app, #update-dialog) .tool-edit-hint:hover {
+  background: var(--c-overlay);
+  color: var(--c-text-hi);
+}
+:is(#app, #update-dialog) .conv-action-btn.delete:hover,
+:is(#app, #update-dialog) .memory-action.del:hover,
+:is(#app, #update-dialog) .workdir-dropdown-del:hover {
+  background: rgba(var(--c-danger-rgb), 0.1);
+  color: var(--c-danger);
+}
+:is(#app, #update-dialog) .attach-preview-item .attach-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-btn-micro);
+  height: var(--icon-btn-micro);
+  padding: 0;
+  border-radius: var(--icon-btn-r-micro);
+  line-height: 1;
+}
+:is(#app, #update-dialog) .scroll-bottom-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 12px;
+}
+:is(#app, #update-dialog) .agent-outline-fab {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+:is(#app, #update-dialog) .agent-outline-panel { border-radius: 20px; }
+:is(#app, #update-dialog) .agent-outline-panel .agent-outline-header { border-radius: 19px 19px 0 0; }
+
+:is(#app, #update-dialog) .model-current,
+:is(#app, #update-dialog) .toolbar-wx-btn,
+:is(#app, #update-dialog) .toolbar-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--c-text-2);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+}
+:is(#app, #update-dialog) .model-current:hover,
+:is(#app, #update-dialog) .toolbar-wx-btn:hover,
+:is(#app, #update-dialog) .toolbar-compact-btn:hover:not(:disabled) {
+  background: var(--c-overlay);
+  color: var(--c-text-hi);
+}
+:is(#app, #update-dialog) .toolbar-wx-btn.on,
+:is(#app, #update-dialog) .toolbar-compact-btn.compacting,
+:is(#app, #update-dialog) .toolbar-skill-btn.has-skill,
+:is(#app, #update-dialog) .toolbar-decision-mode-btn.on {
+  background: rgba(var(--c-accent-rgb), 0.14);
+  color: var(--c-accent);
+  border-color: rgba(var(--c-accent-rgb), 0.28);
+}
+:is(#app, #update-dialog) .toolbar-wx-btn.on:hover { background: rgba(var(--c-accent-rgb), 0.2); color: var(--c-accent); }
+
+:is(#app, #update-dialog) .toolbar-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--c-text-3);
+}
+:is(#app, #update-dialog) .toolbar-attach-btn:hover { background: var(--c-overlay); color: var(--c-text-hi); }
+:is(#app, #update-dialog) .toolbar-send-btn,
+:is(#app, #update-dialog) .toolbar-stop-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+:is(#app, #update-dialog) .toolbar-stop-btn { border: 1px solid rgba(var(--c-danger-rgb), 0.28); background: rgba(var(--c-danger-rgb), 0.08); color: var(--c-danger); }
+:is(#app, #update-dialog) .toolbar-stop-btn:hover { background: rgba(var(--c-danger-rgb), 0.14); border-color: rgba(var(--c-danger-rgb), 0.5); color: var(--c-danger); }
+
+:is(#app, #update-dialog) .conv-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--c-text-3);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+:is(#app, #update-dialog) .conv-clear-btn:hover:not(:disabled) { background: rgba(var(--c-danger-rgb), 0.1); color: var(--c-danger); }
+:is(#app, #update-dialog) .tools-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--c-text-3);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+:is(#app, #update-dialog) .tools-add-btn:hover { background: var(--c-overlay); color: var(--c-text-hi); }
+
+:is(#app, #update-dialog) .model-card,
+:is(#app, #update-dialog) .skill-card,
+:is(#app, #update-dialog) .cloud-provider-card {
+  border-radius: var(--r-lg);
+  border: 1px solid var(--c-card-border);
+  padding: 22px;
+  gap: 12px;
+  background: radial-gradient(120% 100% at 0% 0%, rgba(var(--c-accent-rgb), 0.05), transparent 46%), var(--c-panel);
+  box-shadow: inset 0 1px 0 var(--c-border-soft), 0 22px 48px -36px rgba(var(--shadow-color), 0.7);
+}
+:is(#app, #update-dialog) .cloud-provider-card { margin-bottom: 14px; }
+:is(#app, #update-dialog) .model-card .card-progress { border-radius: 0 0 22px 22px; }
+:is(#app, #update-dialog) .skill-card-icon { width: 40px; height: 40px; border-radius: 12px; }
+:is(#app, #update-dialog) .theme-card { border-radius: var(--r-lg); padding: 12px; border-color: var(--c-card-border); }
+:is(#app, #update-dialog) .theme-card .theme-preview { border-radius: 12px; }
+:is(#app, #update-dialog) .cloud-provider-error { border-radius: 16px; }
+:is(#app, #update-dialog) .skills-detail-body,
+:is(#app, #update-dialog) .skills-location-row { border-radius: 14px; }
+
+:is(#app, #update-dialog) .card-actions {
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--c-border-soft);
+}
+:is(#app, #update-dialog) .skill-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  row-gap: 8px;
+  min-width: 0;
+}
+:is(#app, #update-dialog) .skill-status {
+  margin-right: auto;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+:is(#app, #update-dialog) .skill-card-actions .skill-btn { flex: 0 0 auto; white-space: nowrap; }
+:is(#app, #update-dialog) .cloud-card-actions { gap: 4px; }
+
+:is(#app, #update-dialog) .modal-box { padding: 28px; }
+:is(#app, #update-dialog) .confirm-dialog { padding: 28px; }
+:is(#app, #update-dialog) .confirm-dialog .confirm-title,
+:is(#app, #update-dialog) .modal-box h3,
+:is(#app, #update-dialog) .skills-dialog-title,
+:is(#app, #update-dialog) .cloud-dialog-title {
+  font-family: var(--font-display);
+  color: var(--c-text-hi);
+}
+:is(#app, #update-dialog) .confirm-dialog .confirm-title { font-size: 18px; font-weight: 650; letter-spacing: -0.018em; }
+:is(#app, #update-dialog) .confirm-dialog .confirm-message { font-size: 13.5px; line-height: 1.65; color: var(--c-text-2); }
+:is(#app, #update-dialog) .confirm-dialog .confirm-buttons { gap: 10px; }
+:is(#app, #update-dialog) .skills-dialog { padding: 26px 28px; }
+:is(#app, #update-dialog) .skills-dialog-title { font-size: 16.5px; font-weight: 650; letter-spacing: -0.015em; }
+:is(#app, #update-dialog) .cloud-dialog { width: 480px; border-radius: var(--r-xl); }
+:is(#app, #update-dialog) .cloud-dialog-header { padding: 20px 24px 16px; border-bottom: 1px solid var(--c-border-soft); }
+:is(#app, #update-dialog) .cloud-dialog-title { font-size: 16px; font-weight: 650; letter-spacing: -0.012em; }
+:is(#app, #update-dialog) .cloud-dialog-body { padding: 20px 24px 24px; gap: 12px; }
+:is(#app, #update-dialog) .modal-box h3 { font-size: 18px; font-weight: 650; letter-spacing: -0.018em; }
+:is(#app, #update-dialog) .settings-header { padding: 18px 22px; border-bottom: 1px solid var(--c-border-soft); }
+:is(#app, #update-dialog) .settings-title { font-family: var(--font-display); font-size: 16.5px; font-weight: 650; letter-spacing: -0.015em; color: var(--c-text-hi); }
+:is(#app, #update-dialog) .settings-body,
+:is(#app, #update-dialog) .agent-settings-body { padding: 20px 22px 22px; }
+:is(#app, #update-dialog) .agent-settings-section { border-radius: 16px; border-color: var(--c-border-soft); background: var(--c-bg-deep); }
+
+:is(#app, #update-dialog) .cloud-toast,
+:is(#app, #update-dialog) .skills-toast {
+  border-radius: 14px;
+  border: 1px solid var(--c-border-hi);
+  background: var(--c-glass);
+  color: var(--c-text-hi);
+  padding: 11px 18px;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 18px 44px -22px rgba(var(--shadow-color), 0.55);
+}
+:is(#app, #update-dialog) .skills-toast.error { border-color: rgba(var(--c-danger-rgb), 0.45); color: var(--c-danger); }
+
+:is(#app, #update-dialog) .model-dropdown,
+:is(#app, #update-dialog) .workdir-dropdown {
+  border-radius: 16px;
+  padding: 6px;
+  background: var(--c-panel-2);
+  border: 1px solid var(--c-border);
+  box-shadow: 0 22px 56px -20px rgba(var(--shadow-color), 0.6);
+}
+:is(#app, #update-dialog) .model-item,
+:is(#app, #update-dialog) .workdir-dropdown-item,
+:is(#app, #update-dialog) .skill-item {
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+:is(#app, #update-dialog) .skill-item { border-bottom: 1px solid var(--c-border-soft); }
+:is(#app, #update-dialog) .skill-item:last-child { border-bottom-color: transparent; }
+:is(#app, #update-dialog) .skill-dropdown-header { border-radius: 10px; }
+:is(#app, #update-dialog) .skill-badge,
+:is(#app, #update-dialog) .cloud-card-badge,
+:is(#app, #update-dialog) .feature-badge,
+:is(#app, #update-dialog) .model-item-cap { border-radius: 999px; padding: 2px 8px; font-size: 11px; }
+
+#view-root input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  border-radius: 6px;
+  border: 1.5px solid var(--c-border-hi);
+  background: var(--c-panel);
+}
+#view-root input[type="checkbox"]:hover { border-color: var(--c-accent-line); }
+#view-root input[type="checkbox"]:checked { background: var(--c-accent); border-color: var(--c-accent); }
+#view-root input[type="checkbox"]::before { width: 10px; height: 10px; background: var(--c-on-accent); }
+#app .agent-switch input[type="checkbox"] {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  opacity: 0;
+  cursor: pointer;
+}
+#app .agent-switch input[type="checkbox"]::before { display: none; }
+#agent-unavailable-banner { border-radius: 12px; }
+#agent-unavailable-banner button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-family: var(--font-sans);
+  font-weight: 550;
+  line-height: 1;
+  transition: background-color 0.16s var(--ease), border-color 0.16s var(--ease);
+}
+:is(#app, #update-dialog) .add-model-overlay .param-row > .param-label {
+  width: auto;
+  padding-top: 0;
+  flex-shrink: 0;
+}
+:is(#app, #update-dialog) .add-model-overlay .settings-body { padding: 20px 22px 22px; }
+
+:is(#app, #update-dialog) .add-model-overlay .param-row { align-items: stretch; }
 
   </style>
 
@@ -2524,7 +3350,7 @@
             <button class="update-btn-secondary" onclick="onSystemUpdateDismiss()">${t("稍后再说")}</button>
           </div>
           <div class="update-buttons" style="margin-top:10px;">
-            <button class="update-btn-secondary" style="font-size:12px;padding:6px 18px;" onclick="onAppUpdateSkipVersion()">${t("跳过此版本")}</button>
+            <button class="update-btn-secondary" onclick="onAppUpdateSkipVersion()">${t("跳过此版本")}</button>
           </div>`, "app-update");
         return;
       }
