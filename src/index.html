@@ -579,23 +579,23 @@
     <div id="view-root"></div>
     <div id="hardware-bar">
       <div id="home-btn" onclick="navigateTo('/list')">
-        <span class="btn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg></span>
+        <span class="btn-icon"><svg class="adm-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.6 12 3.7l8.5 6.9"/><path d="M5.4 9.6v9.7a1 1 0 0 0 1 1h3.9v-5.6h3.4v5.6h3.9a1 1 0 0 0 1-1V9.6"/></svg></span>
         <span class="btn-text" data-i18n="首页">首页</span>
       </div>
       <div id="settings-btn" onclick="navigateTo('/settings')">
-        <span class="btn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h7M15 18h5"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="13" cy="18" r="2"/></svg></span>
+        <span class="btn-icon"><svg class="adm-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5h8.5M17 6.5h3M4 12h3M11.5 12h8.5M4 17.5h7M15.5 17.5h4.5"/><circle cx="14.8" cy="6.5" r="2.1"/><circle cx="9.3" cy="12" r="2.1"/><circle cx="13.3" cy="17.5" r="2.1"/></svg></span>
         <span class="btn-text" data-i18n="设置">设置</span>
       </div>
       <div id="agent-btn" onclick="goAgent()">
-        <span class="btn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 8V5M9.5 5h5"/><path d="M9 13.5v2M15 13.5v2"/><path d="M9.8 17.4h4.4"/></svg></span>
+        <span class="btn-icon"><svg class="adm-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="4.2"/><path d="M12 8V5.2"/><path d="M9.6 5h4.8"/><path d="M9 13.4v1.8M15 13.4v1.8"/><path d="M9.8 17.2h4.4"/></svg></span>
         <span class="btn-text" data-i18n="Agent">Agent</span>
       </div>
       <div id="cloud-btn" onclick="navigateTo('/cloud')">
-        <span class="btn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.55-8.97 6 6 0 0 1 11.4 1.24A4.25 4.25 0 0 1 17.25 18H7z"/></svg></span>
+        <span class="btn-icon"><svg class="adm-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.2a4.4 4.4 0 0 1-.55-8.77 6 6 0 0 1 11.4 1.24A4.15 4.15 0 0 1 17.25 18.2H7z"/></svg></span>
         <span class="btn-text" data-i18n="云端模型">云端模型</span>
       </div>
       <div id="skills-btn" onclick="navigateTo('/skills')">
-        <span class="btn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="3" width="7" height="7" rx="1.6"/><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/></svg></span>
+        <span class="btn-icon"><svg class="adm-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="3" width="7" height="7" rx="1.8"/><path d="M10 21V8.4a1 1 0 0 0-1-1H4.6a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-5.1a1 1 0 0 0-1-1H3.6"/></svg></span>
         <span class="btn-text" data-i18n="技能管理">技能管理</span>
       </div>
       <div id="hw-items">
@@ -2115,11 +2115,75 @@
 }
 #settings-content { padding: 34px 44px 60px 40px; }
 
+.adm-icon { display: block; flex-shrink: 0; }
+.workspace-icon, .reasoning-icon, .compact-icon, .toolbar-skill-icon, .wx-icon, .decision-mode-icon, .dropdown-arrow, .skill-card-icon, .attach-file-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.workspace-arrow { margin-left: auto; color: var(--c-text-4); }
+.dropdown-arrow { width: 14px; height: 14px; color: var(--c-text-4); }
+.dropdown-arrow .adm-icon { width: 12px; height: 12px; }
+.skill-card-icon { display: inline-flex; align-items: center; justify-content: center; color: var(--c-accent); }
+.decision-card-title { display: inline-flex; align-items: center; gap: 6px; }
+.decision-card-title .adm-icon { color: var(--c-accent); }
+.todos-panel-toggle, .memory-collapse-arrow, .msg-round-chevron { display: inline-flex; align-items: center; justify-content: center; }
+.todo-item-icon { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 18px; }
+.todo-item.pending .todo-item-icon { color: var(--c-text-4); }
+.todo-item.in_progress .todo-item-icon { color: var(--c-warning); }
+.conv-action-btn, .memory-action, .agent-outline-close, .settings-close, .cloud-dialog-close, .attach-preview-item .attach-remove, .workdir-dropdown-del, .tool-edit-hint, .msg-round-undo, .scroll-bottom-btn, .skill-dropdown-refresh, .skill-item-status { display: inline-flex; align-items: center; justify-content: center; }
+.conv-action-btn, .memory-action, .msg-round-undo { line-height: 1; padding: 0; }
+.tool-edit-hint { width: 16px; height: 16px; }
+.workdir-dropdown-del { width: 22px; height: 22px; padding: 0; }
+.msg-round-undo { width: 24px; height: 24px; }
+.attach-preview-item .attach-remove { padding: 0; line-height: 1; }
+.attach-preview-item .attach-remove .adm-icon { width: 10px; height: 10px; }
+.skill-dropdown-refresh { width: 24px; height: 24px; padding: 0; }
+.skill-item-status { width: 16px; height: 16px; }
+.agent-outline-close { width: 26px; height: 26px; padding: 0; }
+.cloud-dialog-close { width: 30px; height: 30px; padding: 0; }
+.agent-outline-empty-icon { display: flex; align-items: center; justify-content: center; color: var(--c-text-4); }
+.scroll-bottom-btn { padding: 0; }
+.workdir-default-mark { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--c-accent); flex-shrink: 0; }
+.back-btn, .new-chat-btn, .cloud-add-btn, .skills-upload-btn, .btn-add-cloud, .workdir-dropdown-item.add { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.tools-add-btn.show { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.new-chat-btn, .btn-add-cloud { width: 100%; }
+.back-btn, .new-chat-btn, .tools-add-btn, .cloud-add-btn, .skills-upload-btn, .btn-add-cloud { line-height: 1.25; }
+.skill-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.skills-search-field { position: relative; display: flex; align-items: center; flex: 1; max-width: 320px; }
+.skills-search-field > .adm-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--c-text-3); pointer-events: none; }
+.skills-search-field .skills-search { max-width: none; width: 100%; flex: 1; padding-left: 33px; margin: 0; }
+#update-badge { display: none; align-items: center; gap: 3px; vertical-align: middle; }
+#update-badge .adm-icon { display: inline-block; vertical-align: -2px; margin-right: 2px; }
+#update-dialog .update-icon,
+.update-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 16px;
+  border-radius: 20px;
+  color: var(--c-accent);
+  background: rgba(var(--c-accent-rgb), 0.12);
+  border: 1px solid var(--c-card-border);
+  box-shadow: inset 0 1px 0 var(--c-border-soft);
+}
+#update-dialog .update-icon svg,
+.update-icon svg { width: 32px; height: 32px; }
+#update-dialog .update-icon.ok,
+.update-icon.ok { color: #62d9a3; background: rgba(98, 217, 163, 0.12); }
+#update-dialog .update-icon.warn,
+.update-icon.warn { color: #f3bd6b; background: rgba(243, 189, 107, 0.12); }
+#update-dialog .update-icon.err,
+.update-icon.err { color: #ff8d8d; background: rgba(255, 141, 141, 0.12); }
+.inline-icon { display: inline-flex; vertical-align: -2px; margin-right: 6px; }
+.wxbot-dir { display: inline-flex; align-items: center; gap: 3px; vertical-align: -2px; }
+.wxbot-dir.warn { color: var(--c-warning); }
+.model-add-label { display: inline-flex; align-items: center; gap: 6px; }
+
   </style>
 
   <script type="module">
 
     import { escapeHtml as escHtml, formatBytes, sleep } from "./views/agent/utils.js";
+    import { icon } from "./views/icons.js";
     const invoke = window.__TAURI__?.core?.invoke || window.__TAURI_INTERNALS__?.invoke;
     const listen = window.__TAURI__?.event?.listen || window.__TAURI_INTERNALS__?.listen;
     window.__adm_invoke = invoke;
@@ -2310,7 +2374,7 @@
             pendingLlamacppResult = result;
             systemUpdateChangelogUrl = /^https?:\/\//i.test(String(result.changelog_url || "")) ? result.changelog_url : "";
             const html = `
-              <div class="update-icon">📥</div>
+              <div class="update-icon">${icon("download", 32)}</div>
               <div class="update-title">${t("发现新版本")}</div>
               <div class="update-desc">${t("有新版本可用，是否前往下载？")}</div>
               <div class="update-info-row">
@@ -2339,7 +2403,7 @@
 
         if (!silent) {
           showUpdateDialog(`
-            <div class="update-icon">✅</div>
+            <div class="update-icon ok">${icon("check-circle", 32)}</div>
             <div class="update-title">${t("已是最新版本")}</div>
             <div class="update-desc">${t("当前版本 v")}${result.current_version} ${t("已是最新")}</div>
             <div class="update-buttons" style="margin-top:16px;">
@@ -2355,7 +2419,7 @@
         }
         if (!silent) {
           showUpdateDialog(`
-            <div class="update-icon">❌</div>
+            <div class="update-icon err">${icon("x-circle", 32)}</div>
             <div class="update-title">${t("检查更新失败")}</div>
             <div class="update-desc">${e}</div>
             <div class="update-buttons" style="margin-top:16px;">
@@ -2368,7 +2432,7 @@
     function showVcRedistInstallDialog() {
       vcRedistMandatory = true;
       const html = `
-        <div class="update-icon">📦</div>
+        <div class="update-icon">${icon("package", 32)}</div>
         <div class="update-title">${t("需要安装 VC++ 运行库")}</div>
         <div class="update-desc">${t("检测到系统缺少 Visual C++ 2015-2022 运行库（VCRUNTIME140_1.DLL 等），这是运行 llama-server 的必要组件。")}</div>
         <div class="update-buttons" style="margin-top:16px;">
@@ -2380,7 +2444,7 @@
     function downloadVcRedist() {
       openUrl('https://aka.ms/vs/17/release/vc_redist.x64.exe');
       showUpdateDialog(`
-        <div class="update-icon">📋</div>
+        <div class="update-icon">${icon("clipboard-list", 32)}</div>
         <div class="update-title">${t("请完成安装")}</div>
         <div class="update-desc">${t("下载已开始，请运行安装程序完成 VC++ 运行库的安装，安装完成后点击下方按钮继续。")}</div>
         <div class="update-buttons" style="margin-top:16px;">
@@ -2393,7 +2457,7 @@
 
       if (await vcRedistMissing()) {
         showUpdateDialog(`
-          <div class="update-icon">⚠️</div>
+          <div class="update-icon warn">${icon("alert-triangle", 32)}</div>
           <div class="update-title">${t("仍未检测到 VC++ 运行库")}</div>
           <div class="update-desc">${t("未检测到 VCRUNTIME140_1.DLL，请确认安装程序已完整运行完成（必要时重启电脑）后再试。")}</div>
           <div class="update-buttons" style="margin-top:16px;">
@@ -2450,7 +2514,7 @@
       if (appUpdate.status === "ready") {
         appUpdate.prompted = true;
         showUpdateDialog(`
-          <div class="update-icon">🚀</div>
+          <div class="update-icon">${icon("rocket", 32)}</div>
           <div class="update-title">${t("新版本已下载完成")}</div>
           <div class="update-desc">${t("新版本安装包已在后台下载完成，是否立即升级？升级会自动启动安装包并关闭当前软件。")}</div>
           ${versionRow}
@@ -2472,7 +2536,7 @@
           ? `<button class="update-btn-secondary" onclick="onAppUpdateReveal()">${t("打开安装包所在目录")}</button>`
           : "";
         showUpdateDialog(`
-          <div class="update-icon">❌</div>
+          <div class="update-icon err">${icon("x-circle", 32)}</div>
           <div class="update-title">${escHtml(appUpdate.errorTitle || t("下载更新失败"))}</div>
           <div class="update-desc" style="white-space:pre-wrap;text-align:left;word-break:break-all;">${escHtml(appUpdate.error || "")}</div>
           ${versionRow}
@@ -2486,7 +2550,7 @@
 
 
       showUpdateDialog(`
-        <div class="update-icon">📥</div>
+        <div class="update-icon">${icon("download", 32)}</div>
         <div class="update-title">${t("发现新版本")}</div>
         <div class="update-desc">${t("正在后台下载新版本，下载完成后会提示您升级。")}</div>
         ${versionRow}
@@ -2575,7 +2639,7 @@
       appUpdate.errorTitle = "";
       llamacppIsMandatory = true;
       showUpdateDialog(`
-        <div class="update-icon">⚙️</div>
+        <div class="update-icon">${icon("loader", 32)}</div>
         <div class="update-title">${t(isDeb ? "正在安装新版本" : "正在启动安装程序")}</div>
         <div class="update-desc">${t(isDeb ? "请在系统授权弹窗中输入密码；安装完成后 ADM 会自动关闭。" : "ADM 即将关闭并完成升级，请按安装程序提示操作。")}</div>
         <div class="llamacpp-status-text">${t("请稍候...")}</div>`, "app-update");
@@ -2682,7 +2746,7 @@
 
         llamacppIsMandatory = false;
         showUpdateDialog(`
-          <div class="update-icon">⚠️</div>
+          <div class="update-icon warn">${icon("alert-triangle", 32)}</div>
           <div class="update-title">${t("无法获取下载地址")}</div>
           <div class="update-desc">${t("当前系统未获取到可用的 llama.cpp 下载地址：可能未检测到支持的 NVIDIA/AMD/Intel 显卡，或本平台暂未适配（可继续使用远程模型）。")}</div>
           <div class="update-buttons" style="margin-top:16px;"><button class="update-btn-secondary" onclick="hideUpdateDialog()">${t("关闭")}</button></div>`);
@@ -2705,11 +2769,11 @@
         console.warn("[index] llama.cpp 运行库检测失败:", e);
       }
       const warningHtml = runtimeWarning
-        ? `<div class="update-desc" style="color:#d98a00;margin-top:10px;">⚠️ ${escHtml(runtimeWarning)}</div>`
+        ? `<div class="update-desc" style="color:#d98a00;margin-top:10px;"><span class="inline-icon">${icon("alert-triangle", 14)}</span>${escHtml(runtimeWarning)}</div>`
         : "";
 
       const html = `
-        <div class="update-icon">🔧</div>
+        <div class="update-icon">${icon("wrench", 32)}</div>
         <div class="update-title">${isNotInstalled ? t("需要安装 LLamaCPP") : t("LLamaCPP 需要更新")}</div>
         <div class="update-desc">${isNotInstalled ? t("首次使用需要安装 LLamaCPP 运行库") : t("检测到 LLamaCPP 运行库需要更新")}</div>
         <div class="update-info-row">
@@ -2761,7 +2825,7 @@
     async function reinstallLlamacpp() {
       llamacppIsMandatory = true;
       showUpdateDialog(`
-        <div class="update-icon">🔧</div>
+        <div class="update-icon">${icon("wrench", 32)}</div>
         <div class="update-title">${t("正在重新安装 LLamaCPP")}</div>
         <div class="update-desc">${t("将删除现有文件并重新下载安装包，请勿关闭软件")}</div>
         <div class="llamacpp-progress-bar"><div class="llamacpp-progress-fill" id="llamacpp-progress-fill" style="width: 0%"></div></div>

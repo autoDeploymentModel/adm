@@ -15,7 +15,7 @@
 - **版面微调**：Agent 左侧栏与设置页左侧导航从贴边通栏改为内缩的浮动圆角卡片（24px 圆角 + 细线 + 投影），聊天头部与底栏共用磨砂玻璃；云端模型弹窗收紧留白（空提示隐藏、操作栏分隔线 + 右对齐）；模型卡保持 1440px 宽度下 4 列网格不变。
 - **字体**：标题用 `--font-display`，正文 `--font-sans`（Inter / Segoe UI Variable / PingFang SC …），代码与硬件数值用 `--font-mono` 且 `font-variant-numeric: tabular-nums`（数字不跳动）。
 - **动效**：只做 150–250ms 的悬浮 / 展开 / 切换过渡，缓动统一 `--ease`；`@media (prefers-reduced-motion: reduce)` 下关闭动画与过渡。
-- **图标**：壳层导航、技能图标、Agent 工具栏 / 侧栏 / 附件与思考图标一律内联 SVG 线性图标（`viewBox="0 0 24 24"`，`fill="none"`，`stroke="currentColor"`，`stroke-width="1.7"`，14–16px），不再用 emoji 充当功能图标；动态生成的标题与结果文案也不再带 emoji 前缀，工具错误 / 成功颜色改用 `var(--c-danger)` / `var(--c-success)`。
+- **图标**：全应用统一使用「星夜图标系统 / Astral Icons」（`src/views/icons.js`，46 枚自绘线性图标）：`viewBox="0 0 24 24"`、`fill="none"`、`stroke="currentColor"`、`stroke-width="1.7"`、`stroke-linecap="round"`、`stroke-linejoin="round"`，尺寸随场景在 11–32px 间取值。壳层导航、更新弹窗、设置、云端、技能、Agent 全部图标（含关闭 / 下拉 / 加减 / 勾选 / 方向 / 状态 / 工具等）均由该图标库渲染，不使用 emoji、Unicode 符号字形或散落的内联 SVG 充当功能图标；图标继承 `currentColor`，随七套主题自动换色。
 
 ## 分层结构（为什么这样写）
 
@@ -64,7 +64,7 @@
 
 ## 皮肤层覆盖范围（`<style id="adm-skin">`）
 
-- **壳层**：`#app` 环境光背景、`#hardware-bar` 贴边磨砂玻璃底栏 + 导航分段（激活态淡主色底 + 主色字）、HTTP 状态点、更新弹窗、`#view-progress` 加载条、`#agent-unavailable-banner`。
+- **壳层**：`#app` 环境光背景、`#hardware-bar` 贴边磨砂玻璃底栏 + 导航分段（激活态淡主色底 + 主色字）、HTTP 状态点、更新弹窗（64px 圆角图标徽章 + 成功 / 警告 / 错误色语义）、`#view-progress` 加载条、`#agent-unavailable-banner`。
 - **模型列表**：14px 圆角分段式类型 TAB（底槽 + 抬升滑块）、24px 圆角模型卡片（极淡主色径向罩层 + 内顶高光 + 大扩散投影，运行中主色描边 + 主色淡罩）、胶囊状态 / 能力徽章、按钮体系（11px 圆角；启动为纯色主按钮带柔和主色投影，删除为无边框幽灵按钮）、进度条、确认弹窗。
 - **设置**：顶部返回栏（内联填充式返回按钮）、左侧浮动圆角导航卡（210px + 24px 圆角 + 投影，激活项淡主色底 + 主色字 + 内描边）、各面板（26px 标题 / 34px 组间距 / 12px 圆角 42px 高输入框）、自定义复选框（16px 圆角方框 + `--c-on-accent` 勾选）、20px 圆角主题卡（4 色 swatch、激活主色描边 + 4px 柔光环）、保存按钮、确认弹窗、关于页。
 - **技能**：分段 TAB、12px 圆角搜索框与上传按钮、24px 圆角卡片（40px 圆角图标块 + 胶囊徽章 + 11px 圆角按钮）、安装 / 卸载对话框。
@@ -75,9 +75,20 @@
 ## 视图侧为配合新风格做的最小改动
 
 - `src/views/agent/utils.js`：Markdown 代码块改 10px 圆角 + `--font-mono`；行内代码由深色硬编码底改为 `rgba(128,128,128,0.2)` + `color: inherit`。
-- `src/views/skills.js`：去掉技能页标题与上传 / 安装 / 卸载弹窗的 emoji；技能卡片的 `skill-card-icon` 由 `🧩` 换为内联 SVG blocks 图标，并交给皮肤层染成 34×34 圆角主色方块。
+- `src/views/skills.js`：搜索框增加图标前缀，上传按钮与技能卡片图标统一调用 `icons.js`（搜索 `search` / 上传 `upload` / 卡片 `blocks` / 已安装 `check`），并交给皮肤层染成 40×40 圆角主色方块。
 - `src/views/settings.js` 与 `src/i18n.js`：主题说明文案改为「同一套『星夜』设计语言下的七种色调」，主题名换新。
-- `src/views/agent/template.js`、`ui.js`、`render.js`、`decision_mode.js`、`model.js`、`skill_selector.js`、`attach.js`、`session.js`：工具栏 / 侧栏 / 附件 / 思考 / 空态 / 权限提示等处的 emoji 改为内联 SVG 线性图标；工具调用与结果标题去掉 `🔧` / `✅` / `❌` / `📎` / `💭` 前缀，成功 / 失败文字颜色改用 `var(--c-success)` / `var(--c-danger)`；本地 / 云端模型与支持图片的标记改为纯文字标签；会话列表的星标改为 CSS 小圆点。
+- `src/views/icons.js`（新增）：星夜图标系统唯一来源，导出 `icon(name, size)` 与 `ICON_NAMES`；`icon()` 输出带 `.adm-icon` / `.adm-icon-{name}` class 的统一内联 SVG（24×24 网格、1.7px 圆角描边、`currentColor`、`aria-hidden="true"`）。
+- `src/views/agent/template.js`、`ui.js`、`render.js`、`session.js`、`memory.js`、`tools.js`、`workspace.js`、`decision_mode.js`、`model.js`、`skill_selector.js`、`attach.js`：工具栏 / 侧栏 / 附件 / 思考 / 空态 / 权限提示 / 会话操作 / 项目记忆 / 工作目录 / 决策卡等全部改为调用 `icon()`（如 `plus`、`x`、`chevron-down`、`rotate-ccw`、`diamond`、`split`、`trending-up`、`edit`、`check`、`circle-dot`、`circle`、`refresh`、`search` 等）；工具调用与结果标题去掉符号前缀，成功 / 失败文字颜色改用 `var(--c-success)` / `var(--c-danger)`；本地 / 云端模型与支持图片的标记改为纯文字标签；会话列表的星标、选中项圆点改为 CSS 小圆点。
+- `src/views/settings.js`、`cloud_models.js`、`skills.js`、`index.html`：返回 / 添加 / 搜索 / 上传 / 关闭 / 选中勾等图标改为 `icon()`；`index.html` 头部静态壳层导航直接内嵌图标库同源路径（避免首屏闪烁），更新弹窗全部 emoji（下载 / 最新 / 失败 / 安装包 / 清单 / 警告 / 完成 / 安装 / 修复）换为统一图标徽章；`i18n.js` 清理带 emoji 的旧文案键（`最新` / `收` / `发` / `取消排队` 改为纯文字 + 图标）。
+
+## 图标系统（Astral Icons）
+
+- **唯一来源**：`src/views/icons.js` 的 `ICONS` 字典按名称保存路径片段；视图、弹窗、模板必须通过 `icon(name, size)` 取图标，不直接手写 `<svg>`，也不使用 emoji / Unicode 符号字形。
+- **统一规格**：`viewBox="0 0 24 24"`、`fill="none"`、`stroke="currentColor"`、`stroke-width="1.7"`、`stroke-linecap="round"`、`stroke-linejoin="round"`；2px 关键线、圆角端点、几何中心对齐 24 网格；输出根节点自带 `class="adm-icon adm-icon-{name}"` 与 `aria-hidden="true"`，默认 `size=16`。
+- **尺寸梯度**：行内 / 徽章 11–14px（按钮、下拉箭头、移除、勾选、工作目录标记）、导航 / 卡片 15–18px（底栏、工具栏、技能卡、空态）、弹窗主图标 22–32px（更新弹窗徽章 32px，外框 64px 圆角 20px + 主色 12% 透明底）。
+- **颜色语义**：默认继承 `currentColor`（按钮 / 标题 / 工具栏）；更新弹窗图标徽章支持 `.ok`（成功绿）、`.warn`（警告琥珀）、`.err`（失败红）三档语义色，均用固定可读色 + 12% 透明底。
+- **静态壳层**：`index.html` 的 5 个底栏导航图标位于模块脚本之前，直接内嵌与 `icons.js` 完全一致的路径、class 与 1.7 描边；改图标形状时两处同步（其余所有图标都走 `icon()`，无需改 HTML）。
+- **新增图标**：在 `ICONS` 中按 kebab-case 命名追加（如 `chevron-right`、`rotate-ccw`），保持上述网格与线宽；同时更新本文件与图标总览截图。图标名清单可直接读 `ICON_NAMES`。
 
 ## 维护约定
 

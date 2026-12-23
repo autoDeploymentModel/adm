@@ -6,6 +6,7 @@ import { escapeHtml, formatTokens, slugifyModelId, getRequestReasoningEffort, mo
 import { reportError, showWarning, updateContextUsage } from "./ui.js";
 import { log } from "./log.js";
 import { patchSettings } from "../../settings.js";
+import { icon } from "../icons.js";
 
 
 
@@ -353,7 +354,7 @@ export function updateModelDropdown() {
   var addItem = document.createElement("div");
   addItem.className = "model-item model-add";
   addItem.id = "agent-model-add-cloud";
-  addItem.innerHTML = '<span class="model-item-name">+ ' + _t("添加云端模型") + '</span>';
+  addItem.innerHTML = '<span class="model-item-name model-add-label">' + icon("plus", 14) + '<span>' + _t("添加云端模型") + '</span></span>';
   addItem.addEventListener("click", function() {
     if (addCloudModelHandler) addCloudModelHandler();
   });

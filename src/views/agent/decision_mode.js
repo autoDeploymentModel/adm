@@ -1,6 +1,7 @@
 import { t as _t } from "../../i18n.js";
 import { S } from "./store.js";
 import { patchSettings } from "../../settings.js";
+import { icon } from "../icons.js";
 
 
 
@@ -379,8 +380,10 @@ function buildDecisionCard(decision) {
   var header = document.createElement("div");
   header.className = "decision-card-header";
   var title = document.createElement("span");
-  title.textContent = decision.type === "choice" ? "◇ Choice"
-    : decision.type === "bool" ? "⇄ Bool" : "↗ Score";
+  title.className = "decision-card-title";
+  title.innerHTML = (decision.type === "choice" ? icon("diamond", 14)
+    : decision.type === "bool" ? icon("split", 14) : icon("trending-up", 14)) +
+    "<span>" + (decision.type === "choice" ? "Choice" : decision.type === "bool" ? "Bool" : "Score") + "</span>";
   var badge = document.createElement("span");
   badge.className = "decision-badge";
   badge.textContent = decision.type === "bool" ? (decision.value ? _t("成立") : _t("不成立")) : _t("决策建议");

@@ -10,6 +10,7 @@
 
 import { t as _t } from "../../i18n.js";
 import { S, invoke } from "./store.js";
+import { icon as iconSvg } from "../icons.js";
 import { api } from "./api.js";
 import { escapeHtml } from "./utils.js";
 import { showError, showInfo, reportError } from "./ui.js";
@@ -198,7 +199,7 @@ export function renderSkillDropdown() {
   var header = document.createElement("div");
   header.className = "skill-dropdown-header";
   header.innerHTML = '<span>' + _t("选择技能") + '</span>' +
-    '<button class="skill-dropdown-refresh' + (loadingSkills ? " loading" : "") + '" id="agent-skill-refresh" title="' + _t("刷新技能列表") + '">' + (loadingSkills ? "↻" : "⟳") + '</button>';
+    '<button class="skill-dropdown-refresh' + (loadingSkills ? " loading" : "") + '" id="agent-skill-refresh" title="' + _t("刷新技能列表") + '">' + iconSvg("refresh", 13) + '</button>';
   dropdown.appendChild(header);
 
   if (loadingSkills) {
@@ -213,7 +214,7 @@ export function renderSkillDropdown() {
     var emptyEl = document.createElement("div");
     emptyEl.className = "skill-dropdown-empty";
     emptyEl.innerHTML =
-      '<div class="skill-dropdown-empty-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="3" width="7" height="7" rx="1.6"/><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/></svg></div>' +
+      '<div class="skill-dropdown-empty-icon">' + iconSvg("blocks", 22) + '</div>' +
       '<div>' + _t("暂无可用技能") + '</div>' +
       '<div style="margin-top:6px;font-size:11px;">' + _t("请到「技能管理」安装用户/项目技能，或刷新重试") + '</div>';
     dropdown.appendChild(emptyEl);
@@ -235,7 +236,7 @@ export function renderSkillDropdown() {
       '<div class="skill-item-top">' +
         '<span class="skill-item-name">' + escapeHtml(displayName) + '</span>' +
         '<span class="skill-item-source ' + (source === "project" ? "project" : "global") + '">' + escapeHtml(sourceLabel) + '</span>' +
-        (isAttached ? '<span class="skill-item-status" title="' + _t("已加入待发送列表") + '">✓</span>' : '') +
+        (isAttached ? '<span class="skill-item-status" title="' + _t("已加入待发送列表") + '">' + iconSvg("check", 12) + '</span>' : '') +
       '</div>' +
       (desc ? '<div class="skill-item-desc">' + escapeHtml(desc) + '</div>' : '');
     item.title = desc || displayName;
@@ -359,7 +360,7 @@ function renderAttachPreviewPublic() {
     } else {
       var icon = document.createElement("span");
       icon.className = "attach-file-icon";
-      icon.innerHTML = f._skill ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="3" width="7" height="7" rx="1.6"/><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/></svg>' : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+      icon.innerHTML = f._skill ? iconSvg("blocks", 14) : iconSvg("file-text", 14);
       item.appendChild(icon);
     }
     var name = document.createElement("span");
@@ -368,7 +369,7 @@ function renderAttachPreviewPublic() {
     item.appendChild(name);
     var removeBtn = document.createElement("button");
     removeBtn.className = "attach-remove";
-    removeBtn.textContent = "✕";
+    removeBtn.innerHTML = iconSvg("x", 11);
     removeBtn.addEventListener("click", function() {
       S.pendingFiles.splice(idx, 1);
       renderAttachPreviewPublic();

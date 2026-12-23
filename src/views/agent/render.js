@@ -4,6 +4,7 @@ import { S, store } from "./store.js";
 import { renderMarkdown, formatTime, splitSystemInfo, isFullyAtBottom } from "./utils.js";
 import { updateScrollBottomBtn, reportError, updateSessionStats } from "./ui.js";
 import { scheduleMessageOutline } from "./session.js";
+import { icon as iconSvg } from "../icons.js";
 import { undoToRound, syncRoundUndoState } from "./undo.js";
 import { log } from "./log.js";
 import { appendDecisionCard, appendDecisionResult, buildDecisionRawBlock, decisionFromPart, decisionReplayFromText, getActiveDecisionMode, hasDecisionSyntax, parseDecisionResult, stripDecisionControlText, stripDecisionRequestText } from "./decision_mode.js";
@@ -415,7 +416,7 @@ export function renderMessages() {
 
 
     if (!area.querySelector(".empty-state")) {
-      area.innerHTML = '<div class="empty-state"><span class="empty-state-icon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span><span class="empty-state-text">' + _t("开始一个新的对话") + '</span></div>';
+      area.innerHTML = '<div class="empty-state"><span class="empty-state-icon">' + iconSvg("sparkles", 26) + '</span><span class="empty-state-text">' + _t("开始一个新的对话") + '</span></div>';
     }
     syncWorkingIndicator(area);
     updateScrollBottomBtn();
@@ -694,7 +695,7 @@ function buildRoundNode(round) {
   header.className = "msg-round-header";
   var chevron = document.createElement("span");
   chevron.className = "msg-round-chevron";
-  chevron.textContent = "▸";
+  chevron.innerHTML = iconSvg("chevron-right", 12);
   var title = document.createElement("span");
   title.className = "msg-round-title";
   header.appendChild(chevron);
@@ -708,7 +709,7 @@ function buildRoundNode(round) {
     var undoBtn = document.createElement("button");
     undoBtn.type = "button";
     undoBtn.className = "msg-round-undo";
-    undoBtn.textContent = "↶";
+    undoBtn.innerHTML = iconSvg("rotate-ccw", 13);
     undoBtn.title = _t("撤销这一轮对话");
     undoBtn.addEventListener("click", function(e) {
       e.stopPropagation();
@@ -1619,12 +1620,12 @@ export function renderTodos(todos) {
   listEl.innerHTML = "";
   todos.forEach(function(t) {
     var status = t.status === "completed" || t.status === "in_progress" ? t.status : "pending";
-    var icon = status === "completed" ? "✓" : (status === "in_progress" ? "●" : "○");
+    var statusIcon = status === "completed" ? iconSvg("check", 13) : (status === "in_progress" ? iconSvg("circle-dot", 13) : iconSvg("circle", 12));
 
     var text = status === "in_progress" && t.active_form ? t.active_form : (t.content || "");
     var item = document.createElement("div");
     item.className = "todo-item " + status;
-    item.innerHTML = '<span class="todo-item-icon">' + icon + '</span><span class="todo-item-text"></span>';
+    item.innerHTML = '<span class="todo-item-icon">' + statusIcon + '</span><span class="todo-item-text"></span>';
     item.querySelector(".todo-item-text").textContent = text;
     listEl.appendChild(item);
   });

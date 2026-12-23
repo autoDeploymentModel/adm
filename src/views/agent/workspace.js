@@ -4,6 +4,7 @@ import { S, invoke, store } from "./store.js";
 import { api } from "./api.js";
 import { updateContextUsage, exitManualScrollMode, clearErrorNotices, reportError, clearSendSafetyTimer, updateStatusBar, updateSendButton, showConfirm, showInitProgress, hideInitProgress } from "./ui.js";
 import { log } from "./log.js";
+import { icon } from "../icons.js";
 import { renderMessages, renderTodos } from "./render.js";
 import { loadConversations, renderConversationList, syncWxFollowSession } from "./session.js";
 import { loadTools } from "./tools.js";
@@ -267,10 +268,15 @@ async function renderWorkDirDropdown() {
   dirs.forEach(function(d) {
     var item = document.createElement("div");
     item.className = "workdir-dropdown-item" + (d.is_default ? " active" : "");
-    var marker = d.is_default ? "▸ " : "  ";
+    if (d.is_default) {
+      var mark = document.createElement("span");
+      mark.className = "workdir-default-mark";
+      mark.innerHTML = icon("check", 12);
+      item.appendChild(mark);
+    }
     var label = document.createElement("span");
     label.className = "workdir-dropdown-label";
-    label.textContent = marker + d.path;
+    label.textContent = d.path;
     label.title = d.path;
     label.style.flex = "1";
     label.style.overflow = "hidden";
@@ -283,7 +289,7 @@ async function renderWorkDirDropdown() {
 
     if (!d.is_default) {
       var delBtn = document.createElement("span");
-      delBtn.textContent = "✕";
+      delBtn.innerHTML = icon("x", 12);
       delBtn.className = "workdir-dropdown-del";
       delBtn.title = _t("移除");
       delBtn.addEventListener("click", function(e) {
@@ -330,7 +336,7 @@ async function renderWorkDirDropdown() {
 
   var addBtn = document.createElement("div");
   addBtn.className = "workdir-dropdown-item add";
-  addBtn.textContent = "＋ " + _t("添加工作目录");
+  addBtn.innerHTML = icon("plus", 14) + "<span>" + _t("添加工作目录") + "</span>";
   addBtn.addEventListener("click", async function(e) {
     e.stopPropagation();
     closeWorkDirDropdown();
@@ -414,6 +420,6 @@ export function updateWorkspaceSelector() {
   if (!nameEl) return;
 
   var name = S.workspaceInfo ? S.workspaceInfo.name || _t("默认工作区") : _t("默认工作区");
-  nameEl.textContent = name + " ▾";
+  nameEl.textContent = name;
   nameEl.title = S.workspaceInfo ? S.workspaceInfo.path || "" : "";
 }

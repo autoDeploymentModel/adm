@@ -5,10 +5,11 @@ import { api } from "./api.js";
 import { formatTokens, isMsgAreaAtBottom, isFullyAtBottom } from "./utils.js";
 import { getErrorMessage, friendlyError } from "./error.js";
 import { log } from "./log.js";
+import { icon } from "../icons.js";
 
 var todosNoticeEl = null;
-var SEND_BTN_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
-var QUEUE_BTN_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+var SEND_BTN_ICON = icon("arrow-up", 14);
+var QUEUE_BTN_ICON = icon("square", 12);
 
 
 export function exitManualScrollMode() {
@@ -369,7 +370,7 @@ export function hideInitProgress() {
 
   var msgArea = document.getElementById("agent-msg-area");
   if (msgArea && msgArea.querySelector(".agent-loading")) {
-    msgArea.innerHTML = '<div class="empty-state"><span class="empty-state-icon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span><span class="empty-state-text">' + _t("开始一个新的对话") + '</span></div>';
+    msgArea.innerHTML = '<div class="empty-state"><span class="empty-state-icon">${icon("sparkles", 26)}</span><span class="empty-state-text">' + _t("开始一个新的对话") + '</span></div>';
   }
   var convList = document.getElementById("agent-conv-list");
   if (convList && convList.querySelector(".skeleton-conv-item")) {
@@ -475,7 +476,7 @@ export function showChoice(opts) {
   overlay.innerHTML =
     '<div class="permission-modal">' +
       '<div class="permission-header">' +
-        '<span class="permission-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>' +
+        '<span class="permission-icon">${icon("alert-triangle", 18)}</span>' +
         '<span class="permission-title"></span>' +
       '</div>' +
       '<div class="permission-body"></div>' +

@@ -3,6 +3,7 @@ import { t as _t } from "../../i18n.js";
 import { S, invoke, store } from "./store.js";
 import { api } from "./api.js";
 import { escapeHtml, formatTime } from "./utils.js";
+import { icon } from "../icons.js";
 import { showError, showConfirm, showInfo, reportError, exitManualScrollMode, clearErrorNotices, updateContextUsage, updateStatusBar, updateSendButton, clearSendSafetyTimer } from "./ui.js";
 import { getErrorMessage } from "./error.js";
 import { renderMessages, renderTodos, roundOutlineEntries } from "./render.js";
@@ -209,8 +210,8 @@ export function renderConversationList() {
         (lastTime ? '<span>' + formatTime(lastTime) + "</span>" : "") +
       "</div>" +
       '<div class="conv-item-actions">' +
-        '<button class="conv-action-btn" data-action="rename" title="' + _t("重命名") + '">✎</button>' +
-        '<button class="conv-action-btn delete" data-action="delete" title="' + _t("删除") + '">✕</button>' +
+        '<button class="conv-action-btn" data-action="rename" title="' + _t("重命名") + '">' + icon("edit", 13) + '</button>' +
+        '<button class="conv-action-btn delete" data-action="delete" title="' + _t("删除") + '">' + icon("x", 13) + '</button>' +
       "</div>";
 
     frag.appendChild(item);
@@ -436,7 +437,7 @@ export function renderMessageOutline() {
     if (!container.querySelector(".agent-outline-empty")) {
       container.innerHTML =
         '<div class="agent-outline-empty">' +
-          '<div class="agent-outline-empty-icon">📑</div>' +
+          '<div class="agent-outline-empty-icon">' + icon("file-text", 30) + '</div>' +
           '<div>' + _t("暂无对话记录") + '</div>' +
           '<div style="margin-top:6px;font-size:11px;">' + _t("在左侧开始对话后将自动出现") + '</div>' +
         '</div>';

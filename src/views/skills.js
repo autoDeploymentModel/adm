@@ -7,6 +7,7 @@ import { friendlyError } from "./agent/error.js";
 import { invoke, api } from "./agent/api.js";
 import { escapeHtml as escHtml } from "./agent/utils.js";
 import { ensureServer, loadSettings, patchSettings, toAgentSettingsView } from "../settings.js";
+import { icon } from "./icons.js";
 
 
 
@@ -382,8 +383,8 @@ const template = `
   <div class="skills-body">
     <div class="skills-panel" data-panel="store">
       <div class="skills-toolbar">
-        <input class="skills-search" id="skills-search" placeholder="${_t("搜索技能...")}">
-        <button class="skills-upload-btn" id="skills-upload-btn">${_t("上传技能包")}</button>
+        <div class="skills-search-field">${icon("search", 15)}<input class="skills-search" id="skills-search" placeholder="${_t("搜索技能...")}"></div>
+        <button class="skills-upload-btn" id="skills-upload-btn">${icon("upload", 14)}<span>${_t("上传技能包")}</span></button>
       </div>
       <div class="skills-card-grid" id="skills-store-grid"></div>
     </div>
@@ -728,7 +729,7 @@ function renderStore() {
     const header = document.createElement("div");
     header.className = "skill-card-header";
     header.innerHTML =
-      '<span class="skill-card-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="3" width="7" height="7" rx="1.6"/><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/></svg></span>' +
+      '<span class="skill-card-icon">' + icon("blocks", 18) + '</span>' +
       '<span class="skill-card-name">' + escHtml(name) + '</span>' +
       (item.skill_type ? '<span class="skill-badge type">' + escHtml(item.skill_type) + '</span>' : "");
     card.appendChild(header);
@@ -749,7 +750,7 @@ function renderStore() {
     const btn = document.createElement("button");
     btn.className = "skill-btn primary";
     if (sources.length > 0) {
-      btn.textContent = "✓ " + _t("已安装");
+      btn.innerHTML = icon("check", 14) + "<span>" + _t("已安装") + "</span>";
       btn.disabled = true;
 
       sources.forEach(function (src) {
@@ -1074,7 +1075,7 @@ function renderMine() {
 
     const header = document.createElement("div");
     header.className = "skill-card-header";
-    let badgeHtml = '<span class="skill-card-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="3" width="7" height="7" rx="1.6"/><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/></svg></span>' +
+    let badgeHtml = '<span class="skill-card-icon">' + icon("blocks", 18) + '</span>' +
       '<span class="skill-card-name">' + escHtml(s.name) + '</span>';
 
     sources.forEach(function (src) {
