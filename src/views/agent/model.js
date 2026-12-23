@@ -1,9 +1,9 @@
 
-import { t as _t } from "../../i18n.js";
+import { t as _t, tV as _tV } from "../../i18n.js";
 import { S, invoke, store } from "./store.js";
 import { api } from "./api.js";
 import { escapeHtml, formatTokens, slugifyModelId, getRequestReasoningEffort, modelContextWindow } from "./utils.js";
-import { reportError, updateContextUsage } from "./ui.js";
+import { reportError, showWarning, updateContextUsage } from "./ui.js";
 import { log } from "./log.js";
 import { patchSettings } from "../../settings.js";
 
@@ -23,35 +23,98 @@ export async function reloadAgentConfig() {
 
 
 
+export function modelCompactionLimit(ctxLen, settings) {
+  var cw = Number(ctxLen) || 0;
+  if (cw <= 0) return 0;
+  var cfg = settings || S.settings;
+  var configured = cfg ? Number(cfg.agent_max_summarize_tokens) || 0 : 0;
+  if (configured > 0) return configured;
+  return Math.floor(cw * (cw <= 65536 ? 0.62 : 0.70));
+}
+
+function currentModelIdentity(settings, currentProviderKey) {
+  if (currentProviderKey) return resolveAgentModel(currentProviderKey);
+  if (S.agentInfo && S.agentInfo.model_cfg && S.agentInfo.model_cfg.model) {
+    return {
+      provider: S.agentInfo.model_cfg.provider || "",
+      model: S.agentInfo.model_cfg.model || "",
+    };
+  }
+  return resolveAgentModel((settings && settings.agent_default_provider) || (S.settings && S.settings.agent_default_provider) || "local");
+}
+
+export function checkModelSwitch(providerKey, displayName, ctxLen, opts) {
+  opts = opts || {};
+  if (!ctxLen) ctxLen = contextWindowForKey(providerKey);
+  var target = resolveAgentModel(providerKey);
+  var current = currentModelIdentity(opts.settings, opts.currentProviderKey);
+  var sameModel = current && target && current.provider === target.provider && current.model === target.model;
+  if (sameModel && !opts.force) return { ok: true };
+  var limit = modelCompactionLimit(ctxLen, opts.settings);
+  var used = opts.used !== undefined ? Number(opts.used) || 0 : Number(S.contextUsage.used) || 0;
+  if (limit > 0 && used > limit) {
+    var notice = _tV("当前对话上下文约 {used} tokens，超过目标模型 {model} 的压缩阈值 {limit} tokens，无法切换；请新建会话后再切换，或继续使用当前模型", {
+      used: formatTokens(used),
+      model: displayName || providerKey,
+      limit: formatTokens(limit),
+    });
+    return {
+      ok: false,
+      notice: notice,
+      from: current ? current.provider + "/" + current.model : "",
+      to: target ? target.provider + "/" + target.model : "",
+      used: used,
+      limit: limit,
+      ctx: ctxLen || 0,
+    };
+  }
+  return { ok: true };
+}
+
+export function guardModelSwitch(providerKey, displayName, ctxLen, opts) {
+  var check = checkModelSwitch(providerKey, displayName, ctxLen, opts);
+  if (check.ok) return true;
+  log.warn("MODEL", "ui.MODEL.switch_rejected", check.notice, {
+    from: check.from,
+    to: check.to,
+    used: check.used,
+    limit: check.limit,
+    ctx: check.ctx,
+  });
+  showWarning(check.notice);
+  return false;
+}
+
 export async function switchModel(providerKey, displayName, ctxLen) {
 
 
   if (!ctxLen) ctxLen = contextWindowForKey(providerKey);
   log.info("MODEL", "switchModel provider=" + providerKey + " name=" + displayName + " ctxLen=" + (ctxLen || "?"));
+  var dropdown = document.getElementById("agent-model-dropdown");
+  if (dropdown) dropdown.classList.remove("show");
+  if (!guardModelSwitch(providerKey, displayName, ctxLen)) return false;
+  var target = resolveAgentModel(providerKey);
   var prevProvider = S.settings.agent_default_provider;
   S.settings.agent_default_provider = providerKey;
   if (ctxLen && S.serverInfo && S.serverInfo.workspace_id) store.setContextUsage(S.serverInfo.workspace_id, S.contextUsage.used, ctxLen, S.contextUsage.estimated);
-
-  var dropdown = document.getElementById("agent-model-dropdown");
-  if (dropdown) dropdown.classList.remove("show");
-
 
   var nameEl = document.getElementById("agent-model-name");
   if (nameEl) nameEl.textContent = displayName;
   updateContextUsage();
 
   try {
-    var target = resolveAgentModel(providerKey);
     var modelCfg = { provider: target.provider, model: target.model };
     modelCfg.reasoning_effort = getRequestReasoningEffort(S.settings.agent_thinking_enabled, S.settings.agent_reasoning_effort);
     if (typeof S.settings.agent_temperature === "number") modelCfg.temperature = S.settings.agent_temperature;
     await patchSettings({ agent: { model: modelCfg } });
 
     await refreshAgentInfo();
+    return true;
   } catch (e) {
     S.settings.agent_default_provider = prevProvider;
     updateModelBtn();
     reportError(e, { prefix: _t("切换模型失败: ") });
+    return false;
   }
 }
 

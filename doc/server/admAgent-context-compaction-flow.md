@@ -125,7 +125,7 @@
 ### 步骤 3：决定"保留"与"压缩"
 - `firstUserIdx` = 第一条 user 消息（原始任务目标），**永远保留**（`agent.go:2024-2030`）。
 - `recentCount = deriveKeepRecentCount(...)`：先按窗口算条数，再用尾部 token 预算从新到旧走一遍，最少保留 2 条（保证正在进行的工具轮不丢）；预算决定时打 `kept tail truncated to the token budget` 警告。
-- 压缩区间：`startCompress = firstUserIdx+1`，`endCompress = len(msgs) − recentCount`，`oldMsgs = msgs[start:end]`。
+- 压缩区间：`startCompress = firstUserIdx+1`，`endCompress = len(msgs) − recentCount`，再经 `alignTailBoundary` 对齐：优先回退到附近 user/summary；若边界落在 `Tool` 消息上，回退到拥有该 tool result 的 assistant tool_call（搜索下界包含 `startCompress`；若 owner 正好是 `startCompress` 或找不到 owner，则前移到下一个非 Tool 消息；若其后全是 Tool 消息则把边界推进到 `len(msgs)`，把整组纳入 `oldMsgs`），保证 `assistant(tool_calls)` 与其全部 `tool_result` 永远在同侧（不会出现 assistant 已压缩、部分 result 留在近尾的孤儿）。旧实现只在 8 条内找 user，长工具回合找不到就原样返回，导致 `context.compact.end` 后触发 `Dropping orphaned tool result` 并删除真实结果；`oldMsgs = msgs[start:end]`。
 - `oldMsgs` 为空 → `summarize skipped, nothing older to compress`，直接返回（只有目标和近尾时不压缩）。
 
 ### 步骤 4：Rail 0 / Rail 3 / Facts / 项目记忆（`ctxMgr.CompactWithBudget`）
@@ -208,7 +208,7 @@
 ### 步骤 12：压缩后兜底裁剪（`clampContextUnderLimit`）
 - 重新读取工作上下文，累计 token。
 - 目标水位 = `compactionTargetBudget − max(1024, 固定开销/20)`（落点而不是 guard，留出工作窗口）。
-- 仍超 → 从**最旧的可丢消息**（跳过摘要、所有 user 消息、最后一条）开始：先 `ArchiveOriginal` 归档（Rail 3，可 `query`），再 `MarkCompressed`，直到落点之下。无可用预算时退化到 `guard/4`。
+- 仍超 → 从**最旧的可丢消息组**（跳过摘要、所有 user 消息；保护最后一个完整消息组）开始：assistant tool_call 与其后连续 tool results 视为一个原子组，整组先 `ArchiveOriginal` 归档（Rail 3，可 `query`），再通过 `message.Service.MarkCompressedBatch` 在单个 SQLite 事务中整组 `MarkCompressed`（全成或全败；失败时整组保持未压缩、`tokens`/`msgs` 不变），直到落点之下。旧实现只保护最后一条消息并逐条丢弃，可能删掉 assistant tool_call 却留下 tool result（或少见反向），下一次 `preparePrompt` 就会把真实结果当 orphan 删除；无可用预算时退化到 `guard/4`。
 - 注意：这一步丢的是"保留下来的近尾"里的旧消息，**已经被摘要覆盖**，但**未单独归档**（见 §9 风险 R3）。
 
 ### 步骤 13：重算计数 + 闭包检查

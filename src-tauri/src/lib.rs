@@ -288,6 +288,7 @@ pub fn run() {
             skills::install_skill,
             skills::install_skill_from_zip,
             skills::uninstall_skill,
+            skills::open_skill_dir,
             skills::list_installed_skills,
         ])
         .build(tauri::generate_context!())

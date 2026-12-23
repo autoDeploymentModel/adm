@@ -488,7 +488,7 @@ GUI 客户端在退出时应调用此接口，确保服务器端清理客户端�
 
 | 方法与路径 | 请求 | 响应 | 说明 |
 |---|---|---|---|
-| `GET /v1/settings` | — | `{revision, workdirs, launch_params, ui, debug, agent}` | 聚合快照（`ui.skills`/`ui.decision_modes`、`debug.logging`、`agent.model/vision_model/proxy/allow_all_tools/lsp_enabled/project_memory_sync/browser_enabled/browser_headless`）；缺省返回生效默认 |
+| `GET /v1/settings` | — | `{revision, workdirs, launch_params, ui, debug, agent}` | 聚合快照（`ui.skills`/`ui.decision_modes`、`debug.logging`、`agent.model/vision_model/proxy/allow_all_tools/lsp_enabled/project_memory_sync/browser_enabled/browser_headless/max_summarize_tokens`，其中 `max_summarize_tokens` 只读取自 `options.max_summarize_tokens`）；缺省返回生效默认 |
 | `PATCH /v1/settings` | 同构部分字段 | `{revision, changed, reload_errors}` | 嵌套字段按 key 合并；显式 `null` 重置默认；未知键 400 `[settings:invalid_field]`；含 `workdirs` 400 `[settings:workdirs_endpoint]`；`agent.model` 走 `UpdateGlobalPreferredModel`（写 `model`/`recent_models`、重载 workspace，并对已初始化 coordinator 执行 `UpdateAgent` → `UpdateModels`；未初始化工作区跳过）；值无变化不写盘不加 revision |
 | `GET /v1/settings/workdirs` | — | `{revision, workdirs}` | 为空返回生效默认 `[{path: home, is_default: true}]`（不写盘） |
 | `POST /v1/settings/workdirs` | `{path, make_default?}` | `{revision, changed, workdirs}` | 规范化去重；路径不存在/非目录 400 `[settings:workdir_missing]`；首个自动为默认 |

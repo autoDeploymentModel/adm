@@ -258,10 +258,11 @@ export function toAgentSettingsView(view) {
     agent_vision_model: typeof ag.vision_model === "string" ? ag.vision_model : "",
     agent_proxy: { enabled: !!proxy.enabled, url: typeof proxy.url === "string" ? proxy.url : "" },
     agent_allow_all_tools: ag.allow_all_tools === true,
-    agent_lsp_enabled: ag.lsp_enabled !== false,
+    agent_lsp_enabled: ag.lsp_enabled === true,
     agent_project_memory_sync: ag.project_memory_sync !== false,
     agent_browser_enabled: ag.browser_enabled === true,
     agent_browser_headless: ag.browser_headless !== false,
+    agent_max_summarize_tokens: Number(ag.max_summarize_tokens) || 0,
     agent_live_reasoning: ui.live_reasoning === true,
     agent_model_sync_pending: false,
   };

@@ -555,7 +555,7 @@ function bindEvents() {
     var agentPatch = {};
     if (vision !== (S.settings.agent_vision_model || BUILTIN_VISION_KEY)) agentPatch.vision_model = vision;
     if (allowAll !== (S.settings.agent_allow_all_tools === true)) agentPatch.allow_all_tools = allowAll;
-    if (lsp !== (S.settings.agent_lsp_enabled !== false)) agentPatch.lsp_enabled = lsp;
+    if (lsp !== (S.settings.agent_lsp_enabled === true)) agentPatch.lsp_enabled = lsp;
     if (browserEnabled !== (S.settings.agent_browser_enabled === true)) agentPatch.browser_enabled = browserEnabled;
     if (browserHeadless !== (S.settings.agent_browser_headless !== false)) agentPatch.browser_headless = browserHeadless;
 

@@ -34,7 +34,7 @@ export function updateSettingsUI() {
   $input("settings-allow-all-tools").checked = !!S.settings.agent_allow_all_tools;
 
 
-  $input("settings-lsp-enabled").checked = S.settings.agent_lsp_enabled !== false;
+  $input("settings-lsp-enabled").checked = S.settings.agent_lsp_enabled === true;
 
 
   $input("settings-browser-enabled").checked = S.settings.agent_browser_enabled === true;

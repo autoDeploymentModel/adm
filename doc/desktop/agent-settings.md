@@ -7,8 +7,8 @@
 ## 存储（`admAgent.json.desktop`）
 
 - `desktop.workdirs`、`desktop.launch_params`、`desktop.ui`（`theme` / `language` / `live_reasoning` / `stats_sort` / `decision_modes` / `skills`）、`desktop.debug_logging`、`desktop.migrated_sources`（导入来源 `adm` / `adm-go`，不出现在 GET 响应）。
-- 既有顶层字段原位保留并映射进 `GET /v1/settings` 的 `agent.*`：`model`（`SelectedModel`：`provider` / `model` / `reasoning_effort` / `think` / `thinking` / `temperature`）、`agent_vision_model`、`agent_proxy`、`options.bash_allow_all`、`options.auto_lsp`、`options.project_memory_sync`、`browser.enabled`、`browser.headless`。
-- 缺省值：`ctx_size=25600`、`port=5678`、`host="127.0.0.1"`、`split_mode="layer"`、`main_gpu=0`、`reasoning="auto"`、`theme="vscode"`、`language="zh"`、`stats_sort="tokens"`；`lsp_enabled` / `project_memory_sync` 默认 true、`browser.enabled` 默认 false、`browser_headless` 为 nil 视为 true；`workdirs` 缺失/为空返回生效默认 `[{path: home, is_default: true}]`（不写盘）。
+- 既有顶层字段原位保留并映射进 `GET /v1/settings` 的 `agent.*`：`model`（`SelectedModel`：`provider` / `model` / `reasoning_effort` / `think` / `thinking` / `temperature`）、`agent_vision_model`、`agent_proxy`、`options.bash_allow_all`、`options.auto_lsp`、`options.project_memory_sync`、`browser.enabled`、`browser.headless`；`options.max_summarize_tokens` 只读映射为 `agent.max_summarize_tokens`（供前端模型切换校验目标模型压缩阈值）。
+- 缺省值：`ctx_size=25600`、`port=5678`、`host="127.0.0.1"`、`split_mode="layer"`、`main_gpu=0`、`reasoning="auto"`、`theme="vscode"`、`language="zh"`、`stats_sort="tokens"`；`lsp_enabled` 默认 false、`project_memory_sync` 默认 true、`browser.enabled` 默认 false、`browser_headless` 为 nil 视为 true；`workdirs` 缺失/为空返回生效默认 `[{path: home, is_default: true}]`（不写盘）。
 - 未知键一律保留；`desktop` 段只认全局 `admAgent.json`（工作区级 `<workdir>/.admAgent/admAgent.json` 的合并不得覆盖它）。`providers.local`（`local_provider` 运行态能力）仍由桌面启动模型后 `PATCH /v1/config/desktop` 推送，不是用户配置。
 
 ## API 与副作用
@@ -26,6 +26,7 @@
 ## 模型 / 推理强度 / 云端模型
 
 - 模型选择唯一权威是 `admAgent.json.model`：切换模型/推理强度/采样温度统一 `patchSettings({ agent: { model: { provider, model, reasoning_effort, temperature } } })`（服务端写 `model`、重载 workspace 并刷新已初始化 coordinator，切换即时生效）；删除 `agent_default_provider` / `agent_thinking_enabled` / `agent_model_sync_pending` 与启动「推送 / 采纳」双路径。`reasoning_effort` 的 `none` / `off` 表示关闭思考，其余为 low/medium/high。
+- 切换模型前校验目标模型压缩阈值（`views/agent/model.js` 的 `checkModelSwitch` / `guardModelSwitch` / `modelCompactionLimit`）：目标与当前模型不同，且当前会话 `S.contextUsage.used` 超过目标模型阈值（`agent.max_summarize_tokens` 非 0 时取它，否则窗口 ≤64k 用 62%、>64k 用 70%，与 `summarizeLimit` 一致）时，拒绝切换并用 `showWarning` 提示当前用量、目标模型与阈值；不写 `agent.model`、不改变 UI 选中项与上下文用量上限，并记录 `ui.MODEL.switch_rejected`。同模型切换（如仅改推理强度）不拦；窗口未知（≤0）不拦；新建会话或切到阈值更高的模型即可正常切换。云端模型页删除当前激活 provider 前复用 `checkModelSwitch` 校验切回本地后的阈值，删除后由 `deactivateIfActive` 切回；`doDelete` 必须检查 `deactivateIfActive` 的返回值，守卫拒绝（删除 invoke 期间用量越界）或 `patchSettings` 失败时不得提示「已删除云端模型」并保留失败提示。修改激活 provider 仅当 `model_id` 变化或目标压缩阈值低于当前阈值时才校验（`force=true`），同模型且阈值未缩小（如只改名称 / API Key / base_url）放行。`session.js` 的本地估算已计入 `reasoning` 部件（`p.data.thinking`），避免重启后漏算思考上下文。
 - 多模态模型（图片识别）读写 `/v1/settings` 的 `agent.vision_model`（`"provider/model"`，默认 `admAgent/adm-models`；旧 `admAgent/admImage-model` 归一化）。
 - 云端 provider CRUD 仍走桌面命令（写 `admAgent.json` 顶层 `providers` 并热同步 `/v1/config/*`，`can_reason` 恒 true）；删除/修改当前激活 provider 时用 `patchSettings({agent:{model}})` 切回本地或按新 model id 重载。
 - 本地模型运行态：`local_provider`（base_url/ctx/supports_images/can_reason）由桌面启动模型后 `PATCH /v1/config/desktop` 推送。

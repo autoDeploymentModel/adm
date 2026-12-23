@@ -1114,6 +1114,11 @@ function renderMine() {
 
 
     if (sources.indexOf("system") < 0) {
+      const dirBtn = document.createElement("button");
+      dirBtn.className = "skill-btn ghost";
+      dirBtn.textContent = _t("打开目录");
+      dirBtn.addEventListener("click", function () { openSkillDir(s, dirBtn); });
+      actions.appendChild(dirBtn);
       const unBtn = document.createElement("button");
       unBtn.className = "skill-btn danger";
       unBtn.textContent = _t("卸载");
@@ -1206,6 +1211,34 @@ function showUninstallLocationDialog(skillName, sources) {
     overlay.addEventListener("click", function (e) { if (e.target === overlay) close(null); });
     document.body.appendChild(overlay);
   });
+}
+
+async function openSkillDir(s, btn) {
+  const sources = s.sources || (s.source ? [s.source] : ["user"]);
+  const targets = [];
+  sources.forEach(function (src) {
+    const tgt = src === "project" ? "project" : "global";
+    if (targets.indexOf(tgt) < 0) targets.push(tgt);
+  });
+  btn.disabled = true;
+  let lastErr = null;
+  try {
+    for (const tgt of targets) {
+      try {
+        await invoke("open_skill_dir", { skillName: s.name, target: tgt });
+        apiLog("info", "打开技能目录「" + s.name + "」 target=" + tgt);
+        return;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error(_t("未找到技能目录"));
+  } catch (e) {
+    apiLog("warn", "打开技能目录「" + s.name + "」失败: " + e);
+    showToast(_t("打开技能目录失败: ") + String(e), true);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function uninstallSkillItem(s, btn) {

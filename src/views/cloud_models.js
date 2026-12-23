@@ -7,6 +7,7 @@ import { friendlyError } from "./agent/error.js";
 import { escapeHtml, parseContextSize, slugifyProviderKey, getRequestReasoningEffort, $input } from "./agent/utils.js";
 import { api, invoke } from "./agent/api.js";
 import { loadSettings, patchSettings, toAgentSettingsView } from "../settings.js";
+import { checkModelSwitch, modelCompactionLimit } from "./agent/model.js";
 
 
 
@@ -548,6 +549,27 @@ function currentModelPatch(provider, modelId) {
   return cfg;
 }
 
+function activeProviderKey() {
+  return (state.settings && state.settings.agent_default_provider) || "local";
+}
+
+function isActiveProvider(key) {
+  var active = activeProviderKey();
+  return active === key || active.indexOf(key + "/") === 0;
+}
+
+function localContextWindow() {
+  return Number(state.settings && state.settings.launch_params && state.settings.launch_params.ctx_size) || 0;
+}
+
+function checkCloudModelSwitch(providerKey, displayName, ctxLen, force) {
+  return checkModelSwitch(providerKey, displayName, ctxLen, {
+    settings: state.settings,
+    currentProviderKey: activeProviderKey(),
+    force: !!force,
+  });
+}
+
 
 
 
@@ -555,13 +577,20 @@ function currentModelPatch(provider, modelId) {
 
 
 async function deactivateIfActive(key) {
-  var active = (state.settings && state.settings.agent_default_provider) || "local";
-  if (!(active === key || active.indexOf(key + "/") === 0)) return;
+  if (!isActiveProvider(key)) return true;
+  var check = checkCloudModelSwitch("local", "Local Model", localContextWindow());
+  if (!check.ok) {
+    showToast(check.notice, true);
+    return false;
+  }
   try {
     await patchSettings({ agent: { model: currentModelPatch("local", "localModel") } });
     if (state.settings) state.settings.agent_default_provider = "local";
+    return true;
   } catch (e) {
     console.warn("[cloud] 删除当前使用的云端模型后切回本地模型失败:", e);
+    showToast(friendlyError(e, { prefix: _t("切换模型失败: ") }), true);
+    return false;
   }
 }
 
@@ -792,6 +821,20 @@ async function submitModel() {
   }
 
 
+  if (editingKey && isActiveProvider(editingKey)) {
+    var prev = state.providers.find(function(p) { return p && p.key === editingKey; }) || {};
+    var prevCtx = Number(prev.context_window) || 0;
+    var modelChanged = String(prev.model_id || "") !== modelId;
+    var thresholdShrinks = modelCompactionLimit(ctx, state.settings) < modelCompactionLimit(prevCtx, state.settings);
+    if (modelChanged || thresholdShrinks) {
+      var editCheck = checkCloudModelSwitch(editingKey + "/" + modelId, name, ctx, true);
+      if (!editCheck.ok) {
+        addModelMsg(editCheck.notice, true);
+        return;
+      }
+    }
+  }
+
   if (editingKey) {
     try {
       await invoke("update_cloud_provider", {
@@ -800,8 +843,7 @@ async function submitModel() {
       });
       await refreshProviders();
 
-      var active = (state.settings && state.settings.agent_default_provider) || "local";
-      if (active === editingKey || active.indexOf(editingKey + "/") === 0) {
+      if (isActiveProvider(editingKey)) {
         await patchSettings({ agent: { model: currentModelPatch(editingKey, modelId) } });
         if (state.settings) state.settings.agent_default_provider = editingKey + "/" + modelId;
       }
@@ -853,10 +895,18 @@ async function doDelete() {
   pendingDelete = null;
   document.getElementById("cloud-confirm-overlay").classList.remove("show");
   if (!p) return;
+  if (isActiveProvider(p.key)) {
+    var check = checkCloudModelSwitch("local", "Local Model", localContextWindow());
+    if (!check.ok) {
+      showToast(check.notice, true);
+      return;
+    }
+  }
   try {
     await invoke("delete_cloud_provider", { key: p.key });
-    await deactivateIfActive(p.key);
+    var deactivated = await deactivateIfActive(p.key);
     await refreshProviders();
+    if (!deactivated) return;
     showToast(_t("已删除云端模型: ") + (p.name || p.key), false);
   } catch (e) {
     showToast(friendlyError(e, { prefix: "删除失败: " }), true);

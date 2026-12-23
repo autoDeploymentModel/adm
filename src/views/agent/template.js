@@ -1512,6 +1512,137 @@ export const template = `
   .settings-body::-webkit-scrollbar { width: 6px; }
   .settings-body::-webkit-scrollbar-thumb { background: var(--c-border); border-radius: 3px; }
 
+  .agent-settings-modal {
+    width: 620px;
+    max-width: 92vw;
+    max-height: 86vh;
+  }
+  .agent-settings-body {
+    padding: 16px 18px 18px;
+  }
+  .agent-settings-section {
+    padding: 0 16px;
+    border: 1px solid var(--c-border);
+    border-radius: 10px;
+    background: var(--c-bg-deep);
+  }
+  .agent-settings-section + .agent-settings-section {
+    margin-top: 14px;
+  }
+  .agent-settings-section-title {
+    padding: 13px 0 10px;
+    border-bottom: 1px solid var(--c-border);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--c-text-3);
+    letter-spacing: 0.3px;
+  }
+  .agent-setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 48px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--c-border-soft);
+  }
+  .agent-setting-row:last-child {
+    border-bottom: none;
+  }
+  .agent-setting-label {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--c-text);
+  }
+  label.agent-setting-label {
+    cursor: pointer;
+  }
+  .agent-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    width: 38px;
+    height: 22px;
+    cursor: pointer;
+  }
+  .agent-switch input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .agent-switch-slider {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    border: 1px solid var(--c-border);
+    background: var(--c-raise-2);
+    pointer-events: none;
+    transition: background 0.18s ease, border-color 0.18s ease;
+  }
+  .agent-switch-slider::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--c-text-3);
+    transition: transform 0.18s ease, background 0.18s ease;
+  }
+  .agent-switch input:checked + .agent-switch-slider {
+    background: var(--c-accent);
+    border-color: var(--c-accent);
+  }
+  .agent-switch input:checked + .agent-switch-slider::after {
+    transform: translateX(16px);
+    background: #fff;
+  }
+  .agent-switch input:focus-visible + .agent-switch-slider {
+    box-shadow: 0 0 0 2px rgba(var(--c-accent-rgb), 0.35);
+  }
+  .agent-setting-row .log-actions {
+    margin-top: 0;
+    justify-content: flex-end;
+  }
+  .agent-setting-row .agent-setting-input {
+    width: 160px;
+    flex-shrink: 0;
+  }
+  .agent-setting-row .agent-setting-select {
+    width: 280px;
+    max-width: 64%;
+    flex-shrink: 0;
+  }
+  .agent-settings-body .settings-input,
+  .agent-settings-body .settings-select {
+    background: var(--c-panel-2);
+    padding: 7px 10px;
+  }
+  .agent-settings-body .settings-select option {
+    background: var(--c-panel-2);
+    color: var(--c-text);
+  }
+  @media (max-width: 520px) {
+    .agent-setting-row {
+      flex-wrap: wrap;
+    }
+    .agent-setting-row .log-actions {
+      justify-content: flex-start;
+    }
+    .agent-setting-row .agent-setting-select {
+      width: 100%;
+      max-width: none;
+    }
+  }
+
   .param-group {
     margin-bottom: 20px;
   }
@@ -2147,100 +2278,79 @@ export const template = `
 
 
 <div class="settings-overlay" id="agent-settings-overlay">
-  <div class="settings-modal">
+  <div class="settings-modal agent-settings-modal">
     <div class="settings-header">
       <span class="settings-title">${_t("Agent 设置")}</span>
       <button class="settings-close" id="agent-settings-close">✕</button>
     </div>
-    <div class="settings-body">
+    <div class="settings-body agent-settings-body">
 
       
-      <div class="param-group">
-        <div class="param-group-title">${_t("基础设置")}</div>
-        <div class="param-row">
-          <div class="param-label">${_t("调试模式")}</div>
-          <div class="param-input">
-            <div class="checkbox-wrap">
-              <input type="checkbox" id="settings-debug-logging">
-              <span>${_t("记录调试日志")}</span>
-            </div>
-            <div class="log-actions">
-              <button type="button" class="browse-btn" id="settings-open-desktop-log">${_t("打开桌面日志目录")}</button>
-              <button type="button" class="browse-btn" id="settings-open-server-log">${_t("打开服务端日志")}</button>
-              <button type="button" class="browse-btn log-clear-btn" id="settings-clear-logs">${_t("清空所有日志")}</button>
-            </div>
-            <div class="param-desc">${_t("开启后写入 JSONL 日志（adm-desktop.jsonl / admAgent.jsonl 的关键事件、耗时与 token；默认不记录消息正文、命令或工具入参）；关闭后仅保留 WARN/ERROR，历史日志不会清空")}</div>
+      <section class="agent-settings-section">
+        <div class="agent-settings-section-title">${_t("基础设置")}</div>
+        <div class="agent-setting-row">
+          <label class="agent-setting-label" for="settings-debug-logging">${_t("调试模式")}</label>
+          <label class="agent-switch">
+            <input type="checkbox" id="settings-debug-logging">
+            <span class="agent-switch-slider"></span>
+          </label>
+        </div>
+        <div class="agent-setting-row">
+          <div class="agent-setting-label">${_t("调试日志")}</div>
+          <div class="log-actions">
+            <button type="button" class="browse-btn" id="settings-open-desktop-log">${_t("打开桌面日志目录")}</button>
+            <button type="button" class="browse-btn" id="settings-open-server-log">${_t("打开服务端日志")}</button>
+            <button type="button" class="browse-btn log-clear-btn" id="settings-clear-logs">${_t("清空所有日志")}</button>
           </div>
         </div>
-        <div class="param-row">
-          <div class="param-label">${_t("开启所有工具调用")}</div>
-          <div class="param-input">
-            <div class="checkbox-wrap">
-              <input type="checkbox" id="settings-allow-all-tools">
-              <span>${_t("取消内置命令黑名单")}</span>
-            </div>
-            <div class="param-desc">${_t("开启后 admAgent 不再拦截 sudo / apt / systemctl / curl 等提权、包管理与系统管理命令（Linux 上装依赖、改系统服务需要它）。由 admAgent 的 options.bash_allow_all 生效，需使用支持该配置的 admAgent 版本；请仅在你信任本机与当前项目时打开")}</div>
-          </div>
+        <div class="agent-setting-row">
+          <label class="agent-setting-label" for="settings-allow-all-tools">${_t("开启所有工具调用")}</label>
+          <label class="agent-switch">
+            <input type="checkbox" id="settings-allow-all-tools">
+            <span class="agent-switch-slider"></span>
+          </label>
         </div>
-        <div class="param-row">
-          <div class="param-label">${_t("启用 LSP")}</div>
-          <div class="param-input">
-            <div class="checkbox-wrap">
-              <input type="checkbox" id="settings-lsp-enabled">
-              <span>${_t("允许 agent 使用语言服务器（诊断、引用、定义、重命名等）")}</span>
-            </div>
-            <div class="param-desc">${_t("默认开启：按项目文件自动探测并启动 LSP，为 agent 注册 lsp_* 工具与诊断；关闭后会停止已运行的 LSP 并移除 lsp_* 工具，重新开启后随下一次文件操作自动恢复。写入 admAgent.json 的 options.auto_lsp；在 admAgent.json 中显式配置的 lsp 条目不受影响")}</div>
-          </div>
+        <div class="agent-setting-row">
+          <label class="agent-setting-label" for="settings-lsp-enabled">${_t("启用 LSP")}</label>
+          <label class="agent-switch">
+            <input type="checkbox" id="settings-lsp-enabled">
+            <span class="agent-switch-slider"></span>
+          </label>
         </div>
-        <div class="param-row">
-          <div class="param-label">${_t("启用浏览器工具")}</div>
-          <div class="param-input">
-            <div class="checkbox-wrap">
-              <input type="checkbox" id="settings-browser-enabled">
-              <span>${_t("允许 agent 使用内置浏览器调试网页")}</span>
-            </div>
-            <div class="param-desc">${_t("默认关闭。开启后 admAgent 会注册 browser 工具，agent 可按需启动 Chrome/Chromium 打开页面、点击、读取 console/network 和截图；需要本机已安装 Chrome/Chromium/Edge。写入 admAgent.json 的 browser.enabled，保存后会重建工具集")}</div>
-          </div>
+        <div class="agent-setting-row">
+          <label class="agent-setting-label" for="settings-browser-enabled">${_t("启用浏览器工具")}</label>
+          <label class="agent-switch">
+            <input type="checkbox" id="settings-browser-enabled">
+            <span class="agent-switch-slider"></span>
+          </label>
         </div>
-        <div class="param-row">
-          <div class="param-label">${_t("无头浏览器模式")}</div>
-          <div class="param-input">
-            <div class="checkbox-wrap">
-              <input type="checkbox" id="settings-browser-headless">
-              <span>${_t("不显示浏览器窗口")}</span>
-            </div>
-            <div class="param-desc">${_t("默认开启：agent 在后台使用无头浏览器调试网页，不弹窗口；关闭后下一次启动浏览器会显示窗口，便于围观操作过程。写入 admAgent.json 的 browser.headless，仅影响新启动的浏览器会话")}</div>
-          </div>
+        <div class="agent-setting-row">
+          <label class="agent-setting-label" for="settings-browser-headless">${_t("无头浏览器模式")}</label>
+          <label class="agent-switch">
+            <input type="checkbox" id="settings-browser-headless">
+            <span class="agent-switch-slider"></span>
+          </label>
         </div>
-        <div class="param-row">
-          <div class="param-label">${_t("实时思考")}</div>
-          <div class="param-input">
-            <div class="checkbox-wrap">
-              <input type="checkbox" id="settings-live-reasoning">
-              <span>${_t("思考时自动展开并实时显示推理内容")}</span>
-            </div>
-            <div class="param-desc">${_t("默认关闭：思考期间只显示“正在思考中…”，点击展开时才渲染推理内容；开启后恢复思考时自动展开与逐字追加（长思考会明显增加渲染开销）")}</div>
-          </div>
+        <div class="agent-setting-row">
+          <label class="agent-setting-label" for="settings-live-reasoning">${_t("实时思考")}</label>
+          <label class="agent-switch">
+            <input type="checkbox" id="settings-live-reasoning">
+            <span class="agent-switch-slider"></span>
+          </label>
         </div>
-      </div>
+      </section>
 
-      
-      <div class="param-group">
-        <div class="param-group-title">${_t("模型配置")}</div>
-        <div class="param-row">
-          <div class="param-label">${_t("采样温度")}</div>
-          <div class="param-input">
-            <input type="number" class="settings-input" id="settings-temperature" placeholder="${_t("留空使用默认")}" step="0.1" min="0" max="1">
-          </div>
+      <section class="agent-settings-section">
+        <div class="agent-settings-section-title">${_t("模型配置")}</div>
+        <div class="agent-setting-row">
+          <label class="agent-setting-label" for="settings-temperature">${_t("采样温度")}</label>
+          <input type="number" class="settings-input agent-setting-input" id="settings-temperature" placeholder="${_t("留空使用默认")}" step="0.1" min="0" max="1">
         </div>
-        <div class="param-row">
-          <div class="param-label">${_t("多模态模型")}</div>
-          <div class="param-input">
-            <select class="settings-select" id="settings-vision-model"></select>
-            <div class="param-desc">${_t("用于识别会话中的图片；默认为内置 adm-models（自动轮询可用图片后端）")}</div>
-          </div>
+        <div class="agent-setting-row">
+          <label class="agent-setting-label" for="settings-vision-model">${_t("多模态模型")}</label>
+          <select class="settings-select agent-setting-select" id="settings-vision-model"></select>
         </div>
-      </div>
+      </section>
     </div>
   </div>
 </div>

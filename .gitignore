@@ -29,7 +29,6 @@ src-tauri/tauri/*
 src-tauri/binaries/
 admAgent
 .admAgent
-.agents
 _admagent_new.json
 _admagent*.json
 .catpaw

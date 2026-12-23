@@ -870,6 +870,7 @@ function estimateContextTokens(msgs) {
       if (!p || !p.data) return;
       switch (p.type) {
         case "text": total += countText(p.data.text); break;
+        case "reasoning": total += countText(p.data.thinking); break;
         case "tool_call": total += countText(p.data.name) + countText(p.data.input); break;
         case "tool_result": total += countText(p.data.content); break;
         case "shell_command": total += countText(p.data.command) + countText(p.data.output); break;

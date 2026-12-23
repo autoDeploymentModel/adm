@@ -49,7 +49,11 @@ fn global_skills_dir() -> Option<PathBuf> {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        dirs::config_dir().map(|d| d.join("admAgent").join("skills"))
+        let xdg = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty());
+        if let Some(base) = xdg {
+            return Some(PathBuf::from(base).join("admAgent").join("skills"));
+        }
+        dirs::home_dir().map(|d| d.join(".config").join("admAgent").join("skills"))
     }
 }
 
@@ -577,6 +581,37 @@ pub async fn install_skill_from_zip(
     .await;
     let _ = std::fs::remove_dir_all(&tmp_dir);
     result
+}
+
+#[tauri::command]
+pub async fn open_skill_dir(
+    app: tauri::AppHandle,
+    skill_name: String,
+    target: String,
+) -> Result<bool, AppError> {
+    if !is_valid_skill_name(&skill_name) {
+        bail!("无效的技能名称");
+    }
+    let dirs = match target.as_str() {
+        "global" | "user" => global_skills_dirs(),
+        "project" => match project_skills_dir(&app).await {
+            Some(dir) => vec![dir],
+            None => Vec::new(),
+        },
+        other => bail!("无效的安装位置: {}", other),
+    };
+    for dir in dirs {
+        let p = dir.join(&skill_name);
+        if p.is_dir() {
+            use tauri_plugin_opener::OpenerExt;
+            app.opener()
+                .open_path(p.to_string_lossy().to_string(), None::<&str>)
+                .map_err(|e| AppError::msg(format!("打开技能目录失败: {}", e)))?;
+            api_debug_log(|| format!("Skills: open_skill_dir 已打开 dir={}", p.display()));
+            return Ok(true);
+        }
+    }
+    bail!("未找到技能目录「{}」", skill_name);
 }
 
 #[tauri::command]
