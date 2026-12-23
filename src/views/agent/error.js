@@ -28,6 +28,7 @@ export var ERROR_DOCKER_INSTALL = "docker_install";
 export var ERROR_ENGINE_CRASH = "engine_crash";
 export var ERROR_ENGINE_DOWN = "engine_down";
 export var ERROR_PROXY_DOWN = "proxy_down";
+export var ERROR_STREAM_INTERRUPTED = "stream_interrupted";
 export var ERROR_UNKNOWN = "unknown";
 
 
@@ -155,6 +156,7 @@ var DOCKER_INSTALL_RE = /docker desktop 安装失败|docker\.dmg|docker\.app|手
 
 
 
+var STREAM_INTERRUPTED_RE = /upstream[_ ]interrupted|stream[_ ]interrupted|interrupted before completion/i;
 var ENGINE_CRASH_RE = /devicelost|device[\s_-]?lost|vk::device|ggml_assert|cuda error/i;
 var PROXY_DOWN_RE = /(?:proxyconnect|socks[ _-]?connect)[^"]*(?:actively refused|connection refused|connectex|no connection could be made|ECONNREFUSED)/i;
 var ENGINE_DOWN_RE = /(?:127\.0\.0\.1|localhost|\[::1\])[^"]*(?:actively refused|connection refused|connectex|no connection could be made|ECONNREFUSED)/i;
@@ -185,6 +187,7 @@ export function classifyError(err) {
   if (QUOTA_RE.test(text)) return ERROR_QUOTA;
   if (CONTEXT_OVERFLOW_RE.test(text)) return ERROR_CONTEXT_OVERFLOW;
   if (TIMEOUT_RE.test(text)) return ERROR_TIMEOUT;
+  if (STREAM_INTERRUPTED_RE.test(text)) return ERROR_STREAM_INTERRUPTED;
   if (NETWORK_RE.test(text)) return ERROR_NETWORK;
   if (NOT_FOUND_RE.test(text)) return ERROR_NOT_FOUND;
   if (CANCEL_RE.test(text)) return ERROR_CANCEL;
@@ -212,6 +215,7 @@ var FRIENDLY_ZH = {
   engine_crash: "推理引擎因显卡驱动重置退出，任务中断。请重新启动模型；若反复出现请降低上下文大小或只选独立显卡",
   engine_down: "本地推理引擎未在运行，任务中断。请到「模型列表」重新启动模型后再发送",
   proxy_down: "代理连接失败，任务中断。请检查「设置 → 网络代理」中的代理是否可用，或关闭代理后重试",
+  stream_interrupted: "模型输出流被中断，任务中断；请重试或发送「继续」",
   unknown: "操作失败，任务中断",
 };
 var FRIENDLY_EN = {
@@ -232,6 +236,7 @@ var FRIENDLY_EN = {
   engine_crash: "The inference engine crashed after a GPU driver reset (DeviceLost). Task interrupted. Restart the model; if it keeps happening, lower the context size or use the discrete GPU only.",
   engine_down: "The local inference engine is not running. Task interrupted. Restart the model in Model List and send again.",
   proxy_down: "Proxy connection failed. Task interrupted. Check the proxy under Settings → Network Proxy, or disable it and retry.",
+  stream_interrupted: "The model output stream was interrupted. Task interrupted — retry or send \"continue\".",
   unknown: "Operation failed. Task interrupted.",
 };
 
@@ -414,7 +419,7 @@ export function friendlyError(err, opts) {
 
 
 
-  if (cls === ERROR_QUOTA || cls === ERROR_USAGE_LIMIT || cls === ERROR_RATE_LIMIT) {
+  if (cls === ERROR_QUOTA || cls === ERROR_USAGE_LIMIT || cls === ERROR_RATE_LIMIT || cls === ERROR_STREAM_INTERRUPTED) {
     var clsText = getLanguage() === "zh" ? (FRIENDLY_ZH[cls] || FRIENDLY_ZH.unknown) : (FRIENDLY_EN[cls] || FRIENDLY_EN.unknown);
     return prefix + clsText + hint;
   }
