@@ -1,6 +1,7 @@
 import { t as _t } from "../../i18n.js";
 import { S } from "./store.js";
 import { patchSettings } from "../../settings.js";
+import { icon } from "../icons.js";
 
 
 
@@ -379,8 +380,10 @@ function buildDecisionCard(decision) {
   var header = document.createElement("div");
   header.className = "decision-card-header";
   var title = document.createElement("span");
-  title.textContent = decision.type === "choice" ? "◇ Choice"
-    : decision.type === "bool" ? "⇄ Bool" : "↗ Score";
+  title.className = "decision-card-title";
+  title.innerHTML = (decision.type === "choice" ? icon("diamond", 14)
+    : decision.type === "bool" ? icon("split", 14) : icon("trending-up", 14)) +
+    "<span>" + (decision.type === "choice" ? "Choice" : decision.type === "bool" ? "Bool" : "Score") + "</span>";
   var badge = document.createElement("span");
   badge.className = "decision-badge";
   badge.textContent = decision.type === "bool" ? (decision.value ? _t("成立") : _t("不成立")) : _t("决策建议");
@@ -423,7 +426,7 @@ export function buildDecisionRawBlock(raw) {
   var details = document.createElement("details");
   details.className = "msg-decision-raw";
   var summary = document.createElement("summary");
-  summary.textContent = "🔧 " + _t("决策结果 (原始 JSON)");
+  summary.textContent = _t("决策结果 (原始 JSON)");
   summary.style.cssText = "cursor:pointer;font-size:12px;color:var(--c-text-3);";
   var body = document.createElement("pre");
   body.style.cssText = "white-space:pre-wrap;font-size:12px;color:var(--c-text-2);margin:6px 0 0;";

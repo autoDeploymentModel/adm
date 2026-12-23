@@ -224,8 +224,8 @@ export function renderMarkdown(text) {
   return html;
 }
 
-var MD_CODE_STYLE = "background:var(--c-bg-deep);border:1px solid var(--c-border);border-radius:6px;padding:10px;margin:8px 0;overflow-x:auto;font-size:12px;";
-var MD_INLINE_CODE_STYLE = "background:var(--c-bg-deep);padding:2px 6px;border-radius:3px;font-size:12px;";
+var MD_CODE_STYLE = "background:var(--c-bg-deep);border:1px solid var(--c-border);border-radius:10px;padding:12px 14px;margin:8px 0;overflow-x:auto;font-size:12px;line-height:1.65;font-family:var(--font-mono);";
+var MD_INLINE_CODE_STYLE = "background:rgba(128,128,128,0.2);color:inherit;padding:2px 6px;border-radius:5px;font-size:12px;font-family:var(--font-mono);";
 var MD_LINK_STYLE = "color:var(--c-accent);text-decoration:none;";
 var MD_QUOTE_STYLE = "border-left:3px solid var(--c-border);margin:6px 0;padding:2px 0 2px 10px;color:var(--c-text-2);";
 var MD_LIST_STYLE = "margin:6px 0;padding-left:22px;";

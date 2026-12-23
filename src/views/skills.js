@@ -7,6 +7,7 @@ import { friendlyError } from "./agent/error.js";
 import { invoke, api } from "./agent/api.js";
 import { escapeHtml as escHtml } from "./agent/utils.js";
 import { ensureServer, loadSettings, patchSettings, toAgentSettingsView } from "../settings.js";
+import { icon } from "./icons.js";
 
 
 
@@ -373,7 +374,7 @@ const template = `
 
 <div id="skills-app">
   <div class="skills-header">
-    <div class="skills-title">🧩 ${_t("技能管理")}</div>
+    <div class="skills-title">${_t("技能管理")}</div>
     <div class="skills-tabs">
       <div class="skills-tab active" data-tab="store">${_t("技能商店")}</div>
       <div class="skills-tab" data-tab="mine">${_t("我的技能")}</div>
@@ -382,8 +383,8 @@ const template = `
   <div class="skills-body">
     <div class="skills-panel" data-panel="store">
       <div class="skills-toolbar">
-        <input class="skills-search" id="skills-search" placeholder="${_t("搜索技能...")}">
-        <button class="skills-upload-btn" id="skills-upload-btn">📦 ${_t("上传技能包")}</button>
+        <div class="skills-search-field">${icon("search", 15)}<input class="skills-search" id="skills-search" placeholder="${_t("搜索技能...")}"></div>
+        <button class="skills-upload-btn" id="skills-upload-btn">${icon("upload", 14)}<span>${_t("上传技能包")}</span></button>
       </div>
       <div class="skills-card-grid" id="skills-store-grid"></div>
     </div>
@@ -419,7 +420,7 @@ function showConfirm(title, message, okText) {
     overlay.className = "skills-overlay";
     overlay.innerHTML =
       '<div class="skills-dialog">' +
-        '<div class="skills-dialog-title">⚠️ ' + escHtml(title) + '</div>' +
+        '<div class="skills-dialog-title">' + escHtml(title) + '</div>' +
         '<div class="skills-dialog-body" style="white-space:pre-line;"></div>' +
         '<div class="skills-dialog-actions">' +
           '<button class="skills-dialog-btn cancel" data-act="cancel">' + _t("取消") + '</button>' +
@@ -443,7 +444,7 @@ function showLocationDialog(skillDisplayName) {
     overlay.className = "skills-overlay";
     overlay.innerHTML =
       '<div class="skills-dialog">' +
-        '<div class="skills-dialog-title">📦 ' + _t("安装技能「") + escHtml(skillDisplayName) + '」</div>' +
+        '<div class="skills-dialog-title">' + _t("安装技能「") + escHtml(skillDisplayName) + '」</div>' +
         '<div class="skills-dialog-body">' + _t("选择安装位置") + '：</div>' +
         '<div style="margin-top:12px;">' +
           '<div class="skills-location-row" data-loc="global">' +
@@ -505,7 +506,7 @@ function showDetailDialog(title, content) {
   overlay.className = "skills-overlay";
   overlay.innerHTML =
     '<div class="skills-dialog" style="max-width:640px;">' +
-      '<div class="skills-dialog-title">📄 ' + escHtml(title) + '</div>' +
+      '<div class="skills-dialog-title">' + escHtml(title) + '</div>' +
       '<div class="skills-detail-body"></div>' +
       '<div class="skills-dialog-actions">' +
         '<button class="skills-dialog-btn ok" data-act="close">' + _t("关闭") + '</button>' +
@@ -728,7 +729,7 @@ function renderStore() {
     const header = document.createElement("div");
     header.className = "skill-card-header";
     header.innerHTML =
-      '<span class="skill-card-icon">🧩</span>' +
+      '<span class="skill-card-icon">' + icon("blocks", 18) + '</span>' +
       '<span class="skill-card-name">' + escHtml(name) + '</span>' +
       (item.skill_type ? '<span class="skill-badge type">' + escHtml(item.skill_type) + '</span>' : "");
     card.appendChild(header);
@@ -749,7 +750,7 @@ function renderStore() {
     const btn = document.createElement("button");
     btn.className = "skill-btn primary";
     if (sources.length > 0) {
-      btn.textContent = "✓ " + _t("已安装");
+      btn.innerHTML = icon("check", 14) + "<span>" + _t("已安装") + "</span>";
       btn.disabled = true;
 
       sources.forEach(function (src) {
@@ -1074,7 +1075,7 @@ function renderMine() {
 
     const header = document.createElement("div");
     header.className = "skill-card-header";
-    let badgeHtml = '<span class="skill-card-icon">🧩</span>' +
+    let badgeHtml = '<span class="skill-card-icon">' + icon("blocks", 18) + '</span>' +
       '<span class="skill-card-name">' + escHtml(s.name) + '</span>';
 
     sources.forEach(function (src) {
@@ -1179,7 +1180,7 @@ function showUninstallLocationDialog(skillName, sources) {
       '</div>';
     overlay.innerHTML =
       '<div class="skills-dialog">' +
-        '<div class="skills-dialog-title">🗑️ ' + _t("卸载技能「") + escHtml(skillName) + '」</div>' +
+        '<div class="skills-dialog-title">' + _t("卸载技能「") + escHtml(skillName) + '」</div>' +
         '<div class="skills-dialog-body">' + _t("此技能安装在多个位置，选择要卸载的位置") + '：</div>' +
         '<div style="margin-top:12px;">' + rowsHtml + '</div>' +
         '<div class="skills-dialog-actions">' +

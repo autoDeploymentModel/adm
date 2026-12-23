@@ -1,5 +1,6 @@
 
 import { t as _t } from "../../i18n.js";
+import { icon } from "../icons.js";
 export const template = `
 <style>
 
@@ -1107,7 +1108,7 @@ export const template = `
     gap: 6px;
   }
   .model-item:hover { background: var(--c-raise-2); }
-  .model-item.selected::before { content: '● '; color: var(--c-accent); font-weight: 600; }
+  .model-item.selected::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--c-accent); flex-shrink: 0; }
   .model-item.model-add {
     border-top: 1px solid var(--c-border);
     color: var(--c-accent);
@@ -1146,7 +1147,7 @@ export const template = `
   .decision-mode-icon { color: var(--c-accent); font-size: 14px; }
   .decision-mode-dropdown { min-width: 190px; }
   .decision-mode-option { justify-content: space-between; }
-  .decision-mode-option.selected::before { content: '●'; color: var(--c-accent); }
+  .decision-mode-option.selected::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--c-accent); flex-shrink: 0; }
   .decision-mode-hint { color: var(--c-text-4); font-size: 11px; }
 
 
@@ -2077,15 +2078,16 @@ export const template = `
         <div class="sidebar-header">
           <div class="workspace-selector" id="agent-workspace-selector">
             <span class="workspace-label">${_t("工作目录")}</span>
-            <span class="workspace-icon">📁</span>
+            <span class="workspace-icon">${icon("folder", 14)}</span>
             <span class="workspace-name" id="agent-workspace-name">${_t("默认工作区")}</span>
+            <span class="dropdown-arrow workspace-arrow">${icon("chevron-down", 12)}</span>
           </div>
-          <button class="new-chat-btn" id="agent-new-chat">＋ ${_t("新建会话")}</button>
+          <button class="new-chat-btn" id="agent-new-chat">${icon("plus", 15)}<span>${_t("新建会话")}</span></button>
         </div>
         
         <div class="conv-list-header">
           <span class="conv-list-title">${_t("对话记录")}</span>
-          <button class="conv-clear-btn" id="agent-conv-clear-all" title="${_t("清除所有对话")}" disabled>🗑 ${_t("清除全部")}</button>
+          <button class="conv-clear-btn" id="agent-conv-clear-all" title="${_t("清除所有对话")}" disabled>${icon("trash", 12)}<span>${_t("清除全部")}</span></button>
         </div>
         
         <div class="conv-list-section" id="agent-conv-list">
@@ -2103,7 +2105,7 @@ export const template = `
           <span>${_t("工具")}</span>
           <span class="tools-header-right">
             <span class="tools-count" id="agent-tools-count">0</span>
-            <button class="tools-add-btn" id="agent-mcp-add-btn" title="${_t("添加 MCP")}">＋ ${_t("添加 MCP")}</button>
+            <button class="tools-add-btn" id="agent-mcp-add-btn" title="${_t("添加 MCP")}">${icon("plus", 13)}<span>${_t("添加 MCP")}</span></button>
           </span>
         </div>
         <div class="tools-tabs" id="agent-tools-tabs">
@@ -2122,7 +2124,7 @@ export const template = `
       
       <div class="sidebar-footer">
         <button class="settings-btn-sidebar" id="agent-settings-btn">
-          <span>⚙</span>
+          ${icon("sliders", 14)}
           <span>${_t("设置")}</span>
         </button>
       </div>
@@ -2146,14 +2148,14 @@ export const template = `
           </div>
         </div>
         
-        <button class="scroll-bottom-btn" id="agent-scroll-bottom-btn" title="${_t("滚动到底部")}">↓</button>
+        <button class="scroll-bottom-btn" id="agent-scroll-bottom-btn" title="${_t("滚动到底部")}">${icon("arrow-down", 17)}</button>
         
-        <button class="agent-outline-fab" id="agent-outline-fab" title="${_t("对话记录导航")}">📑<span class="outline-fab-badge" id="agent-outline-fab-badge" style="display:none;"></span></button>
+        <button class="agent-outline-fab" id="agent-outline-fab" title="${_t("对话记录导航")}">${icon("list", 15)}<span class="outline-fab-badge" id="agent-outline-fab-badge" style="display:none;"></span></button>
         
         <div class="agent-outline-panel" id="agent-outline-panel">
           <div class="agent-outline-header">
-            <span class="agent-outline-title">📑 ${_t("对话记录")}<span class="agent-outline-count" id="agent-outline-count">0</span></span>
-            <button class="agent-outline-close" id="agent-outline-close" title="${_t("关闭")}">✕</button>
+            <span class="agent-outline-title">${icon("list", 14)}${_t("对话记录")}<span class="agent-outline-count" id="agent-outline-count">0</span></span>
+            <button class="agent-outline-close" id="agent-outline-close" title="${_t("关闭")}">${icon("x", 15)}</button>
           </div>
           <div class="agent-outline-list" id="agent-outline-list"></div>
         </div>
@@ -2162,8 +2164,8 @@ export const template = `
       
       <div class="todos-panel" id="agent-todos-panel" style="display:none;">
         <div class="todos-panel-header" id="agent-todos-header">
-          <span>📋 ${_t("任务清单")}<span class="todos-panel-progress" id="agent-todos-progress"></span></span>
-          <span class="todos-panel-toggle">▾</span>
+          <span>${icon("check-square", 14)}${_t("任务清单")}<span class="todos-panel-progress" id="agent-todos-progress"></span></span>
+          <span class="todos-panel-toggle">${icon("chevron-down", 12)}</span>
         </div>
         <div class="todos-panel-list" id="agent-todos-list"></div>
       </div>
@@ -2179,7 +2181,7 @@ export const template = `
           <div class="toolbar-model-selector">
             <button class="model-current" id="agent-model-btn">
               <span id="agent-model-name">Local Model</span>
-              <span class="dropdown-arrow">▾</span>
+              <span class="dropdown-arrow">${icon("chevron-down", 12)}</span>
             </button>
             <div class="model-dropdown" id="agent-model-dropdown">
             </div>
@@ -2187,9 +2189,9 @@ export const template = `
           
           <div class="toolbar-reasoning-selector">
             <button class="model-current toolbar-reasoning-btn" id="agent-reasoning-btn" title="${_t("推理强度")}：${_t("选「关闭」不启用模型思考（向支持该参数的模型发送 reasoning_effort: none）")}">
-              <span class="reasoning-icon">🧠</span>
+              <span class="reasoning-icon">${icon("zap", 14)}</span>
               <span id="agent-reasoning-name">medium</span>
-              <span class="dropdown-arrow">▾</span>
+              <span class="dropdown-arrow">${icon("chevron-down", 12)}</span>
             </button>
             <div class="model-dropdown reasoning-dropdown" id="agent-reasoning-dropdown">
               <div class="model-item reasoning-option" data-reasoning="off" role="option" aria-selected="false">${_t("关闭推理")}</div>
@@ -2200,9 +2202,9 @@ export const template = `
           </div>
           <div class="toolbar-decision-selector">
             <button class="model-current toolbar-decision-mode-btn" id="agent-decision-mode-btn" title="${_t("选择普通对话或 Choice / Bool / Score 决策输出模式；决策轮由服务端关闭推理，不改变你设置的推理强度")}" aria-pressed="false" disabled>
-              <span class="decision-mode-icon">◇</span>
+              <span class="decision-mode-icon">${icon("diamond", 14)}</span>
               <span id="agent-decision-mode-name">${_t("普通对话")}</span>
-              <span class="dropdown-arrow">▾</span>
+              <span class="dropdown-arrow">${icon("chevron-down", 12)}</span>
             </button>
             <div class="model-dropdown decision-mode-dropdown" id="agent-decision-mode-dropdown">
               <div class="model-item decision-mode-option selected" data-decision-mode="text" role="option" aria-selected="true">${_t("普通对话")}</div>
@@ -2215,26 +2217,26 @@ export const template = `
           
           <div class="toolbar-skill-selector">
             <button class="model-current toolbar-skill-btn" id="agent-skill-btn" title="${_t("选择技能（仅显示用户与项目技能）；选中后将随下一条消息一起发送")}">
-              <span class="toolbar-skill-icon">🧩</span>
+              <span class="toolbar-skill-icon">${icon("blocks", 14)}</span>
               <span id="agent-skill-name">${_t("技能")}</span>
-              <span class="dropdown-arrow">▾</span>
+              <span class="dropdown-arrow">${icon("chevron-down", 12)}</span>
             </button>
             <div class="model-dropdown" id="agent-skill-dropdown">
             </div>
           </div>
           
           <button class="toolbar-compact-btn" id="agent-compact-btn" title="${_t("手动压缩上下文：将当前会话的历史消息生成摘要以释放上下文窗口")}" disabled>
-            <span class="compact-icon">🗜️</span>
+            <span class="compact-icon">${icon("minimize", 14)}</span>
             <span class="compact-text">${_t("压缩上下文")}</span>
           </button>
           
           <button class="toolbar-compact-btn" id="agent-memory-btn" title="${_t("查看当前工作目录的项目记忆（跨会话持久约束与决策）")}">
-            <span class="compact-icon">🧠</span>
+            <span class="compact-icon">${icon("layers", 14)}</span>
             <span class="compact-text">${_t("项目记忆")}</span>
           </button>
           
           <button class="toolbar-wx-btn" id="agent-wx-follow-btn" title="${_t("微信消息开关：开启后微信 Bot 消息进入当前打开的会话；关闭后不再接收微信消息")}">
-            <span class="wx-icon">💬</span>
+            <span class="wx-icon">${icon("message-circle", 14)}</span>
             <span class="wx-text">${_t("微信")}</span>
           </button>
           
@@ -2245,9 +2247,9 @@ export const template = `
           </div>
           
           <div class="toolbar-actions">
-            <button class="toolbar-attach-btn" id="agent-attach-btn" title="${_t("添加附件")}">📎</button>
-            <button class="toolbar-stop-btn" id="agent-stop-btn" style="display:none" title="${_t("停止当前会话的运行")}">⏹ ${_t("停止")}</button>
-            <button class="toolbar-send-btn" id="agent-send-btn">📤 ${_t("发送")}</button>
+            <button class="toolbar-attach-btn" id="agent-attach-btn" title="${_t("添加附件")}">${icon("paperclip", 15)}</button>
+            <button class="toolbar-stop-btn" id="agent-stop-btn" style="display:none" title="${_t("停止当前会话的运行")}">${icon("square", 12)}<span>${_t("停止")}</span></button>
+            <button class="toolbar-send-btn" id="agent-send-btn">${icon("arrow-up", 14)}<span>${_t("发送")}</span></button>
           </div>
         </div>
       </div>
@@ -2281,7 +2283,7 @@ export const template = `
   <div class="settings-modal agent-settings-modal">
     <div class="settings-header">
       <span class="settings-title">${_t("Agent 设置")}</span>
-      <button class="settings-close" id="agent-settings-close">✕</button>
+      <button class="settings-close" id="agent-settings-close">${icon("x", 16)}</button>
     </div>
     <div class="settings-body agent-settings-body">
 
@@ -2361,7 +2363,7 @@ export const template = `
   <div class="settings-modal">
     <div class="settings-header">
       <span class="settings-title">${_t("项目记忆")}</span>
-      <button class="settings-close" id="agent-project-memory-close">✕</button>
+      <button class="settings-close" id="agent-project-memory-close">${icon("x", 16)}</button>
     </div>
     <div class="settings-body">
       <div class="param-row">
@@ -2385,12 +2387,12 @@ export const template = `
         <div class="param-group-title">${_t("记忆条目")}<span class="memory-count" id="agent-memory-count"></span></div>
         <div class="memory-collapse open" id="agent-memory-collapse">
           <div class="memory-collapse-header" id="agent-memory-toggle">
-            <span class="memory-collapse-arrow">▶</span>
+            <span class="memory-collapse-arrow">${icon("chevron-right", 12)}</span>
             <span>${_t("查看项目记忆")}</span>
           </div>
           <div class="memory-collapse-body" id="agent-memory-body"></div>
         </div>
-        <button class="btn-add-cloud" id="agent-memory-add-btn" style="margin-top:6px;">+ ${_t("添加记忆")}</button>
+        <button class="btn-add-cloud" id="agent-memory-add-btn" style="margin-top:6px;">${icon("plus", 14)}<span>${_t("添加记忆")}</span></button>
       </div>
     </div>
   </div>
@@ -2401,7 +2403,7 @@ export const template = `
   <div class="settings-modal" style="width:440px;">
     <div class="settings-header">
       <span class="settings-title" id="memory-dialog-title">${_t("添加记忆")}</span>
-      <button class="settings-close" id="agent-memory-dialog-close">✕</button>
+      <button class="settings-close" id="agent-memory-dialog-close">${icon("x", 16)}</button>
     </div>
     <div class="settings-body">
       <div class="param-row" style="flex-direction:column;gap:6px;">
@@ -2426,7 +2428,7 @@ export const template = `
   <div class="settings-modal" style="width:480px;">
     <div class="settings-header">
       <span class="settings-title" id="mcp-dialog-title">${_t("添加 MCP")}</span>
-      <button class="settings-close" id="agent-mcp-dialog-close">✕</button>
+      <button class="settings-close" id="agent-mcp-dialog-close">${icon("x", 16)}</button>
     </div>
     <div class="settings-body">
       <div class="param-row" style="flex-direction:column;gap:6px;">

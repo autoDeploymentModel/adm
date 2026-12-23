@@ -4,6 +4,7 @@ import { S, invoke } from "./store.js";
 import { showError, showInfo } from "./ui.js";
 import { friendlyError } from "./error.js";
 import { parsePdfPageCount, loadPdfSourceBytes, base64ToBytes, friendlyPdfError } from "./pdf.js";
+import { icon as iconSvg } from "../icons.js";
 
 
 var ATTACH_MAX_SIZE = 1 * 1024 * 1024;
@@ -199,7 +200,7 @@ function renderAttachPreview() {
     } else {
       var icon = document.createElement("span");
       icon.className = "attach-file-icon";
-      icon.textContent = "📄";
+      icon.innerHTML = iconSvg("file-text", 14);
       item.appendChild(icon);
     }
     var name = document.createElement("span");
@@ -208,7 +209,7 @@ function renderAttachPreview() {
     item.appendChild(name);
     var removeBtn = document.createElement("button");
     removeBtn.className = "attach-remove";
-    removeBtn.textContent = "✕";
+    removeBtn.innerHTML = iconSvg("x", 11);
     removeBtn.addEventListener("click", function() {
       S.pendingFiles.splice(idx, 1);
       renderAttachPreview();

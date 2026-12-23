@@ -6,6 +6,7 @@ import { escapeHtml, formatTokens, slugifyModelId, getRequestReasoningEffort, mo
 import { reportError, showWarning, updateContextUsage } from "./ui.js";
 import { log } from "./log.js";
 import { patchSettings } from "../../settings.js";
+import { icon } from "../icons.js";
 
 
 
@@ -283,7 +284,7 @@ export function updateModelDropdown() {
   var localItem = document.createElement("div");
   var isLocalSelected = currentProvider === "local" || currentProvider.startsWith("local:");
   localItem.className = "model-item" + (isLocalSelected ? " selected" : "");
-  localItem.innerHTML = '<span class="model-item-name">🏠 Local Models</span><span class="model-item-ctx">' + _t("本地") + '</span>';
+  localItem.innerHTML = '<span class="model-item-name">Local Models</span><span class="model-item-ctx">' + _t("本地") + '</span>';
   localItem.addEventListener("click", function() {
     switchModel("local", "Local Model", 0);
   });
@@ -341,7 +342,7 @@ export function updateModelDropdown() {
       (currentProvider === p.providerId && providerModelCount[p.providerId] === 1);
     item.className = "model-item" + (isSelected ? " selected" : "");
     var ctxStr = p.ctx ? formatTokens(p.ctx) : "";
-    item.innerHTML = '<span class="model-item-name">☁ ' + escapeHtml(p.name) + (p.supports_images ? ' 📷' : '') + '</span>' +
+    item.innerHTML = '<span class="model-item-name">' + escapeHtml(p.name) + (p.supports_images ? '<span class="model-item-cap">' + _t("图片") + '</span>' : '') + '</span>' +
       (ctxStr ? '<span class="model-item-ctx">' + ctxStr + '</span>' : '');
     item.addEventListener("click", function() {
       switchModel(p.key, p.name, p.ctx);
@@ -353,7 +354,7 @@ export function updateModelDropdown() {
   var addItem = document.createElement("div");
   addItem.className = "model-item model-add";
   addItem.id = "agent-model-add-cloud";
-  addItem.innerHTML = '<span class="model-item-name">+ ' + _t("添加云端模型") + '</span>';
+  addItem.innerHTML = '<span class="model-item-name model-add-label">' + icon("plus", 14) + '<span>' + _t("添加云端模型") + '</span></span>';
   addItem.addEventListener("click", function() {
     if (addCloudModelHandler) addCloudModelHandler();
   });

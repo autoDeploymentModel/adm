@@ -4,6 +4,7 @@ import { friendlyError } from "./agent/error.js";
 import { invoke } from "./agent/api.js";
 import { escapeHtml as escHtml } from "./agent/utils.js";
 import { loadSettings, patchSettings } from "../settings.js";
+import { icon } from "./icons.js";
 const template = `
 <style>
 
@@ -242,7 +243,7 @@ const template = `
 </style>
 <div id="settings-app">
   <div id="settings-header">
-    <button class="back-btn" id="back-btn">&#8592; ${_t("返回")}</button>
+    <button class="back-btn" id="back-btn">${icon("arrow-left", 15)}<span>${_t("返回")}</span></button>
     <span class="title">${_t("设置")}</span>
   </div>
   <div id="settings-layout">
@@ -362,7 +363,7 @@ const template = `
             </div>
           </div>
           <div class="param-group-title">${_t("主题配色")}</div>
-          <div class="param-desc" style="margin-bottom:14px;">${_t("选择界面配色，风格参考主流 VS Code 主题，点击即可一键切换（立即生效）")}</div>
+          <div class="param-desc" style="margin-bottom:14px;">${_t("选择界面配色，同一套「星夜」设计语言下的七种色调，点击即可一键切换（立即生效）")}</div>
           <div id="theme-grid" class="theme-grid"></div>
         </div>
       </div>
@@ -394,9 +395,9 @@ const template = `
           <div class="param-row">
             <div class="param-label"></div>
             <div class="param-input" style="display:flex;gap:10px;max-width:none;">
-              <button id="wxbot-bind-btn" style="background:var(--c-accent);color:#fff;border:none;padding:8px 20px;border-radius:8px;font-size:13px;cursor:pointer;">${_t("绑定微信")}</button>
-              <button id="wxbot-toggle-btn" style="display:none;background:var(--c-overlay);color:var(--c-text);border:none;padding:8px 20px;border-radius:8px;font-size:13px;cursor:pointer;">${_t("暂停")}</button>
-              <button id="wxbot-unbind-btn" class="btn-delete-llamacpp" style="display:none;padding:8px 20px;border-radius:8px;font-size:13px;">${_t("解绑")}</button>
+              <button class="wxbot-bind-btn" id="wxbot-bind-btn">${_t("绑定微信")}</button>
+              <button class="wxbot-toggle-btn" id="wxbot-toggle-btn" style="display:none;">${_t("暂停")}</button>
+              <button class="wxbot-unbind-btn" id="wxbot-unbind-btn" style="display:none;">${_t("解绑")}</button>
             </div>
           </div>
         </div>
@@ -439,10 +440,10 @@ const template = `
       <div id="panel-version" class="panel">
         <div class="panel-title">${_t("系统版本号")}</div>
         <table class="version-table">
-          <tr><td>${_t("ADM 版本")}</td><td id="v-adm">${_t("检测中...")} <span id="update-badge" style="display:none;color:#4caf50;font-size:12px;margin-left:6px;">${_t("✓ 最新")}</span></td></tr>
+          <tr><td>${_t("ADM 版本")}</td><td id="v-adm">${_t("检测中...")} <span id="update-badge" style="display:none;color:#4caf50;font-size:12px;margin-left:6px;">${icon("check", 12)} ${_t("最新")}</span></td></tr>
           <tr>
             <td style="padding-top:20px;" colspan="2">
-              <button class="btn-save" id="check-update-btn" style="margin-top:0;font-size:13px;padding:8px 20px;">${_t("检查新版本")}</button>
+              <button class="btn-save" id="check-update-btn">${_t("检查新版本")}</button>
               <span id="update-status" style="font-size:12px;color:var(--c-text-3);margin-left:12px;"></span>
             </td>
           </tr>
@@ -498,7 +499,7 @@ const template = `
   <div class="confirm-dialog">
     <div class="confirm-title">${_t("输入配对码")}</div>
     <div class="confirm-message" id="wxbot-code-hint">${_t("请输入微信手机端显示的配对数字：")}</div>
-    <input id="wxbot-code-input" type="text" inputmode="numeric" autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;border:1px solid var(--c-overlay-strong);background:rgba(255,255,255,0.06);color:#fff;font-size:16px;letter-spacing:2px;text-align:center;margin-bottom:16px;">
+    <input id="wxbot-code-input" type="text" inputmode="numeric" autocomplete="off">
     <div class="confirm-buttons">
       <button class="btn-cancel" id="wxbot-code-cancel-btn">${_t("取消")}</button>
       <button class="btn-confirm" id="wxbot-code-ok-btn">${_t("确定")}</button>
@@ -688,7 +689,7 @@ function setupProxyPanel() {
 async function loadVersionInfo() {
   try {
     const admVersion = await invoke("get_app_version");
-    document.getElementById("v-adm").innerHTML = admVersion + ' <span id="update-badge" style="display:none;color:#4caf50;font-size:12px;margin-left:6px;">' + _t("✓ 最新") + '</span>';
+    document.getElementById("v-adm").innerHTML = admVersion + ' <span id="update-badge" style="display:none;color:#4caf50;font-size:12px;margin-left:6px;">' + icon("check", 12) + ' ' + _t("最新") + '</span>';
 
     const pending = window.ADM && window.ADM.getAppUpdate ? window.ADM.getAppUpdate() : null;
     if (pending && pending.status === "ready") {
@@ -790,7 +791,7 @@ async function checkUpdateNow() {
       } else {
 
         window.ADM.showUpdateDialog(`
-          <div class="update-icon" style="font-size:40px;text-align:center;margin-bottom:12px;">📥</div>
+          <div class="update-icon" style="margin-bottom:12px;">${icon("download", 32)}</div>
           <div class="update-title" style="font-size:20px;font-weight:600;color:#fff;text-align:center;margin-bottom:8px;">${_t("发现新版本")}</div>
           <div class="update-desc" style="font-size:14px;color:var(--c-text-2);text-align:center;margin-bottom:20px;line-height:1.6;">${_t("有新版本可用，是否前往下载？")}</div>
           <div class="update-info-row" style="display:flex;justify-content:center;gap:24px;margin-bottom:20px;font-size:13px;">
@@ -798,7 +799,7 @@ async function checkUpdateNow() {
             <div class="info-item" style="text-align:center;"><div class="info-label" style="color:var(--c-text-3);font-size:11px;">${_t("最新版本")}</div><div class="info-value" style="color:var(--c-text);font-weight:500;margin-top:2px;">v${escHtml(result.remote_version)}</div></div>
           </div>
           <div class="update-buttons" style="display:flex;gap:12px;justify-content:center;">
-            <button class="update-btn-secondary" style="background:var(--c-overlay);color:var(--c-text);border:none;padding:10px 28px;border-radius:8px;font-size:14px;cursor:pointer;" onclick="window.ADM.hideUpdateDialog()">${_t("稍后再说")}</button>
+            <button class="update-btn-secondary" onclick="window.ADM.hideUpdateDialog()">${_t("稍后再说")}</button>
           </div>`);
       }
     } else {
@@ -954,7 +955,11 @@ function pushWxbotActivity(p) {
   el.innerHTML = wxbotActivities.map(function (a) {
     const t = new Date(a.ts || Date.now());
     const hh = ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2) + ":" + ("0" + t.getSeconds()).slice(-2);
-    const dir = a.direction === "in" ? _t("⬅️ 收") : (a.direction === "out" ? _t("➡️ 发") : "⚠️");
+    const dir = a.direction === "in"
+      ? '<span class="wxbot-dir">' + icon("arrow-down-left", 12) + _t("收") + "</span>"
+      : (a.direction === "out"
+        ? '<span class="wxbot-dir">' + icon("arrow-up-right", 12) + _t("发") + "</span>"
+        : '<span class="wxbot-dir warn">' + icon("alert-triangle", 12) + "</span>");
     return "<div>[" + hh + "] " + dir + " " + escHtml(a.summary || "") + "</div>";
   }).join("");
 }

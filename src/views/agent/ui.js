@@ -5,8 +5,11 @@ import { api } from "./api.js";
 import { formatTokens, isMsgAreaAtBottom, isFullyAtBottom } from "./utils.js";
 import { getErrorMessage, friendlyError } from "./error.js";
 import { log } from "./log.js";
+import { icon } from "../icons.js";
 
 var todosNoticeEl = null;
+var SEND_BTN_ICON = icon("arrow-up", 14);
+var QUEUE_BTN_ICON = icon("square", 12);
 
 
 export function exitManualScrollMode() {
@@ -211,15 +214,15 @@ export function updateSendButton() {
   var isCurrentRun = S.isSending && S.activeRun && S.activeRun.sessionId === S.currentConvId;
   var isCurrentQueued = !!(S.queuedRun && S.queuedRun.sessionId === S.currentConvId);
   if (isCurrentQueued) {
-    btn.textContent = _t("⏹ 取消排队");
+    btn.innerHTML = QUEUE_BTN_ICON + "<span>" + _t("取消排队") + "</span>";
     btn.classList.add("cancel");
     btn.title = _t("取消当前会话已排队、尚未开始的消息");
   } else if (isCurrentRun) {
-    btn.textContent = _t("📤 发送");
+    btn.innerHTML = SEND_BTN_ICON + "<span>" + _t("发送") + "</span>";
     btn.classList.remove("cancel");
     btn.title = _t("当前会话正在运行：发送的消息将插入当前对话继续处理（可用独立停止按钮中断运行）");
   } else {
-    btn.textContent = _t("📤 发送");
+    btn.innerHTML = SEND_BTN_ICON + "<span>" + _t("发送") + "</span>";
     btn.classList.remove("cancel");
 
     var others = (S.runs || []).filter(function(r) { return r.sessionId !== S.currentConvId && !r.queued; }).length;
@@ -367,7 +370,7 @@ export function hideInitProgress() {
 
   var msgArea = document.getElementById("agent-msg-area");
   if (msgArea && msgArea.querySelector(".agent-loading")) {
-    msgArea.innerHTML = '<div class="empty-state"><span class="empty-state-icon">🤖</span><span class="empty-state-text">' + _t("开始一个新的对话") + '</span></div>';
+    msgArea.innerHTML = '<div class="empty-state"><span class="empty-state-icon">${icon("sparkles", 26)}</span><span class="empty-state-text">' + _t("开始一个新的对话") + '</span></div>';
   }
   var convList = document.getElementById("agent-conv-list");
   if (convList && convList.querySelector(".skeleton-conv-item")) {
@@ -473,7 +476,7 @@ export function showChoice(opts) {
   overlay.innerHTML =
     '<div class="permission-modal">' +
       '<div class="permission-header">' +
-        '<span class="permission-icon">⚠️</span>' +
+        '<span class="permission-icon">${icon("alert-triangle", 18)}</span>' +
         '<span class="permission-title"></span>' +
       '</div>' +
       '<div class="permission-body"></div>' +

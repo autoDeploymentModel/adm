@@ -7,6 +7,7 @@ import { friendlyError } from "./agent/error.js";
 import { escapeHtml, parseContextSize, slugifyProviderKey, getRequestReasoningEffort, $input } from "./agent/utils.js";
 import { api, invoke } from "./agent/api.js";
 import { loadSettings, patchSettings, toAgentSettingsView } from "../settings.js";
+import { icon } from "./icons.js";
 import { checkModelSwitch, modelCompactionLimit } from "./agent/model.js";
 
 
@@ -354,7 +355,7 @@ const template = `
       <div class="cloud-models-desc">${_t("管理 OpenAI 兼容接口的云端模型（写入 admAgent.json 的 providers）；添加后可在 Agent 对话页的模型下拉中切换使用。")}</div>
     </div>
     <div class="cloud-provider-list" id="cloud-provider-list"></div>
-    <button class="cloud-add-btn" id="cloud-add-btn">+ ${_t("添加云端模型")}</button>
+    <button class="cloud-add-btn" id="cloud-add-btn">${icon("plus", 15)}<span>${_t("添加云端模型")}</span></button>
   </div>
 
   
@@ -362,7 +363,7 @@ const template = `
     <div class="cloud-dialog">
       <div class="cloud-dialog-header">
         <span class="cloud-dialog-title" id="cloud-model-title">${_t("添加云端模型")}</span>
-        <button class="cloud-dialog-close" id="cloud-model-close" title="${_t("关闭")}">✕</button>
+        <button class="cloud-dialog-close" id="cloud-model-close" title="${_t("关闭")}">${icon("x", 16)}</button>
       </div>
       <div class="cloud-dialog-body">
         <input type="text" class="cloud-input" id="cloud-model-baseurl" placeholder="${_t("API Base URL (如 https://api.example.com/v1)")}">
@@ -390,7 +391,7 @@ const template = `
     <div class="cloud-dialog" style="width:400px;">
       <div class="cloud-dialog-header">
         <span class="cloud-dialog-title">${_t("确认操作")}</span>
-        <button class="cloud-dialog-close" id="cloud-confirm-close" title="${_t("关闭")}">✕</button>
+        <button class="cloud-dialog-close" id="cloud-confirm-close" title="${_t("关闭")}">${icon("x", 16)}</button>
       </div>
       <div class="cloud-dialog-body">
         <div class="cloud-msg" id="cloud-confirm-text" style="min-height:0;"></div>
