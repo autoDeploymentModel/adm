@@ -45,6 +45,7 @@
 | --- | --- |
 | 文档目录索引（全部 `doc/` 文档的分类与查找入口） | [`doc/README.md`](doc/README.md) |
 | 外壳 / 视图 / 路由 / IPC / 类型（`src/index.html`、`src/views/*.js`、`jsconfig.json`、`src/types.d.ts`） | [`doc/desktop/frontend-architecture.md`](doc/desktop/frontend-architecture.md) |
+| 界面视觉风格（配色令牌 / 七套主题 / `#adm-skin` 皮肤层 / 图标与字体） | [`doc/desktop/ui-style.md`](doc/desktop/ui-style.md) |
 | Agent 视图交互与状态（`src/views/agent/` 的 store / render / ui / sse / workspace） | [`doc/desktop/frontend-agent-conventions.md`](doc/desktop/frontend-agent-conventions.md) |
 | 剪贴板粘贴、PDF 附件（`attach.js`、`pdf.js`、Rust `read_clipboard_files` / `clipboard_*`） | [`doc/desktop/attachments.md`](doc/desktop/attachments.md) |
 | `src-tauri/src/**`：自升级、下载、运行库预检、平台差异 | [`doc/desktop/rust-backend.md`](doc/desktop/rust-backend.md) |

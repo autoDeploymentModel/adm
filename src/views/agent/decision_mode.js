@@ -423,7 +423,7 @@ export function buildDecisionRawBlock(raw) {
   var details = document.createElement("details");
   details.className = "msg-decision-raw";
   var summary = document.createElement("summary");
-  summary.textContent = "🔧 " + _t("决策结果 (原始 JSON)");
+  summary.textContent = _t("决策结果 (原始 JSON)");
   summary.style.cssText = "cursor:pointer;font-size:12px;color:var(--c-text-3);";
   var body = document.createElement("pre");
   body.style.cssText = "white-space:pre-wrap;font-size:12px;color:var(--c-text-2);margin:6px 0 0;";

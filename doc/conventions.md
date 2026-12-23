@@ -20,6 +20,7 @@
 | 改动落点 | 必须同步更新 |
 | --- | --- |
 | 外壳 / 视图模块 / 路由 / IPC 调用方式（`src/index.html`、`src/views/*.js`、`jsconfig.json`、`src/types.d.ts`） | [desktop/frontend-architecture.md](desktop/frontend-architecture.md) |
+| 界面视觉风格（设计令牌 / 主题列表 `__ADM_THEMES` / `#adm-skin` 皮肤层 / 主题名称与文案） | [desktop/ui-style.md](desktop/ui-style.md) |
 | Agent 视图交互与状态（`src/views/agent/` 的 store / render / ui / sse / workspace 等） | [desktop/frontend-agent-conventions.md](desktop/frontend-agent-conventions.md) |
 | 剪贴板粘贴、PDF 附件（`attach.js`、`pdf.js`、`pdf_batch.js`、`src/vendor/pdfjs`、Rust 侧 `read_clipboard_files` / `clipboard_*`） | [desktop/attachments.md](desktop/attachments.md) |
 | `src-tauri/src/**`（除 docker 与构建链路：自升级、下载、运行库预检、平台差异） | [desktop/rust-backend.md](desktop/rust-backend.md) |

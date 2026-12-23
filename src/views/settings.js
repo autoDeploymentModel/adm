@@ -362,7 +362,7 @@ const template = `
             </div>
           </div>
           <div class="param-group-title">${_t("主题配色")}</div>
-          <div class="param-desc" style="margin-bottom:14px;">${_t("选择界面配色，风格参考主流 VS Code 主题，点击即可一键切换（立即生效）")}</div>
+          <div class="param-desc" style="margin-bottom:14px;">${_t("选择界面配色，同一套「星夜」设计语言下的七种色调，点击即可一键切换（立即生效）")}</div>
           <div id="theme-grid" class="theme-grid"></div>
         </div>
       </div>

@@ -195,7 +195,7 @@ export function renderConversationList() {
     var isQueuedRun = !!queuedRunInfo;
     var isBusy = isActiveRun || isQueuedRun || conv.is_busy || conv.busy || false;
 
-    var starHtml = isActive ? '<span class="conv-item-star">★</span>' : '';
+    var starHtml = isActive ? '<span class="conv-item-star"></span>' : '';
     var busyHtml = isBusy
       ? '<span class="conv-item-busy' + (isQueuedRun ? " queued" : "") + '" title="' + (isQueuedRun ? _t("排队中") : _t("运行中")) + '"></span>'
       : '';

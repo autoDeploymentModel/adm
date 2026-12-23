@@ -283,7 +283,7 @@ export function updateModelDropdown() {
   var localItem = document.createElement("div");
   var isLocalSelected = currentProvider === "local" || currentProvider.startsWith("local:");
   localItem.className = "model-item" + (isLocalSelected ? " selected" : "");
-  localItem.innerHTML = '<span class="model-item-name">🏠 Local Models</span><span class="model-item-ctx">' + _t("本地") + '</span>';
+  localItem.innerHTML = '<span class="model-item-name">Local Models</span><span class="model-item-ctx">' + _t("本地") + '</span>';
   localItem.addEventListener("click", function() {
     switchModel("local", "Local Model", 0);
   });
@@ -341,7 +341,7 @@ export function updateModelDropdown() {
       (currentProvider === p.providerId && providerModelCount[p.providerId] === 1);
     item.className = "model-item" + (isSelected ? " selected" : "");
     var ctxStr = p.ctx ? formatTokens(p.ctx) : "";
-    item.innerHTML = '<span class="model-item-name">☁ ' + escapeHtml(p.name) + (p.supports_images ? ' 📷' : '') + '</span>' +
+    item.innerHTML = '<span class="model-item-name">' + escapeHtml(p.name) + (p.supports_images ? '<span class="model-item-cap">' + _t("图片") + '</span>' : '') + '</span>' +
       (ctxStr ? '<span class="model-item-ctx">' + ctxStr + '</span>' : '');
     item.addEventListener("click", function() {
       switchModel(p.key, p.name, p.ctx);

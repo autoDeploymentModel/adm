@@ -197,7 +197,7 @@ export function renderSkillDropdown() {
 
   var header = document.createElement("div");
   header.className = "skill-dropdown-header";
-  header.innerHTML = '<span>🧩 ' + _t("选择技能") + '</span>' +
+  header.innerHTML = '<span>' + _t("选择技能") + '</span>' +
     '<button class="skill-dropdown-refresh' + (loadingSkills ? " loading" : "") + '" id="agent-skill-refresh" title="' + _t("刷新技能列表") + '">' + (loadingSkills ? "↻" : "⟳") + '</button>';
   dropdown.appendChild(header);
 
@@ -213,7 +213,7 @@ export function renderSkillDropdown() {
     var emptyEl = document.createElement("div");
     emptyEl.className = "skill-dropdown-empty";
     emptyEl.innerHTML =
-      '<div class="skill-dropdown-empty-icon">🧩</div>' +
+      '<div class="skill-dropdown-empty-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="3" width="7" height="7" rx="1.6"/><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/></svg></div>' +
       '<div>' + _t("暂无可用技能") + '</div>' +
       '<div style="margin-top:6px;font-size:11px;">' + _t("请到「技能管理」安装用户/项目技能，或刷新重试") + '</div>';
     dropdown.appendChild(emptyEl);
@@ -260,11 +260,11 @@ function updateSkillButton() {
     btn.title = _t("选择技能（仅显示用户与项目技能）；选中后将随下一条消息一起发送");
   } else if (attachedSkills.length === 1) {
     var nm = attachedSkills[0].name.slice(SKILL_ATTACH_PREFIX.length);
-    nameEl.textContent = "🧩 " + nm;
+    nameEl.textContent = nm;
     btn.classList.add("has-skill");
     btn.title = _t("已附加技能: ") + nm + _t("（点击下拉切换；发送后自动重置）");
   } else {
-    nameEl.textContent = "🧩 " + attachedSkills.length + _t(" 项技能");
+    nameEl.textContent = attachedSkills.length + _t(" 项技能");
     btn.classList.add("has-skill");
     btn.title = attachedSkills.map(function(f) { return f.name.slice(SKILL_ATTACH_PREFIX.length); }).join(", ") +
       _t("（点击下拉切换；发送后自动重置）");
@@ -359,7 +359,7 @@ function renderAttachPreviewPublic() {
     } else {
       var icon = document.createElement("span");
       icon.className = "attach-file-icon";
-      icon.textContent = f._skill ? "🧩" : "📄";
+      icon.innerHTML = f._skill ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="3" width="7" height="7" rx="1.6"/><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/></svg>' : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
       item.appendChild(icon);
     }
     var name = document.createElement("span");
