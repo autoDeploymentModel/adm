@@ -502,7 +502,7 @@ GUI 客户端在退出时应调用此接口，确保服务器端清理客户端�
 
 ### 1.9 统计总览（`GET /v1/stats/overview`）
 
-仅本机访问（本地 socket/pipe 或 loopback TCP，复用 `requireLocalConfigRequest`；否则 403 `{"message":"[config:local_only] 配置管理接口只允许本地访问"}`）。查询参数 `force=true` 或 `force=1` 强制重算并忽略文件戳缓存；缺省或其他值走服务端进程内缓存。工作目录取 `ReadDesktopSettingsView().Workdirs`（与 `GET /v1/settings/workdirs` 同源），聚合结果为每个项目读各自数据目录下的 `.admAgent/admAgent.db`（只读快照，不写工作区）。
+仅本机访问（本地 socket/pipe 或 loopback TCP，复用 `requireLocalConfigRequest`；否则 403 `{"message":"[config:local_only] 配置管理接口只允许本地访问"}`）。查询参数 `force=true` 或 `force=1` 强制重算并忽略文件戳缓存（仍重读元数据，未变更消息的逐消息解析缓存可复用并写回）；缺省或其他值走服务端进程内缓存与增量扫描。`admAgent server` 启动后会后台预热统计缓存。工作目录取 `ReadDesktopSettingsView().Workdirs`（与 `GET /v1/settings/workdirs` 同源），聚合结果为每个项目读各自数据目录下的 `.admAgent/admAgent.db`（只读快照，不写工作区）。
 
 响应 200（snake_case，时间戳为 Unix 秒）：
 
