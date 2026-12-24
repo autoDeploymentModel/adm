@@ -1,0 +1,17 @@
+{
+	"fixed": {
+		"file_version": "0.0.7",
+		"product_version": "0.0.7"
+	},
+	"info": {
+		"0409": {
+			"FileVersion": "0.0.7",
+			"ProductVersion": "0.0.7",
+			"CompanyName": "ADM",
+			"FileDescription": "ADM-GO",
+			"LegalCopyright": "(c) 2026 ADM",
+			"ProductName": "ADM-Go",
+			"Comments": "ADM-Go"
+		}
+	}
+}

@@ -1,0 +1,66 @@
+version: '3'
+
+tasks:
+  go:mod:tidy:
+    summary: Runs go mod tidy
+    internal: true
+    run: once
+    cmds:
+      - go mod tidy
+
+  install:frontend:deps:
+    summary: No external frontend dependencies
+    cmds:
+      - echo "static frontend, no npm dependencies"
+
+  prepare:agent:
+    summary: Copies the admAgent sidecar next to the application binary
+    run: once
+    cmds:
+      - node scripts/prepare-agent-binary.mjs
+
+  generate:bindings:
+    summary: Generates Wails bindings into the embedded asset directory
+    run: once
+    deps:
+      - task: go:mod:tidy
+    sources:
+      - "**/*.go"
+      - go.mod
+      - go.sum
+    generates:
+      - frontend/dist/bindings/**/*
+    cmds:
+      - wails3 generate bindings -b -d frontend/dist/bindings -clean
+
+  build:frontend:
+    summary: Syncs version metadata, mirrors ../src into frontend/dist and regenerates bindings
+    run: once
+    cmds:
+      - node scripts/sync-version.mjs
+      - node scripts/sync-frontend.mjs
+      - task: generate:bindings
+      - node scripts/verify-frontend.mjs
+
+  dev:frontend:
+    summary: Static frontend does not run a dev server
+    cmds:
+      - echo "static frontend assets are embedded after build"
+
+  generate:icons:
+    summary: Generates platform icons from build/appicon.png
+    run: once
+    dir: build
+    sources:
+      - appicon.png
+    generates:
+      - darwin/icons.icns
+      - windows/icon.ico
+    cmds:
+      - wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename windows/icon.ico
+
+  update:build-assets:
+    summary: Updates the build assets
+    dir: build
+    cmds:
+      - wails3 update build-assets -name "{{.APP_NAME}}" -binaryname "{{.APP_NAME}}" -config config.yml -dir .

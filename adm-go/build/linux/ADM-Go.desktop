@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ADM-Go
+Exec=ADM-Go
+Icon=ADM-Go
+Categories=Development;
+Terminal=false
+Keywords=wails
+Version=1.0
+StartupNotify=false

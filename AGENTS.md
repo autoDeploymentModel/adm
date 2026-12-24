@@ -10,11 +10,11 @@
 3. 读现有实现（grep / LSP）后做最小必要修改，沿用现有风格与依赖。
 4. 跑「验证矩阵」全部命中项，失败先修绿。
 5. 同一次改动内同步文档；完整映射见 [`doc/conventions.md#文档同步更新强制`](doc/conventions.md#文档同步更新强制)。
-6. 每次 `git commit` 都是多仓库操作：`adm`（Tauri 桌面端）、`adm-go`（Wails 桌面端，独立仓库）与 `admAgent/`（服务端）必须一起检查；本次任务涉及的端各自提交相关文件，禁止只提交其中一端而留下未提交的同步改动，也禁止夹带任务范围外改动。
+6. 每次 `git commit` 检查 `adm` 仓库（Tauri 桌面端与 `adm-go/` Wails 桌面端同仓）与 `admAgent/`（服务端）：本次任务涉及的文件各自提交，禁止只提交其中一端而留下未提交的同步改动，也禁止夹带任务范围外改动。
 
 ## 1. 硬边界
 
-- 桌面端 = ADM（`src/` + `src-tauri/`）与 ADM-Go（`adm-go/`，独立 git 仓库）；TUI / 服务端 = `admAgent/`。桌面端与 `admAgent/` 未经明确指示不混改；ADM 与 ADM-Go 是同一产品的两个实现，用户可见行为改动必须双端同步，禁止只修一端。
+- 桌面端 = ADM（`src/` + `src-tauri/`）与 ADM-Go（`adm-go/`，同属 `adm` 仓库）；TUI / 服务端 = `admAgent/`。桌面端与 `admAgent/` 未经明确指示不混改；ADM 与 ADM-Go 是同一产品的两个实现，用户可见行为改动必须双端同步，禁止只修一端。
 - `adm-go/frontend` 是 `src/` 的镜像（`adm-go/scripts/sync-frontend.mjs`），只改 `src/`，不要手改镜像；ADM-Go 的 Go 实现（`adm-go/internal/`）与 ADM 的 Rust 实现（`src-tauri/src/`）按行为对齐，用户可见差异必须显式记录。
 - `admAgent/` 可直接改：先搜源码确认现状；行为 / 契约改动必须同步文档并跑 Go 构建与相关测试。
 - 只用 `pnpm`（不用 `npm` / `yarn`）；仓库没有 linter / formatter / JS 测试框架，不要新增。

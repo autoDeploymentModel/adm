@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=ADM-Go
+Comment=ADM desktop application built with Wails v3
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/ADM-Go %u
+Terminal=false
+Type=Application
+Icon=ADM-Go
+Categories=Utility;
+StartupWMClass=ADM-Go
+
+ 

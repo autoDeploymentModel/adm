@@ -1,0 +1,44 @@
+version: '3'
+
+info:
+  companyName: "ADM"
+  productName: "ADM-Go"
+  productIdentifier: "com.adm.admgo"
+  description: "ADM-GO"
+  copyright: "(c) 2026 ADM"
+  comments: "ADM-Go"
+  version: "0.0.7"
+
+dev_mode:
+  root_path: .
+  log_level: warn
+  debounce: 500
+  ignore:
+    dir:
+      - .git
+      - node_modules
+      - frontend
+      - bin
+      - build
+    file:
+      - .DS_Store
+      - .gitignore
+      - .gitkeep
+      - "*_test.go"
+    watched_extension:
+      - "*.go"
+    git_ignore: true
+  executes:
+    - cmd: node scripts/sync-frontend.mjs
+      type: blocking
+    - cmd: wails3 generate bindings -b -d frontend/dist/bindings -clean
+      type: blocking
+    - cmd: wails3 build DEV=true
+      type: blocking
+    - cmd: wails3 task run
+      type: primary
+      exit_policy: shutdown
+
+fileAssociations:
+other:
+  - name: ADM data

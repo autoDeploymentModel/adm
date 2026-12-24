@@ -1,0 +1,52 @@
+version: '3'
+
+vars:
+  APP_NAME: "ADM-Go"
+  BIN_DIR: "bin"
+  GOOS: '{{.GOOS | default OS}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds the application
+    cmds:
+      - task: common:prepare:agent
+      - task: "{{.GOOS}}:build"
+
+  package:
+    summary: Packages the application
+    cmds:
+      - task: "{{.GOOS}}:package"
+
+  run:
+    summary: Runs the application
+    cmds:
+      - task: "{{.GOOS}}:run"
+
+  dev:
+    summary: Runs the application in development mode
+    cmds:
+      - wails3 dev -config ./build/config.yml
+
+  frontend:sync:
+    summary: Mirrors ../src and regenerates bindings
+    cmds:
+      - node scripts/sync-frontend.mjs
+      - wails3 generate bindings -b -d frontend/dist/bindings -clean
+      - node scripts/verify-frontend.mjs
+
+  test:
+    summary: Runs Go tests
+    cmds:
+      - go test ./... -count=1
+
+  lint:
+    summary: Runs gofmt and go vet
+    cmds:
+      - gofmt -l .
+      - go vet ./...

@@ -1,0 +1,36 @@
+# Generated frontend mirror (source of truth: ../src)
+/frontend/
+
+# Build outputs
+/bin/
+/build/bin/
+/dist/
+*.app/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Wails / Task caches
+/.task/
+/.wails/
+*.syso
+/build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+/.agent-*/
+
+# Local agent binaries (prepared by scripts/prepare-agent-binary.mjs)
+/binaries/
+/adm-binaries/
+/upstream-adm/
+/build/ios/
+
+# Go
+/vendor/
+*.test
+*.out
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

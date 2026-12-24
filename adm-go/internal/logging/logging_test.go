@@ -1,0 +1,158 @@
+package logging
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func closeLogger(t *testing.T, l *Logger) {
+	t.Helper()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.file != nil {
+		_ = l.file.Close()
+		l.file = nil
+	}
+}
+
+func readLogLines(t *testing.T, path string) []map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read log: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	out := make([]map[string]any, 0, len(lines))
+	for _, line := range lines {
+		if line == "" {
+			continue
+		}
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("invalid log line %q: %v", line, err)
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func TestLoggerRotatesWhileRunning(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "adm-desktop.jsonl")
+	l, err := newLogger(path, 1024)
+	if err != nil {
+		t.Fatalf("newLogger: %v", err)
+	}
+	defer closeLogger(t, l)
+
+	for i := range 40 {
+		l.emit(Info, "ui", "ui.test", fmt.Sprintf("line-%03d %s", i, strings.Repeat("x", 32)), nil, nil)
+	}
+
+	if st, err := os.Stat(path); err != nil || st.Size() == 0 {
+		t.Fatalf("active log file missing or empty after rotation: %v", err)
+	}
+
+	if st, err := os.Stat(path); err == nil && st.Size() > 1024+512 {
+		t.Fatalf("active log file not rotated: size=%d", st.Size())
+	}
+	if _, err := os.Stat(path + ".1"); err != nil {
+		t.Fatalf("expected rotated backup .1: %v", err)
+	}
+	if _, err := os.Stat(path + ".3"); err != nil {
+		t.Fatalf("expected rotated backup .3: %v", err)
+	}
+	if _, err := os.Stat(fmt.Sprintf("%s.%d", path, logMaxBackups+1)); !os.IsNotExist(err) {
+		t.Fatalf("backup beyond cap should not exist: %v", err)
+	}
+}
+
+func TestOpenRotatesOversizedFileAtStartup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "adm-desktop.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", 300)), 0o644); err != nil {
+		t.Fatalf("seed log: %v", err)
+	}
+	l, err := newLogger(path, 200)
+	if err != nil {
+		t.Fatalf("newLogger: %v", err)
+	}
+	defer closeLogger(t, l)
+
+	if _, err := os.Stat(path + ".1"); err != nil {
+		t.Fatalf("expected oversized file rotated at startup: %v", err)
+	}
+	if st, err := os.Stat(path); err != nil || st.Size() != 0 {
+		t.Fatalf("active file should start empty after startup rotation: size=%v err=%v", st, err)
+	}
+}
+
+func TestLoggerSchemaFields(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "adm-desktop.jsonl")
+	l, err := newLogger(path, logFileMaxBytes)
+	if err != nil {
+		t.Fatalf("newLogger: %v", err)
+	}
+	defer closeLogger(t, l)
+
+	l.emit(Info, "desktop.app", "desktop.app.start", "started", nil, nil)
+	l.emit(Debug, "SSE", "ui.SSE.debug", "hidden when debug is off", nil, nil)
+	l.emit(Info, "SSE", "ui.sse.event", "event", map[string]any{"origin": "ui", "doc": "doc-1", "bytes": 12}, map[string]any{"ws": "w1"})
+
+	entries := readLogLines(t, path)
+	if len(entries) != 2 {
+		t.Fatalf("expected 2 entries (debug filtered), got %d", len(entries))
+	}
+	first := entries[0]
+	for _, key := range []string{"v", "ts", "ts_ms", "seq", "lvl", "proc", "pid", "boot", "origin", "comp", "evt", "msg"} {
+		if _, ok := first[key]; !ok {
+			t.Fatalf("missing required schema field %q in %v", key, first)
+		}
+	}
+	if first["proc"] != "adm-desktop" {
+		t.Fatalf("proc = %v", first["proc"])
+	}
+	if first["boot"] == "" || len(fmt.Sprint(first["boot"])) != 36 {
+		t.Fatalf("boot should be a uuid, got %v", first["boot"])
+	}
+	if first["seq"].(float64) != 1 || entries[1]["seq"].(float64) != 2 {
+		t.Fatalf("seq should increment from 1: %v, %v", first["seq"], entries[1]["seq"])
+	}
+	second := entries[1]
+	if second["origin"] != "ui" || second["doc"] != "doc-1" {
+		t.Fatalf("UI batch must keep origin/doc, got origin=%v doc=%v", second["origin"], second["doc"])
+	}
+	trace, ok := second["trace"].(map[string]any)
+	if !ok || trace["ws"] != "w1" {
+		t.Fatalf("trace not preserved: %v", second["trace"])
+	}
+	if _, nested := second["attrs"]; nested {
+		t.Fatalf("attrs should be flattened, got nested attrs: %v", second["attrs"])
+	}
+}
+
+func TestLoggerReopensAfterFailedRuntimeRotation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "adm-desktop.jsonl")
+	l, err := newLogger(path, logFileMaxBytes)
+	if err != nil {
+		t.Fatalf("newLogger: %v", err)
+	}
+	defer closeLogger(t, l)
+
+	l.mu.Lock()
+	_ = l.file.Close()
+	l.file = nil
+	l.mu.Unlock()
+
+	l.emit(Info, "desktop.app", "desktop.app.recovered", "after failed rotation", nil, nil)
+	entries := readLogLines(t, path)
+	if len(entries) != 1 || entries[0]["evt"] != "desktop.app.recovered" {
+		t.Fatalf("expected the entry to be written after reopening, got %v", entries)
+	}
+}

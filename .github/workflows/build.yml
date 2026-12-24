@@ -22,12 +22,23 @@ jobs:
       contents: write
     outputs:
       release_id: ${{ steps.create.outputs.release_id }}
+      adm_go_version: ${{ steps.adm_go.outputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
           # 需要完整历史与全部 tag，才能生成「上个版本 → 当前版本」的更新内容
           fetch-depth: 0
+      - name: Resolve ADM-Go version
+        id: adm_go
+        shell: bash
+        run: |
+          VERSION=$(node -e "const fs=require('fs');const s=fs.readFileSync('adm-go/version.go','utf8');const m=s.match(/Version\s*=\s*\"([^\"]+)\"/);process.stdout.write(m?m[1]:'')")
+          if [ -z "$VERSION" ]; then
+            echo "::error::无法从 adm-go/version.go 解析版本号"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Create or reuse release
         id: create
         env:
@@ -286,10 +297,172 @@ jobs:
             Write-Warning "未找到 ADM.exe"
           }
 
-  # 三个平台全部构建并上传成功后才发布；任一平台失败时 release 保持草稿，
-  # 不会像 v0.8.7 那样对外暴露缺 macOS dmg 的版本。
+  build-adm-go:
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            arch: amd64
+          - os: macos-15
+            platform: darwin
+            arch: arm64
+          - os: ubuntu-24.04
+            platform: linux
+            arch: amd64
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: adm-go
+    env:
+      GO_VERSION: '1.26.x'
+      WAILS_VERSION: v3.1.0
+      VERSION: ${{ needs.create-release.outputs.adm_go_version }}
+      ADM_GO_UPSTREAM_SRC: ${{ github.workspace }}/src
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Checkout admAgent binaries
+        uses: actions/checkout@v5
+        with:
+          repository: autoDeploymentModel/adm-binaries
+          path: adm-binaries
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          cache-dependency-path: adm-go/go.sum
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y software-properties-common
+          sudo add-apt-repository -y universe
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config \
+            libgtk-4-dev libwebkitgtk-6.0-dev \
+            libayatana-appindicator3-dev librsvg2-dev \
+            patchelf file desktop-file-utils
+          export PKG_CONFIG_PATH="/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          echo "PKG_CONFIG_PATH=$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+          pkg-config --exists gtk4
+          pkg-config --exists webkitgtk-6.0
+          pkg-config --modversion gtk4
+          pkg-config --modversion webkitgtk-6.0
+
+      - name: Install Wails CLI
+        shell: bash
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS_VERSION }}
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare admAgent sidecar
+        shell: bash
+        run: node scripts/prepare-agent-binary.mjs
+
+      - name: Prepare embedded frontend for tests
+        shell: bash
+        run: node scripts/sync-frontend.mjs
+
+      - name: Install NSIS (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          choco install nsis --no-progress -y
+          "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Run Go tests
+        shell: bash
+        run: go test ./... -count=1
+
+      - name: Build Windows installer
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: |
+          wails3 task build
+          wails3 task windows:package INSTALL_SCOPE=user
+
+      - name: Build macOS DMG
+        if: matrix.platform == 'darwin'
+        shell: bash
+        run: |
+          wails3 task build
+          wails3 task darwin:package:dmg
+
+      - name: Build Linux packages
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          GOARCH: amd64
+          GIT_COMMITTER_NAME: ADM
+          GIT_COMMITTER_EMAIL: noreply@adm.local
+        run: |
+          wails3 task build
+          wails3 task linux:generate:dotdesktop
+          wails3 task linux:generate:deb
+          wails3 task linux:create:appimage
+
+      - name: Upload release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          case "${{ matrix.platform }}" in
+            windows) files=(bin/*-installer.exe) ;;
+            darwin) files=(bin/*.dmg) ;;
+            linux) files=(bin/*.deb bin/*.AppImage) ;;
+          esac
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::没有找到 ${{ matrix.platform }} 发布产物"
+            ls -la bin || true
+            exit 1
+          fi
+
+          PREFIX="adm-go-${VERSION}-${{ matrix.platform }}-${{ matrix.arch }}"
+
+          UPLOAD_URL=$(gh api "repos/$REPO/releases/$RELEASE_ID" --jq '.upload_url' | sed 's/{?name,label}//')
+          if [ -z "$UPLOAD_URL" ]; then
+            echo "::error::无法获取 Release $RELEASE_ID 的资产上传地址"
+            exit 1
+          fi
+
+          for file in "${files[@]}"; do
+            ext="${file##*.}"
+            name="${PREFIX}.${ext}"
+            existing_id=$(gh api "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" \
+              --jq ".[] | select(.name == \"$name\") | .id" 2>/dev/null | head -n 1 || true)
+            if [[ "$existing_id" =~ ^[0-9]+$ ]]; then
+              gh api -X DELETE "repos/$REPO/releases/assets/$existing_id" >/dev/null
+            fi
+            echo "uploading: $name"
+            gh api --method POST \
+              -H "Content-Type: application/octet-stream" \
+              --input "$file" \
+              "$UPLOAD_URL?name=$name" >/dev/null
+          done
+
+  # ADM 与 ADM-Go 全部平台的构建与资产上传都成功后才发布；任一任务失败时 release 保持草稿，
+  # 不会像 v0.8.7 那样对外暴露缺资产的版本。
   publish-release:
-    needs: [create-release, build]
+    needs: [create-release, build, build-adm-go]
     runs-on: ubuntu-latest
     permissions:
       contents: write
