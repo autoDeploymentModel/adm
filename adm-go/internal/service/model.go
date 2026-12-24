@@ -94,6 +94,16 @@ func NewModelService() *ModelService {
 	return &ModelService{downloads: map[string]uint8{}, phases: map[string]string{}}
 }
 
+func validModelID(modelID string) bool {
+	if modelID == "" || modelID != strings.TrimSpace(modelID) || modelID == "." || modelID == ".." {
+		return false
+	}
+	if strings.ContainsAny(modelID, `/\`) {
+		return false
+	}
+	return filepath.Base(modelID) == modelID
+}
+
 func (s *ModelService) Shutdown() {
 	s.mu.Lock()
 	pid := s.runningPID
@@ -266,6 +276,9 @@ func (s *ModelService) FetchModelList() ([]RemoteModel, error) {
 }
 
 func (s *ModelService) DownloadModel(modelID, modelURL string, modelMmproj *string, modelType string) error {
+	if !validModelID(modelID) {
+		return fmt.Errorf("非法模型 ID: %s", modelID)
+	}
 	s.mu.Lock()
 	if _, exists := s.downloads[modelID]; exists {
 		s.mu.Unlock()
@@ -417,6 +430,9 @@ func downloadWithResume(client *http.Client, url, finalPath, partPath string, on
 }
 
 func (s *ModelService) StartModel(modelID string, params config.LaunchParams, supportImages bool, modelFilename *string) error {
+	if !validModelID(modelID) {
+		return fmt.Errorf("非法模型 ID: %s", modelID)
+	}
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
 	s.mu.Lock()
@@ -682,6 +698,9 @@ func (s *ModelService) GetDownloadingPhases() map[string]string {
 }
 
 func (s *ModelService) DeleteLocalModel(modelID string) error {
+	if !validModelID(modelID) {
+		return fmt.Errorf("非法模型 ID: %s", modelID)
+	}
 	s.mu.Lock()
 	running := s.runningModelID == modelID && s.runningPID != 0
 	s.mu.Unlock()

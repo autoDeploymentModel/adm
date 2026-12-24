@@ -80,7 +80,7 @@ func main() {
 	}
 	logging.Infof("desktop.app", "desktop.app.start", "Desktop application started", map[string]any{
 		"version": config.Version,
-		"os":      "windows",
+		"os":      runtime.GOOS,
 	})
 
 	agentManager := agent.NewManager()

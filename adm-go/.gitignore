@@ -21,7 +21,6 @@
 # Local agent binaries (prepared by scripts/prepare-agent-binary.mjs)
 /binaries/
 /adm-binaries/
-/upstream-adm/
 /build/ios/
 
 # Go

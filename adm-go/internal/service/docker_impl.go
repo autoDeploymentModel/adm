@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"admgo/internal/config"
@@ -87,7 +89,7 @@ func dockerCLI() (string, error) {
 
 func (d *DockerService) CheckDockerEnv() map[string]any {
 	env := map[string]any{
-		"platform":           "windows",
+		"platform":           runtime.GOOS,
 		"installed":          false,
 		"version":            "",
 		"daemon_running":     false,
@@ -231,7 +233,7 @@ func (d *DockerService) pullImage(modelID, image string) error {
 		return fmt.Errorf("启动 docker pull 失败: %w", err)
 	}
 	d.setCancelCmd(modelID, cmd)
-	lines := 0
+	var lines atomic.Int64
 	scan := func(r io.Reader) {
 		sc := bufio.NewScanner(r)
 		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -240,8 +242,7 @@ func (d *DockerService) pullImage(modelID, image string) error {
 			if line == "" {
 				continue
 			}
-			lines++
-			progress := uint8(10 + lines*3)
+			progress := uint8(10 + lines.Add(1)*3)
 			if progress > 92 {
 				progress = 92
 			}
