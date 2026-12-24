@@ -22,6 +22,7 @@ jobs:
       contents: write
     outputs:
       release_id: ${{ steps.create.outputs.release_id }}
+      tag: ${{ steps.create.outputs.tag }}
       adm_go_version: ${{ steps.adm_go.outputs.version }}
     steps:
       - name: Checkout repository
@@ -47,6 +48,12 @@ jobs:
           REPO="${{ github.repository }}"
           VERSION=$(jq -r .version src-tauri/tauri.conf.json)
           TAG="v$VERSION"
+
+          TAG_REF=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq '.object.sha' 2>/dev/null || true)
+          if ! [[ "$TAG_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::发布 tag $TAG 不存在，请先推送 tag 再触发发布"
+            exit 1
+          fi
 
           # 更新内容 = 上一个版本 tag 到当前版本之间的全部提交。
           # tag 触发的构建取 tag 本身；手动触发的构建取 HEAD（版本号可能已打过 tag，提交还在后面）。
@@ -108,6 +115,7 @@ jobs:
             exit 1
           fi
           echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
   build:
     needs: create-release
@@ -470,7 +478,14 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+          TAG: ${{ needs.create-release.outputs.tag }}
         run: |
+          RELEASE_TAG=$(gh api "repos/${{ github.repository }}/releases/$RELEASE_ID" --jq '.tag_name' 2>/dev/null || true)
+          if [ "$RELEASE_TAG" != "$TAG" ]; then
+            echo "::error::Release $RELEASE_ID 的 tag 为 $RELEASE_TAG，与发布版本 $TAG 不一致"
+            exit 1
+          fi
           printf '{"draft": false}' \
-            | gh api -X PATCH "repos/${{ github.repository }}/releases/${{ needs.create-release.outputs.release_id }}" \
+            | gh api -X PATCH "repos/${{ github.repository }}/releases/$RELEASE_ID" \
               --input - --jq '"published: " + .html_url'

@@ -16,6 +16,7 @@
     "sign:windows": "powershell -ExecutionPolicy Bypass -File scripts/sign-windows.ps1",
     "release:macos": "pnpm tauri:build:macos && pnpm sign:macos",
     "release:windows": "pnpm tauri:build:windows && pnpm sign:windows",
+    "gitee:sync": "bash scripts/sync-gitee.sh",
     "fix:macos": "bash scripts/fix-macos-damaged.sh"
   },
   "devDependencies": {

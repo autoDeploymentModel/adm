@@ -145,6 +145,18 @@ git tag v0.7.3
 git push origin v0.7.3
 ```
 
+### Gitee 发布同步
+
+```bash
+# 把 GitHub 最新已发布 Release 同步到 Gitee（需要 GITEE_TOKEN 私人令牌）
+GITEE_TOKEN=xxx pnpm gitee:sync
+
+# 指定版本
+GITEE_TOKEN=xxx pnpm gitee:sync v0.9.1
+```
+
+同步 tag、Release 正文与附件；Gitee 免费仓库单附件上限 100MB，AppImage 默认跳过，详见 [`doc/desktop/build-and-release.md`](doc/desktop/build-and-release.md)。
+
 ### 运行要求
 
 - **LLM（GGUF）**：任意支持 llama.cpp 的平台；图片生成模型需要 **Windows + NVIDIA 显卡 + Docker Desktop**（依赖 WSL2 与 nvidia-container-toolkit），应用会提前检测并给出明确原因。
