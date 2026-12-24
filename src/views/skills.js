@@ -965,7 +965,8 @@ async function refreshData() {
   state.mineViaServer = false;
   state.mineWsId = "";
   try {
-    await ensureServer();
+    const serverInfo = await ensureServer();
+    const clientId = serverInfo && serverInfo.client_id ? String(serverInfo.client_id) : "";
     const snapshot = await loadSettings();
     const workdir = toAgentSettingsView(snapshot).agent_workdir || "";
     const workspaces = await api("GET", "/v1/workspaces");
@@ -973,8 +974,8 @@ async function refreshData() {
     const matched = arr.find(function (w) { return w.path === workdir; });
     let wsId = matched ? matched.id : "";
     if (!wsId && workdir) {
-      const nw = await api("POST", "/v1/workspaces", { path: workdir });
-      wsId = nw && nw.id ? nw.id : "";
+      const nw = await invoke("create_workspace", { path: workdir, clientId: clientId });
+      wsId = nw && nw.workspace_id ? nw.workspace_id : "";
     }
     if (wsId) {
       state.mineWsId = wsId;
