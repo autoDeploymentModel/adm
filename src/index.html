@@ -27,6 +27,7 @@
       --c-text-hi: #ffffff;
       --c-overlay: rgba(255, 255, 255, 0.1);
       --c-overlay-strong: rgba(255, 255, 255, 0.2);
+      --titlebar-height: 36px;
     }
     html[data-theme="vscode"] {
       --c-bg: #1e1e1e; --c-bg-deep: #181818; --c-panel: #252526; --c-panel-2: #2d2d30;
@@ -88,6 +89,115 @@
       display: flex;
       flex-direction: column;
       height: 100vh;
+    }
+
+    #titlebar {
+      height: var(--titlebar-height);
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-left: 10px;
+      background: var(--c-bg-deep);
+      color: var(--c-text-2);
+      border-bottom: 1px solid var(--c-border-soft);
+      user-select: none;
+      -webkit-user-select: none;
+      --wails-draggable: drag;
+    }
+
+    #titlebar-brand {
+      height: 100%;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    #titlebar-icon {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+
+    #titlebar-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--c-text);
+      white-space: nowrap;
+    }
+
+    #titlebar-version {
+      font-size: 11px;
+      color: var(--c-text-3);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #titlebar-version:empty {
+      display: none;
+    }
+
+    #titlebar-controls {
+      height: 100%;
+      display: flex;
+      align-items: stretch;
+      flex-shrink: 0;
+      --wails-draggable: no-drag;
+    }
+
+    .titlebar-btn {
+      width: 46px;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--c-text-2);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: default;
+      transition: background-color 0.12s ease, color 0.12s ease;
+      --wails-draggable: no-drag;
+    }
+
+    .titlebar-btn:hover {
+      background: var(--c-overlay);
+      color: var(--c-text-hi);
+    }
+
+    .titlebar-btn:active {
+      background: var(--c-overlay-strong);
+    }
+
+    #titlebar-close:hover {
+      background: #e81123;
+      color: #ffffff;
+    }
+
+    #titlebar-close:active {
+      background: #c50f1f;
+      color: #ffffff;
+    }
+
+    .titlebar-btn-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    html[data-platform="macos"] #titlebar {
+      padding-left: 78px;
+    }
+
+    html[data-platform="macos"] #titlebar-controls {
+      display: none;
     }
 
     #view-root {
@@ -311,7 +421,7 @@
 
     #view-progress {
       position: fixed;
-      top: 0; left: 0;
+      top: var(--titlebar-height); left: 0;
       height: 2px;
       width: 0;
       background: linear-gradient(90deg,
@@ -369,7 +479,7 @@
 
     .agent-unavailable-banner {
       position: fixed;
-      top: 12px;
+      top: calc(var(--titlebar-height) + 12px);
       left: 50%;
       transform: translateX(-50%);
       z-index: 10000;
@@ -438,6 +548,18 @@
   </div>
 
   <div id="app">
+    <div id="titlebar" data-tauri-drag-region="deep">
+      <div id="titlebar-brand">
+        <img id="titlebar-icon" src="./app-icon.png" alt="" draggable="false">
+        <span id="titlebar-title">ADM</span>
+        <span id="titlebar-version"></span>
+      </div>
+      <div id="titlebar-controls">
+        <button type="button" id="titlebar-min" class="titlebar-btn" aria-label="Minimize"><span class="titlebar-btn-icon" data-adm-icon="window-minimize" data-adm-icon-size="12"></span></button>
+        <button type="button" id="titlebar-max" class="titlebar-btn" aria-label="Maximize"><span class="titlebar-btn-icon" id="titlebar-max-icon" data-adm-icon="window-maximize" data-adm-icon-size="12"></span></button>
+        <button type="button" id="titlebar-close" class="titlebar-btn" aria-label="Close"><span class="titlebar-btn-icon" data-adm-icon="window-close" data-adm-icon-size="12"></span></button>
+      </div>
+    </div>
     <div id="view-root"></div>
     <div id="hardware-bar">
       <div id="nav-items">
@@ -491,6 +613,7 @@
 
     import { escapeHtml as escHtml, formatBytes, sleep } from "./views/agent/utils.js";
     import { icon } from "./icons.js";
+    import { initTitlebar } from "./titlebar.js";
     document.querySelectorAll("[data-adm-icon]").forEach(function (el) {
       el.innerHTML = icon(el.getAttribute("data-adm-icon"), Number(el.getAttribute("data-adm-icon-size")) || 16);
     });
@@ -498,6 +621,7 @@
     const listen = window.__TAURI__?.event?.listen || window.__TAURI_INTERNALS__?.listen;
     window.__adm_invoke = invoke;
     window.__adm_listen = listen;
+    initTitlebar({ invoke });
     const _structuredLog = await import("./views/agent/log.js");
     window.addEventListener("error", function(event) {
       if (event.source !== window) return;

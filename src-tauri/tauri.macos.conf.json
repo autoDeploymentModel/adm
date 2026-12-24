@@ -1,0 +1,18 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "ADM",
+        "width": 1440,
+        "height": 800,
+        "center": true,
+        "minWidth": 1440,
+        "minHeight": 800,
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      }
+    ]
+  }
+}

@@ -28,6 +28,8 @@ const state = {
 
   fetchSeq: 0,
   lastFetchSig: "",
+  modelOptions: [],
+  modelActive: -1,
 
   closeTimer: null,
 
@@ -302,6 +304,38 @@ const template = `
     min-height: 16px;
   }
 
+  .cloud-modelid-menu {
+    display: none;
+    position: fixed;
+    z-index: 9200;
+    padding: 4px;
+    max-height: 220px;
+    overflow-y: auto;
+    background: var(--c-raise);
+    border: 1px solid var(--c-border);
+    border-radius: 8px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
+
+  .cloud-modelid-menu.show { display: block; }
+
+  .cloud-modelid-item {
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: var(--c-text);
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cloud-modelid-item:hover,
+  .cloud-modelid-item.active {
+    background: var(--c-overlay);
+    color: var(--c-text-hi);
+  }
+
   .cloud-msg {
     font-size: 12px;
     min-height: 18px;
@@ -374,8 +408,7 @@ const template = `
       <div class="cloud-dialog-body">
         <input type="text" class="cloud-input" id="cloud-model-baseurl" placeholder="${_t("API Base URL (如 https://api.example.com/v1)")}">
         <input type="text" class="cloud-input" id="cloud-model-apikey" placeholder="API Key">
-        <input type="text" class="cloud-input" id="cloud-model-modelid" list="cloud-model-modelid-options" placeholder="${_t("模型ID (如 Big Pickle, 可下拉选择或手动填写)")}">
-        <datalist id="cloud-model-modelid-options"></datalist>
+        <input type="text" class="cloud-input" id="cloud-model-modelid" placeholder="${_t("模型ID (如 Big Pickle, 可下拉选择或手动填写)")}" autocomplete="off">
         <div id="cloud-model-fetch-msg" class="cloud-hint"></div>
         <input type="text" class="cloud-input" id="cloud-model-name" placeholder="${_t("模型名称 (可选, 默认使用模型ID)")}">
         <div id="cloud-model-key-hint" class="cloud-hint"></div>
@@ -409,6 +442,7 @@ const template = `
     </div>
   </div>
 
+  <div class="cloud-modelid-menu" id="cloud-modelid-menu"></div>
   <div class="cloud-toast" id="cloud-toast"></div>
 </div>
 `;
@@ -668,6 +702,7 @@ function openEditDialog(p) {
 }
 
 function closeDialog() {
+  closeModelIdMenu();
   document.getElementById("cloud-model-overlay").classList.remove("show");
 }
 
@@ -702,11 +737,140 @@ function updateKeyHint() {
 
 function clearModelIdOptions() {
   state.fetchSeq++;
-  var dl = document.getElementById("cloud-model-modelid-options");
-  if (dl) dl.innerHTML = "";
+  state.modelOptions = [];
+  state.modelActive = -1;
+  closeModelIdMenu();
   state.lastFetchSig = "";
   var msgEl = document.getElementById("cloud-model-fetch-msg");
   if (msgEl) { msgEl.textContent = ""; msgEl.style.color = ""; }
+}
+
+function closeModelIdMenu() {
+  var menu = document.getElementById("cloud-modelid-menu");
+  if (menu) menu.classList.remove("show");
+  state.modelActive = -1;
+}
+
+function syncModelIdActive() {
+  var menu = document.getElementById("cloud-modelid-menu");
+  if (!menu) return;
+  for (var i = 0; i < menu.children.length; i++) {
+    menu.children[i].classList.toggle("active", i === state.modelActive);
+  }
+}
+
+function pickModelId(id) {
+  var input = $input("cloud-model-modelid");
+  if (input) {
+    input.value = id;
+    input.focus();
+  }
+  closeModelIdMenu();
+  updateKeyHint();
+}
+
+function renderModelIdMenu(filterByValue) {
+  var menu = document.getElementById("cloud-modelid-menu");
+  var input = $input("cloud-model-modelid");
+  if (!menu || !input) return;
+  var q = filterByValue ? input.value.trim().toLowerCase() : "";
+  var items = state.modelOptions.filter(function(id) {
+    return !q || id.toLowerCase().indexOf(q) >= 0;
+  });
+  if (!items.length) {
+    closeModelIdMenu();
+    return;
+  }
+  menu.innerHTML = "";
+  items.forEach(function(id, index) {
+    var item = document.createElement("div");
+    item.className = "cloud-modelid-item";
+    item.textContent = id;
+    item.title = id;
+    item.addEventListener("mousedown", function(e) {
+      e.preventDefault();
+      pickModelId(id);
+    });
+    item.addEventListener("mousemove", function() {
+      if (state.modelActive === index) return;
+      state.modelActive = index;
+      syncModelIdActive();
+    });
+    menu.appendChild(item);
+  });
+  var rect = input.getBoundingClientRect();
+  var spaceBelow = window.innerHeight - rect.bottom - 12;
+  var spaceAbove = rect.top - 12;
+  menu.style.left = rect.left + "px";
+  menu.style.width = rect.width + "px";
+  menu.style.maxHeight = Math.max(80, Math.min(220, Math.max(spaceBelow, spaceAbove))) + "px";
+  if (spaceBelow >= 160 || spaceBelow >= spaceAbove) {
+    menu.style.top = (rect.bottom + 4) + "px";
+    menu.style.bottom = "auto";
+  } else {
+    menu.style.top = "auto";
+    menu.style.bottom = (window.innerHeight - rect.top + 4) + "px";
+  }
+  menu.classList.add("show");
+}
+
+function openModelIdMenu(filterByValue) {
+  if (!state.modelOptions.length) {
+    closeModelIdMenu();
+    return;
+  }
+  state.modelActive = -1;
+  renderModelIdMenu(filterByValue);
+}
+
+function onModelIdKeydown(e) {
+  var menu = document.getElementById("cloud-modelid-menu");
+  if (!menu) return;
+  if (!menu.classList.contains("show")) {
+    if (e.key === "ArrowDown" && state.modelOptions.length) {
+      e.preventDefault();
+      openModelIdMenu(false);
+      state.modelActive = 0;
+      syncModelIdActive();
+    }
+    return;
+  }
+  var count = menu.children.length;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (!count) return;
+    if (e.key === "ArrowDown") state.modelActive = state.modelActive < 0 ? 0 : (state.modelActive + 1) % count;
+    else state.modelActive = state.modelActive <= 0 ? count - 1 : state.modelActive - 1;
+    syncModelIdActive();
+    var active = menu.children[state.modelActive];
+    if (active && active.scrollIntoView) active.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (e.key === "Enter") {
+    if (state.modelActive >= 0 && menu.children[state.modelActive]) {
+      e.preventDefault();
+      pickModelId(menu.children[state.modelActive].textContent || "");
+    }
+    return;
+  }
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeModelIdMenu();
+  }
+}
+
+function onModelIdDocMouseDown(e) {
+  var menu = document.getElementById("cloud-modelid-menu");
+  if (!menu || !menu.classList.contains("show")) return;
+  var input = $input("cloud-model-modelid");
+  if (e.target instanceof Node && (menu.contains(e.target) || e.target === input)) return;
+  closeModelIdMenu();
+}
+
+function onModelIdViewportChange(e) {
+  var menu = document.getElementById("cloud-modelid-menu");
+  if (e && e.target === menu) return;
+  closeModelIdMenu();
 }
 
 
@@ -734,32 +898,34 @@ function probeModels(base, key) {
 async function fetchModelIds() {
   var base = $input("cloud-model-baseurl").value.trim().replace(/\/+$/, "");
   var key = $input("cloud-model-apikey").value.trim();
-  var dl = document.getElementById("cloud-model-modelid-options");
-  if (!dl) return;
+  if (!document.getElementById("cloud-modelid-menu")) return;
   if (!base) { clearModelIdOptions(); return; }
   var sig = base + "|" + key;
   if (sig === state.lastFetchSig) return;
   state.lastFetchSig = sig;
+  state.modelOptions = [];
+  state.modelActive = -1;
+  closeModelIdMenu();
   var seq = ++state.fetchSeq;
   fetchModelsMsg(_t("正在获取模型列表…"), "var(--c-text-2)");
   try {
     var ids = await probeModels(base, key);
     if (seq !== state.fetchSeq) return;
-    dl.innerHTML = "";
-    (ids || []).forEach(function(id) {
-      if (!id) return;
-      var o = document.createElement("option");
-      o.value = String(id);
-      dl.appendChild(o);
+    state.modelOptions = (ids || []).map(function(id) { return String(id); }).filter(function(id) {
+      return !!id;
     });
-    if (dl.children.length > 0) {
-      fetchModelsMsg(_t("已获取 ") + dl.children.length + _t(" 个候选模型，点击模型ID输入框可下拉选择"), "var(--c-text-2)");
+    var menu = document.getElementById("cloud-modelid-menu");
+    if (menu && menu.classList.contains("show")) renderModelIdMenu(false);
+    if (state.modelOptions.length > 0) {
+      fetchModelsMsg(_t("已获取 ") + state.modelOptions.length + _t(" 个候选模型，点击模型ID输入框可下拉选择"), "var(--c-text-2)");
     } else {
       fetchModelsMsg(_t("接口返回成功但没有解析到模型，可能不是 OpenAI 兼容格式，请手动填写"), "#f59e0b");
     }
   } catch (e) {
     if (seq !== state.fetchSeq) return;
-    dl.innerHTML = "";
+    state.modelOptions = [];
+    state.modelActive = -1;
+    closeModelIdMenu();
     state.lastFetchSig = "";
     fetchModelsMsg(_t("获取模型列表失败 ") + e + _t("，请检查 Base URL / Key，仍可手动填写模型ID"), "#ef4444");
   }
@@ -927,6 +1093,15 @@ function bindEvents() {
   document.getElementById("cloud-model-close").addEventListener("click", closeDialog);
   document.getElementById("cloud-model-submit").addEventListener("click", submitModel);
 
+  var modelIdInput = document.getElementById("cloud-model-modelid");
+  if (modelIdInput) {
+    modelIdInput.addEventListener("click", function() { openModelIdMenu(false); });
+    modelIdInput.addEventListener("input", function() { renderModelIdMenu(true); });
+    modelIdInput.addEventListener("keydown", onModelIdKeydown);
+  }
+  document.addEventListener("mousedown", onModelIdDocMouseDown);
+  document.addEventListener("scroll", onModelIdViewportChange, true);
+  window.addEventListener("resize", onModelIdViewportChange);
 
   ["cloud-model-name", "cloud-model-modelid"].forEach(function(id) {
     var el = document.getElementById(id);
@@ -957,10 +1132,13 @@ export default {
     if (params && params.add === "1") openAddDialog();
   },
   unmount() {
-
     state.seq++;
     state.fetchSeq++;
     if (state.closeTimer !== null) { clearTimeout(state.closeTimer); state.closeTimer = null; }
     if (toastTimer !== null) { clearTimeout(toastTimer); toastTimer = null; }
+    document.removeEventListener("mousedown", onModelIdDocMouseDown);
+    document.removeEventListener("scroll", onModelIdViewportChange, true);
+    window.removeEventListener("resize", onModelIdViewportChange);
+    closeModelIdMenu();
   },
 };

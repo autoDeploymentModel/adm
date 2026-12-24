@@ -19,7 +19,7 @@
         "center": true,
         "minWidth": 1440,
         "minHeight": 800,
-        "decorations": true
+        "decorations": false
       }
     ],
     "security": {

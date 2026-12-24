@@ -130,6 +130,14 @@ declare global {
     ADM: any;
     __TAURI__?: any;
     __TAURI_INTERNALS__?: any;
+    wails?: {
+      Window?: {
+        Minimise(): Promise<void>;
+        ToggleMaximise(): Promise<void>;
+        Close(): Promise<void>;
+        IsMaximised(): Promise<boolean>;
+      };
+    };
     goAgent: () => Promise<void>;
     openUrl: (url: string) => void;
   }
