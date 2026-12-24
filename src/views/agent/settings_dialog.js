@@ -7,11 +7,11 @@ import { $input } from "./utils.js";
 
 
 
-export const BUILTIN_VISION_KEY = "admAgent/adm-models";
-const LEGACY_BUILTIN_VISION_KEY = "admAgent/admImage-model";
+export const BUILTIN_VISION_KEY = "admAgent/auto-model";
+const LEGACY_BUILTIN_VISION_KEYS = ["admAgent/admImage-model", "admAgent/adm-models"];
 
 function normalizeVisionKey(value) {
-  return value === LEGACY_BUILTIN_VISION_KEY ? BUILTIN_VISION_KEY : value;
+  return LEGACY_BUILTIN_VISION_KEYS.indexOf(value) !== -1 ? BUILTIN_VISION_KEY : value;
 }
 
 
@@ -78,7 +78,7 @@ export function renderVisionModelSelect() {
   sel.innerHTML = "";
   var first = document.createElement("option");
   first.value = BUILTIN_VISION_KEY;
-  first.textContent = _t("adm-models（内置 · 自动轮询）");
+  first.textContent = _t("auto-model（内置 · 自动轮询）");
   sel.appendChild(first);
   var seen = {};
   seen[BUILTIN_VISION_KEY] = true;

@@ -1,6 +1,48 @@
 use crate::common::config;
 use crate::common::*;
 
+static CONFIG_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn desktop_config_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, AppError> {
+    Ok(config::get_data_dir(Some(app))?.join("config.json"))
+}
+
+pub fn read_desktop_settings(app: &tauri::AppHandle) -> Result<DesktopSettings, AppError> {
+    let path = desktop_config_path(app)?;
+    if !path.exists() {
+        return Ok(DesktopSettings::default());
+    }
+    let raw = std::fs::read_to_string(&path)
+        .map_err(|e| AppError::msg(format!("读取配置文件失败: {}", e)))?;
+    let mut settings: DesktopSettings = serde_json::from_str(&raw)
+        .map_err(|e| AppError::msg(format!("解析配置文件失败: {}", e)))?;
+    settings.normalize();
+    Ok(settings)
+}
+
+#[tauri::command]
+pub async fn load_settings(app: tauri::AppHandle) -> Result<DesktopSettings, AppError> {
+    read_desktop_settings(&app)
+}
+
+#[tauri::command]
+pub async fn save_settings(
+    app: tauri::AppHandle,
+    mut settings: DesktopSettings,
+) -> Result<DesktopSettings, AppError> {
+    settings.normalize();
+    let path = desktop_config_path(&app)?;
+    let json = serde_json::to_string_pretty(&settings)
+        .map_err(|e| AppError::msg(format!("序列化配置失败: {}", e)))?;
+    let _guard = CONFIG_WRITE_LOCK.lock().map_err(|e| e.to_string())?;
+    std::fs::write(&path, &json)
+        .map_err(|e| AppError::msg(format!("写入配置文件失败: {}", e)))?;
+    if let Ok(file) = std::fs::File::open(&path) {
+        let _ = file.sync_all();
+    }
+    Ok(settings)
+}
+
 #[tauri::command]
 pub async fn get_app_version(app: tauri::AppHandle) -> Result<String, AppError> {
     let version = app

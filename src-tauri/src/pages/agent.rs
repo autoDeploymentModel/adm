@@ -51,7 +51,7 @@ fn adm_agent_path(app: &tauri::AppHandle) -> Result<PathBuf, AppError> {
     Ok(adm_agent_target_dir(app)?.join(adm_agent_file_name()))
 }
 
-const DEFAULT_CONTEXT_WINDOW: u32 = 25600;
+const DEFAULT_CONTEXT_WINDOW: u32 = 128000;
 
 const DEFAULT_PORT: u16 = 5678;
 
@@ -1197,6 +1197,23 @@ async fn import_legacy_desktop_config(
         Ok(v) => v,
         Err(_) => return,
     };
+    let has_legacy_agent_fields = [
+        "agent_workdirs",
+        "agent_default_provider",
+        "agent_vision_model",
+        "agent_allow_all_tools",
+        "agent_proxy",
+        "agent_lsp_enabled",
+        "agent_project_memory_sync",
+        "agent_browser_enabled",
+        "agent_browser_headless",
+    ]
+    .iter()
+    .any(|key| cfg.get(*key).is_some());
+    if !has_legacy_agent_fields {
+        LEGACY_CONFIG_IMPORT_DONE.store(true, Ordering::Relaxed);
+        return;
+    }
     let body = serde_json::json!({ "source": "adm", "config": cfg });
     match agent_config_request(client, "POST", "/v1/settings/import", Some(body)).await {
         Ok(res) => {
@@ -1295,7 +1312,7 @@ pub(crate) async fn apply_desktop_agent_config(
 
 pub(crate) async fn build_local_provider_payload(
     app: &tauri::AppHandle,
-    client: &agent_http::AgentHttpClient,
+    _client: &agent_http::AgentHttpClient,
 ) -> serde_json::Value {
     let state = app.state::<AppState>();
     let running = state.model_running.lock().map(|g| *g).unwrap_or(false);
@@ -1311,22 +1328,15 @@ pub(crate) async fn build_local_provider_payload(
         .unwrap_or(false);
     let mut ctx = DEFAULT_CONTEXT_WINDOW as i32;
     let mut port = DEFAULT_PORT;
-    if let Ok((status, bytes)) = agent_http::send(client, "GET", "/v1/settings", None).await {
-        if (200..300).contains(&status) {
-            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                if let Some(c) = v
-                    .pointer("/launch_params/ctx_size")
-                    .and_then(|x| x.as_i64())
-                {
-                    if c > 0 && c <= i32::MAX as i64 {
-                        ctx = c as i32;
-                    }
-                }
-                if let Some(p) = v.pointer("/launch_params/port").and_then(|x| x.as_i64()) {
-                    if p > 0 && p <= u16::MAX as i64 {
-                        port = p as u16;
-                    }
-                }
+    if let Ok(settings) = crate::pages::settings::read_desktop_settings(app) {
+        if let Some(c) = settings.launch_params.ctx_size {
+            if c > 0 {
+                ctx = c;
+            }
+        }
+        if let Some(p) = settings.launch_params.port {
+            if p > 0 {
+                port = p;
             }
         }
     }

@@ -4,6 +4,7 @@
 > 范围：`admAgent/` 服务端（系统提示词 + 工具目录 + eval），不涉及桌面端 `src/`、`src-tauri/`
 > 关联文档：[`admAgent-server.md`](../server/admAgent-server.md)（系统提示词预算与提示词缓存）、[`admAgent-eval-harness-plan.md`](admAgent-eval-harness-plan.md)
 > 后续变更：`admAgent/` 只读约束已于 2026-11-19 放开，见 `AGENTS.md` 硬规则 2 / `doc/conventions.md`。
+> 后续变更（2026-12）：预算收窄为随版本下发的默认模板 + 默认工具目录（剔除 AGENTS.md / 用户 skills / git 状态 / 文件树 / LSP / MCP / 浏览器），`prefixBudgetTokens=8800`（基线实测 8,000），并移除运行期 over-budget 警告；现行契约见 [`doc/server/admAgent-server.md`](../server/admAgent-server.md)。
 > 背景：参考 Anthropic《Building agents: When to fold subagents into your main agent loop》的结论——先量化、一次只改一处、只保留站得住的改动；不要为了"架构正确"引入新机制。
 
 ## 1. 问题（已实测，不是推测）

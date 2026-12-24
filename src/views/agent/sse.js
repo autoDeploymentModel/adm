@@ -3,6 +3,7 @@ import { t as _t } from "../../i18n.js";
 import { S, invoke, listen, store } from "./store.js";
 import { api } from "./api.js";
 import { getErrorMessage, classifyError, friendlyError, ERROR_STEP_CAP, ERROR_NO_PROGRESS_GUARD, ERROR_REPETITION_GUARD, ERROR_JOB_WAIT_GUARD, ERROR_CANCEL } from "./error.js";
+import { MIN_CONTEXT_WINDOW } from "./utils.js";
 import { updateSendButton, updateStatusBar, startSendSafetyTimer, clearSendSafetyTimer, showError, showWarning, showInfo, showNotice, reportError, updateContextUsage, showTodosIncompleteNotice, clearTodosIncompleteNotice } from "./ui.js";
 import { renderMessages, renderTodos, scheduleRenderMessages } from "./render.js";
 import { loadConversations, refreshMessages, refreshConversationMeta, renderConversationList, selectConversation, syncWxFollowSession } from "./session.js";
@@ -649,7 +650,7 @@ function findCompletedRun(ctx, actualData) {
 
 
 
-var EMPTY_OUTPUT_MIN_CTX = 60000;
+var EMPTY_OUTPUT_MIN_CTX = MIN_CONTEXT_WINDOW;
 
 
 function emptyOutputHint() {
@@ -660,7 +661,7 @@ function emptyOutputHint() {
   if (S.agentInfo && S.agentInfo.model && S.agentInfo.model.id === "localModel") isLocal = true;
   if (isLocal && max > 0 && max < EMPTY_OUTPUT_MIN_CTX) {
     return _t("模型未产生有效输出，本轮已结束：当前本地模型上下文只有 ") + max +
-      _t("，超过约 62% 就会被拦下（请求根本没发出去）。请到「设置 → 模型启动参数」把上下文大小（-c）调到 60K 以上，重启模型后重试");
+      _t("，最低要求 128K。请到「设置 → 模型启动参数」把上下文大小（-c）调到 128K 或以上，重启模型后重试");
   }
   return _t("模型未产生有效输出，本轮已结束：输出可能全部消耗在思考中。请到「设置 → 模型启动参数」把思考模式（--reasoning）设为 off，或新建会话后重试");
 }

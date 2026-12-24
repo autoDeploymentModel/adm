@@ -2,7 +2,8 @@
 
 
 import { t as _t } from "../i18n.js";
-import { ensureServer, loadSettings, toAgentSettingsView, patchSettings } from "../settings.js";
+import { icon } from "../icons.js";
+import { ensureServer, loadSettings, loadDesktopSettings, toAgentSettingsView, patchSettings } from "../settings.js";
 import { template } from "./agent/template.js";
 import { S, invoke, listen, store } from "./agent/store.js";
 import { log, setLogEnabled } from "./agent/log.js";
@@ -77,8 +78,16 @@ async function _doInit(seq) {
     await Promise.allSettled([
       (async function() {
         await ensureServer();
-        var snapshot = await loadSettings({ force: true });
-        return { snapshot: snapshot, settings: toAgentSettingsView(snapshot) };
+        var results = await Promise.all([
+          loadSettings({ force: true }),
+          loadDesktopSettings({ force: true }).catch(function(e) {
+            console.warn("[agent] 加载桌面配置失败:", e);
+            return {};
+          }),
+        ]);
+        var snapshot = results[0];
+        var desktop = results[1];
+        return { snapshot: snapshot, settings: toAgentSettingsView(snapshot, desktop) };
       })(),
       invoke("check_adm_agent"),
       invoke("list_cloud_providers"),
@@ -932,7 +941,7 @@ function showProjectInitDialog() {
 
   var initDiv = document.createElement("div");
   initDiv.style.cssText = "background:rgba(var(--c-accent-rgb),0.1);border:1px solid var(--c-accent);border-radius:8px;padding:12px;margin-bottom:16px;";
-  initDiv.innerHTML = "<strong>⚙ " + _t("项目初始化") + "</strong><p style='margin-top:4px;font-size:12px;color:var(--c-text-2);'>" + _t("检测到项目需要初始化，建议运行初始化流程以启用完整功能。") + "</p>";
+  initDiv.innerHTML = "<strong>" + icon("settings", 14) + " " + _t("项目初始化") + "</strong><p style='margin-top:4px;font-size:12px;color:var(--c-text-2);'>" + _t("检测到项目需要初始化，建议运行初始化流程以启用完整功能。") + "</p>";
   body.insertBefore(initDiv, body.firstChild);
 }
 

@@ -5,6 +5,7 @@
 
 
 import { t as _t } from "../../i18n.js";
+import { icon } from "../../icons.js";
 import { S, invoke } from "./store.js";
 import { escapeHtml, $input } from "./utils.js";
 import { reportError, showChoice, showWarning } from "./ui.js";
@@ -63,8 +64,8 @@ export function renderProjectMemory(anchors) {
       '<span class="memory-tag ' + cls + '">' + label + "</span>" +
       '<span class="memory-item-text">' + escapeHtml(a.value || "") + why + "</span>" +
       '<span class="memory-actions">' +
-        '<button class="memory-action" data-act="edit" title="' + _t("修改") + '">✎</button>' +
-        '<button class="memory-action del" data-act="del" title="' + _t("删除") + '">✕</button>' +
+        '<button class="memory-action" data-act="edit" title="' + _t("修改") + '">' + icon("pencil", 12) + '</button>' +
+        '<button class="memory-action del" data-act="del" title="' + _t("删除") + '">' + icon("x", 12) + '</button>' +
       "</span>" +
       "</div>";
   }

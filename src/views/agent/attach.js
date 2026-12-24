@@ -1,5 +1,6 @@
 
 import { t as _t } from "../../i18n.js";
+import { icon } from "../../icons.js";
 import { S, invoke } from "./store.js";
 import { showError, showInfo } from "./ui.js";
 import { friendlyError } from "./error.js";
@@ -197,10 +198,10 @@ function renderAttachPreview() {
       img.src = f.dataUrl;
       item.appendChild(img);
     } else {
-      var icon = document.createElement("span");
-      icon.className = "attach-file-icon";
-      icon.textContent = "📄";
-      item.appendChild(icon);
+      var iconEl = document.createElement("span");
+      iconEl.className = "attach-file-icon";
+      iconEl.innerHTML = icon("file-text", 16);
+      item.appendChild(iconEl);
     }
     var name = document.createElement("span");
     name.className = "attach-name";
@@ -208,7 +209,7 @@ function renderAttachPreview() {
     item.appendChild(name);
     var removeBtn = document.createElement("button");
     removeBtn.className = "attach-remove";
-    removeBtn.textContent = "✕";
+    removeBtn.innerHTML = icon("x", 10);
     removeBtn.addEventListener("click", function() {
       S.pendingFiles.splice(idx, 1);
       renderAttachPreview();

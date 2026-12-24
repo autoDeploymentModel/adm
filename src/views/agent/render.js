@@ -1,7 +1,8 @@
 
 import { t as _t, tV } from "../../i18n.js";
+import { icon } from "../../icons.js";
 import { S, store } from "./store.js";
-import { renderMarkdown, formatTime, splitSystemInfo, isFullyAtBottom } from "./utils.js";
+import { renderMarkdown, formatTime, splitSystemInfo, isFullyAtBottom, escapeHtml } from "./utils.js";
 import { updateScrollBottomBtn, reportError, updateSessionStats } from "./ui.js";
 import { scheduleMessageOutline } from "./session.js";
 import { undoToRound, syncRoundUndoState } from "./undo.js";
@@ -24,6 +25,10 @@ function toolStatusSuffix(finished, failed, retryable) {
   if (!finished) return _t(" (执行中)");
   if (!failed) return _t(" (已完成)");
   return retryable ? _t(" (需重试)") : _t(" (失败)");
+}
+
+function iconSummary(iconName, text) {
+  return icon(iconName, 13) + " <span>" + escapeHtml(text) + "</span>";
 }
 
 
@@ -262,10 +267,13 @@ function updateReasoningSummary(details) {
   st.summaryKind = kind;
   st.summaryLen = st.text.length;
   var text;
-  if (kind === "thinking") text = "💭 " + _t("正在思考中…");
-  else if (kind === "empty") text = "💭 " + _t("推理过程");
-  else text = "💭 " + tV("思考过程 · {n} 字", { n: st.text.length.toLocaleString() });
-  if (summary.textContent !== text) summary.textContent = text;
+  if (kind === "thinking") text = _t("正在思考中…");
+  else if (kind === "empty") text = _t("推理过程");
+  else text = tV("思考过程 · {n} 字", { n: st.text.length.toLocaleString() });
+  if (summary.dataset.label !== text) {
+    summary.dataset.label = text;
+    summary.innerHTML = icon("brain", 13) + " <span>" + escapeHtml(text) + "</span>";
+  }
   details.classList.toggle("msg-reasoning-empty", kind === "empty");
 }
 
@@ -415,7 +423,7 @@ export function renderMessages() {
 
 
     if (!area.querySelector(".empty-state")) {
-      area.innerHTML = '<div class="empty-state"><span class="empty-state-icon">🤖</span><span class="empty-state-text">' + _t("开始一个新的对话") + '</span></div>';
+      area.innerHTML = '<div class="empty-state"><span class="empty-state-icon">' + icon("bot", 48) + '</span><span class="empty-state-text">' + _t("开始一个新的对话") + '</span></div>';
     }
     syncWorkingIndicator(area);
     updateScrollBottomBtn();
@@ -694,7 +702,7 @@ function buildRoundNode(round) {
   header.className = "msg-round-header";
   var chevron = document.createElement("span");
   chevron.className = "msg-round-chevron";
-  chevron.textContent = "▸";
+  chevron.innerHTML = icon("chevron-right", 14);
   var title = document.createElement("span");
   title.className = "msg-round-title";
   header.appendChild(chevron);
@@ -708,7 +716,7 @@ function buildRoundNode(round) {
     var undoBtn = document.createElement("button");
     undoBtn.type = "button";
     undoBtn.className = "msg-round-undo";
-    undoBtn.textContent = "↶";
+    undoBtn.innerHTML = icon("rotate-ccw", 13);
     undoBtn.title = _t("撤销这一轮对话");
     undoBtn.addEventListener("click", function(e) {
       e.stopPropagation();
@@ -1017,7 +1025,7 @@ function alignMessagesInContainer(container, items, allowDecision, decisionCardK
       if (summary) {
         var failed = !!rp.data.is_error;
         var retryable = failed && toolRetryHint(rp.data);
-        summary.textContent = "🔧 " + (det.getAttribute("data-tool-name") || "tool") + toolStatusSuffix(true, failed, retryable);
+        summary.innerHTML = iconSummary("wrench", (det.getAttribute("data-tool-name") || "tool") + toolStatusSuffix(true, failed, retryable));
         if (failed) summary.style.color = toolStatusColor(retryable);
       }
     } else {
@@ -1279,7 +1287,7 @@ function updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKe
           var rp = map[String(d.id)] || null;
           var failed = !!(rp && rp.data && rp.data.is_error);
           var retryable = failed && toolRetryHint(rp.data);
-          ts.textContent = "🔧 " + (d.name || "tool") + toolStatusSuffix(d.finished !== false, failed, retryable);
+          ts.innerHTML = iconSummary("wrench", (d.name || "tool") + toolStatusSuffix(d.finished !== false, failed, retryable));
           if (failed) ts.style.color = toolStatusColor(retryable);
         }
 
@@ -1304,7 +1312,7 @@ function updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKe
       case "tool_result":
         var rs = pe.firstElementChild;
         if (rs) {
-          rs.textContent = (d.is_error ? "❌ " : "✅ ") + (d.name || "tool") + " " + _t("结果");
+          rs.innerHTML = iconSummary(d.is_error ? "x-circle" : "check-circle", (d.name || "tool") + " " + _t("结果"));
           rs.style.color = d.is_error ? "#ff6b6b" : "#43a047";
         }
         var rc = pe.lastElementChild;
@@ -1317,7 +1325,7 @@ function updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKe
         if (pe.getAttribute("src") !== (d.url || "")) pe.setAttribute("src", d.url || "");
         break;
       case "binary":
-        pe.textContent = "📎 " + _t("附件: ") + (d.path || d.Path || "file") + " (" + (d.mime_type || d.MIMEType || "unknown") + ")";
+        pe.innerHTML = icon("paperclip", 12) + " " + escapeHtml(_t("附件: ") + (d.path || d.Path || "file") + " (" + (d.mime_type || d.MIMEType || "unknown") + ")");
         break;
       default:
 
@@ -1364,7 +1372,7 @@ function buildSystemInfoEl(info, partKey) {
   details.className = "msg-attach-info";
   details.setAttribute("data-key", partKey);
   var summary = document.createElement("summary");
-  summary.textContent = "📎 " + _t("附件: ") + (info.names.length > 0 ? info.names.join(", ") : "?");
+  summary.innerHTML = icon("paperclip", 12) + " " + escapeHtml(_t("附件: ") + (info.names.length > 0 ? info.names.join(", ") : "?"));
   summary.style.cssText = "cursor:pointer;font-size:12px;color:var(--c-text-3);";
   details.appendChild(summary);
   var body = document.createElement("div");
@@ -1498,7 +1506,7 @@ function buildPartElement(part, partIdx, role, msgKey, msgEl, thinkingOpen, resu
       var finished = partData.finished !== false;
       var failed = !!(resultPart && resultPart.data && resultPart.data.is_error);
       var retryable = failed && toolRetryHint(resultPart.data);
-      toolSummary.textContent = "🔧 " + (partData.name || "tool") + toolStatusSuffix(finished, failed, retryable);
+      toolSummary.innerHTML = iconSummary("wrench", (partData.name || "tool") + toolStatusSuffix(finished, failed, retryable));
       toolSummary.style.cssText = "cursor:pointer;font-size:12px;color:var(--c-text-3);";
 
       if (failed) toolSummary.style.color = toolStatusColor(retryable);
@@ -1524,7 +1532,7 @@ function buildPartElement(part, partIdx, role, msgKey, msgEl, thinkingOpen, resu
       resultDetails.setAttribute("data-key", partKey);
       var resultSummary = document.createElement("summary");
       var isError = partData.is_error;
-      resultSummary.textContent = (isError ? "❌ " : "✅ ") + (partData.name || "tool") + " " + _t("结果");
+      resultSummary.innerHTML = iconSummary(isError ? "x-circle" : "check-circle", (partData.name || "tool") + " " + _t("结果"));
       resultSummary.style.cssText = "cursor:pointer;font-size:12px;color:" + (isError ? "#ff6b6b" : "#43a047") + ";";
       resultDetails.appendChild(resultSummary);
       var resultContent = document.createElement("div");
@@ -1581,7 +1589,7 @@ function buildPartElement(part, partIdx, role, msgKey, msgEl, thinkingOpen, resu
     case "binary":
       var binDiv = document.createElement("div");
       binDiv.style.cssText = "font-size:12px;color:var(--c-text-3);padding:4px 0;";
-      binDiv.textContent = "📎 " + _t("附件: ") + (partData.path || partData.Path || "file") + " (" + (partData.mime_type || partData.MIMEType || "unknown") + ")";
+      binDiv.innerHTML = icon("paperclip", 12) + " " + escapeHtml(_t("附件: ") + (partData.path || partData.Path || "file") + " (" + (partData.mime_type || partData.MIMEType || "unknown") + ")");
       return binDiv;
 
     default:
@@ -1619,12 +1627,12 @@ export function renderTodos(todos) {
   listEl.innerHTML = "";
   todos.forEach(function(t) {
     var status = t.status === "completed" || t.status === "in_progress" ? t.status : "pending";
-    var icon = status === "completed" ? "✓" : (status === "in_progress" ? "●" : "○");
+    var iconHtml = status === "completed" ? icon("check", 13) : (status === "in_progress" ? icon("circle-dot", 13) : icon("circle", 13));
 
     var text = status === "in_progress" && t.active_form ? t.active_form : (t.content || "");
     var item = document.createElement("div");
     item.className = "todo-item " + status;
-    item.innerHTML = '<span class="todo-item-icon">' + icon + '</span><span class="todo-item-text"></span>';
+    item.innerHTML = '<span class="todo-item-icon">' + iconHtml + '</span><span class="todo-item-text"></span>';
     item.querySelector(".todo-item-text").textContent = text;
     listEl.appendChild(item);
   });

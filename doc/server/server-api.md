@@ -4,7 +4,7 @@
 >
 > 路由注册源码：`internal/server/server.go` → `installHandler()`
 >
-> Handler 实现：`internal/server/proto.go`、`internal/server/config.go`
+> Handler 实现：`internal/server/proto.go`、`internal/server/config.go`、`internal/server/settings.go`、`internal/server/stats.go`
 >
 > 数据结构定义：`internal/proto/`
 
@@ -500,6 +500,31 @@ GUI 客户端在退出时应调用此接口，确保服务器端清理客户端�
 
 错误 token：`[settings:invalid_field|invalid_language|invalid_theme|invalid_stats_sort|invalid_decision_modes|invalid_launch_params|workdirs_endpoint|workdir_missing|workdir_not_found|workdir_default|local_only|read_failed|write_failed]`；`agent.*` 沿用 `[config:*]`。workdirs POST 请求体解析失败同样返回 400 `[settings:invalid_field]`。
 
+### 1.9 统计总览（`GET /v1/stats/overview`）
+
+仅本机访问（本地 socket/pipe 或 loopback TCP，复用 `requireLocalConfigRequest`；否则 403 `{"message":"[config:local_only] 配置管理接口只允许本地访问"}`）。查询参数 `force=true` 或 `force=1` 强制重算并忽略文件戳缓存；缺省或其他值走服务端进程内缓存。工作目录取 `ReadDesktopSettingsView().Workdirs`（与 `GET /v1/settings/workdirs` 同源），聚合结果为每个项目读各自数据目录下的 `.admAgent/admAgent.db`（只读快照，不写工作区）。
+
+响应 200（snake_case，时间戳为 Unix 秒）：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `generated_at` | number | 响应生成时刻 |
+| `total.projects` / `projects_with_data` / `projects_empty` / `projects_unavailable` | number | `total.projects = 有数据 + 空库 + 不可用`；`projects_unavailable` 含 `missing` / `no_data` / `error` |
+| `total.sessions` / `top_sessions` | number | 全部会话数 / 顶层会话数（差值 = 子代理会话数） |
+| `total.rounds` | number | 对话轮次：顶层会话 `role='user'` 消息数（子代理提示不计） |
+| `total.steps` | number | 模型步数：全部会话 `role='assistant'` 消息数 |
+| `total.tool_calls` | number | 全部会话（含子代理）`parts` 中 `type='tool_call'` 数（不含 `shell_command` / `decision`） |
+| `total.active_seconds` / `avg_round_seconds` | number | 各轮「user 消息创建 → 本轮最后消息结束」耗时之和 / `active_seconds / rounds` 四舍五入（`rounds=0` 时 0） |
+| `total.first_active_at` / `last_active_at` | number | 最早消息 `created_at` / 最晚结束时刻 |
+| `total.tokens` / `projects[].tokens` | object | `{total, user_text, assistant_text, reasoning, tool_input, tool_result}` 估算 Token；`total` 为五类之和 |
+| `projects[]` | array | `{path, paths, name, is_default, data_dir, status, error, sessions, top_sessions, rounds, steps, tool_calls, active_seconds, avg_round_seconds, first_active_at, last_active_at, tokens, tools}`；保持工作目录顺序，同一规范化 `data_dir` 的多个 workdir 归并为一个项目（`paths` 全列、只累计一次，`path` 取默认目录否则首个） |
+| `projects[].status` | string | `ok` / `empty`（无会话）/ `no_data`（无 `admAgent.db`）/ `missing`（目录不存在或不可读）/ `error`（坏库、校验失败等）；非 `ok` 时计数、`tokens` 为 0、`tools` 为 `[]`；`error` 仅 `status="error"` 时非空 |
+| `projects[].tools` | array | 项目内工具调用 Top 8 `{name, count}`（`count DESC, name ASC`） |
+| `tool_usage` | array | 全部 `ok` 项目合并后的工具 Top 8（同排序） |
+| `daily[]` | array | 固定 30 条，服务端本地自然日升序、末条为今天；`{day:"YYYY-MM-DD", rounds, steps, tool_calls, tokens}`（`tokens` 为五类之和） |
+
+`projects[].paths` 至少含 `path`；`name` 取 `path` 末级目录名（根目录保留盘符 / 分隔符）。`total.*` 只汇总 `status="ok"` 项目；`daily` / `total` / `tool_usage` 每次响应都基于当前缓存重新合并并应用当天本地日期窗口。估算口径与 `admAgent.db` 数据目录定位规则见 [admAgent-server.md](admAgent-server.md)「工作目录统计」；契约字符串（字段名、状态 token）逐字一致。整体错误（配置读取失败 / 内部错误）返回 500 现有错误体 `{"message": "..."}`；单个项目异常只以 `status="error"` 呈现，不影响其它项目。
+
 ## 2. 工作区接口
 
 ### 2.1 列出所有工作区
@@ -875,7 +900,7 @@ GET /v1/workspaces/{id}/agent
 }
 ```
 
-> `model` 是 `config.ModelInfo`，窗口/输出键已统一为 `ctx_size` / `output_tokens` / `provider_max_output_tokens`；`context_window` / `default_max_tokens` / `max_output_tokens` 只在服务端从旧版 admAgent.json 读入该模型时作为**遗留字段**一并出现（内置 `admAgent/adm-models` 等内存构造的模型只有新键）。客户端读取窗口时必须新键优先、旧键兜底（桌面端见 `src/views/agent/utils.js` 的 `modelContextWindow`）。
+> `model` 是 `config.ModelInfo`，窗口/输出键已统一为 `ctx_size` / `output_tokens` / `provider_max_output_tokens`；`context_window` / `default_max_tokens` / `max_output_tokens` 只在服务端从旧版 admAgent.json 读入该模型时作为**遗留字段**一并出现（内置 `admAgent/auto-model` 等内存构造的模型只有新键）。客户端读取窗口时必须新键优先、旧键兜底（桌面端见 `src/views/agent/utils.js` 的 `modelContextWindow`）。
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
@@ -2331,3 +2356,4 @@ GUI 准备退出或升级：
 | 71 | POST | `/v1/settings/workdirs/default` | 设为默认工作目录 |
 | 72 | POST | `/v1/settings/workdirs/validate` | 校验并移除失效工作目录 |
 | 73 | PUT | `/v1/clients/{client_id}/lease` | 注册/续期客户端租约 |
+| 74 | GET | `/v1/stats/overview` | 统计总览（全部工作目录聚合；`?force=1` 强制重算） |

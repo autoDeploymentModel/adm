@@ -84,7 +84,7 @@ doc/
 | [admAgent-browser-tool-plan.md](plans/admAgent-browser-tool-plan.md) | P0 + P1 已落地；P2 部分落地（桌面设置与配置 API 已接入；托管下载 / 依赖 doctor / `/browser/status`、`/browser/close` 未做） | 服务端 + 桌面设置 | 浏览器操作与调试工具：内置单一 `browser` 工具 + go-rod / CDP、按需下载、headless 默认 |
 | [admAgent-patch-bash-allow-all.md](plans/admAgent-patch-bash-allow-all.md) | 已落盘（设计记录） | 服务端 | `options.bash_allow_all`：关闭 bash 命令黑名单与 Linux 使用前置条件 |
 | [admAgent-patch-project-memory-sync.md](plans/admAgent-patch-project-memory-sync.md) | 已落盘（设计记录） | 服务端 | `options.project_memory_sync`：压缩时是否自动提取记忆规则 |
-| [agent-stats-page-plan.md](plans/agent-stats-page-plan.md) | 待实施（已按配置服务端化同步；前置配置服务端化已落地） | 服务端 + 共享前端 | 底部栏「统计」页实施规格：`GET /v1/stats/overview` 聚合对话轮次 / 用时 / 工具调用 / Token 估算、SQL 与夹具契约 |
+| [agent-stats-page-plan.md](plans/agent-stats-page-plan.md) | 已落地（2026-12-23；现行契约见 `server/server-api.md`、`server/admAgent-server.md`） | 服务端 + 共享前端 | 底部栏「统计」页实施规格：`GET /v1/stats/overview` 聚合对话轮次 / 用时 / 工具调用 / Token 估算、SQL 与夹具契约 |
 
 ## 参考数据（`reference/`）
 

@@ -31,6 +31,74 @@ declare global {
     [key: string]: unknown;
   }
 
+  interface AgentStatsTokenBuckets {
+    total: number;
+    user_text: number;
+    assistant_text: number;
+    reasoning: number;
+    tool_input: number;
+    tool_result: number;
+  }
+
+  interface AgentStatsToolCount {
+    name: string;
+    count: number;
+  }
+
+  interface AgentStatsDailyPoint {
+    day: string;
+    rounds: number;
+    steps: number;
+    tool_calls: number;
+    tokens: number;
+  }
+
+  interface AgentStatsTotal {
+    projects: number;
+    projects_with_data: number;
+    projects_empty: number;
+    projects_unavailable: number;
+    sessions: number;
+    top_sessions: number;
+    rounds: number;
+    steps: number;
+    tool_calls: number;
+    active_seconds: number;
+    avg_round_seconds: number;
+    first_active_at: number;
+    last_active_at: number;
+    tokens: AgentStatsTokenBuckets;
+  }
+
+  interface AgentProjectStats {
+    path: string;
+    paths: string[];
+    name: string;
+    is_default: boolean;
+    data_dir: string;
+    status: "ok" | "empty" | "no_data" | "missing" | "error";
+    error: string;
+    sessions: number;
+    top_sessions: number;
+    rounds: number;
+    steps: number;
+    tool_calls: number;
+    active_seconds: number;
+    avg_round_seconds: number;
+    first_active_at: number;
+    last_active_at: number;
+    tokens: AgentStatsTokenBuckets;
+    tools: AgentStatsToolCount[];
+  }
+
+  interface AgentStats {
+    generated_at: number;
+    total: AgentStatsTotal;
+    projects: AgentProjectStats[];
+    tool_usage: AgentStatsToolCount[];
+    daily: AgentStatsDailyPoint[];
+  }
+
   interface EventTarget { [key: string]: any; }
   interface Event { [key: string]: any; }
   interface Node { [key: string]: any; }

@@ -5,7 +5,7 @@ import { api } from "./api.js";
 import { autoResize, generateRunId } from "./utils.js";
 import { log } from "./log.js";
 import { friendlyError } from "./error.js";
-import { updateSendButton, updateStatusBar, startSendSafetyTimer, clearSendSafetyTimer, showError, showWarning, showInfo, showNotice, reportError, updateContextUsage, clearTodosIncompleteNotice } from "./ui.js";
+import { updateSendButton, updateStatusBar, startSendSafetyTimer, clearSendSafetyTimer, showError, showWarning, showInfo, showNotice, reportError, updateContextUsage, clearTodosIncompleteNotice, contextTooLowMessage } from "./ui.js";
 import { renderMessages } from "./render.js";
 import { newConversation, renderConversationList } from "./session.js";
 import { refreshAgentInfo, reloadAgentConfig } from "./model.js";
@@ -171,6 +171,12 @@ async function sendText(overrideText, filesOverride, expectedTarget) {
 
 
 
+
+  var ctxLowMsg = contextTooLowMessage();
+  if (ctxLowMsg) {
+    showError(ctxLowMsg);
+    return { ok: false, reason: "context_too_low" };
+  }
 
   var readinessMsg = getModelReadiness();
   if (readinessMsg) {

@@ -9,6 +9,7 @@
 
 
 import { t as _t } from "../../i18n.js";
+import { icon } from "../../icons.js";
 import { S, invoke } from "./store.js";
 import { api } from "./api.js";
 import { escapeHtml } from "./utils.js";
@@ -197,8 +198,8 @@ export function renderSkillDropdown() {
 
   var header = document.createElement("div");
   header.className = "skill-dropdown-header";
-  header.innerHTML = '<span>🧩 ' + _t("选择技能") + '</span>' +
-    '<button class="skill-dropdown-refresh' + (loadingSkills ? " loading" : "") + '" id="agent-skill-refresh" title="' + _t("刷新技能列表") + '">' + (loadingSkills ? "↻" : "⟳") + '</button>';
+  header.innerHTML = '<span>' + icon("puzzle", 14) + ' ' + _t("选择技能") + '</span>' +
+    '<button class="skill-dropdown-refresh' + (loadingSkills ? " loading" : "") + '" id="agent-skill-refresh" title="' + _t("刷新技能列表") + '">' + icon("refresh", 14) + '</button>';
   dropdown.appendChild(header);
 
   if (loadingSkills) {
@@ -213,7 +214,7 @@ export function renderSkillDropdown() {
     var emptyEl = document.createElement("div");
     emptyEl.className = "skill-dropdown-empty";
     emptyEl.innerHTML =
-      '<div class="skill-dropdown-empty-icon">🧩</div>' +
+      '<div class="skill-dropdown-empty-icon">' + icon("puzzle", 22) + '</div>' +
       '<div>' + _t("暂无可用技能") + '</div>' +
       '<div style="margin-top:6px;font-size:11px;">' + _t("请到「技能管理」安装用户/项目技能，或刷新重试") + '</div>';
     dropdown.appendChild(emptyEl);
@@ -235,7 +236,7 @@ export function renderSkillDropdown() {
       '<div class="skill-item-top">' +
         '<span class="skill-item-name">' + escapeHtml(displayName) + '</span>' +
         '<span class="skill-item-source ' + (source === "project" ? "project" : "global") + '">' + escapeHtml(sourceLabel) + '</span>' +
-        (isAttached ? '<span class="skill-item-status" title="' + _t("已加入待发送列表") + '">✓</span>' : '') +
+        (isAttached ? '<span class="skill-item-status" title="' + _t("已加入待发送列表") + '">' + icon("check", 12) + '</span>' : '') +
       '</div>' +
       (desc ? '<div class="skill-item-desc">' + escapeHtml(desc) + '</div>' : '');
     item.title = desc || displayName;
@@ -260,11 +261,11 @@ function updateSkillButton() {
     btn.title = _t("选择技能（仅显示用户与项目技能）；选中后将随下一条消息一起发送");
   } else if (attachedSkills.length === 1) {
     var nm = attachedSkills[0].name.slice(SKILL_ATTACH_PREFIX.length);
-    nameEl.textContent = "🧩 " + nm;
+    nameEl.innerHTML = icon("puzzle", 13) + " " + escapeHtml(nm);
     btn.classList.add("has-skill");
     btn.title = _t("已附加技能: ") + nm + _t("（点击下拉切换；发送后自动重置）");
   } else {
-    nameEl.textContent = "🧩 " + attachedSkills.length + _t(" 项技能");
+    nameEl.innerHTML = icon("puzzle", 13) + " " + attachedSkills.length + _t(" 项技能");
     btn.classList.add("has-skill");
     btn.title = attachedSkills.map(function(f) { return f.name.slice(SKILL_ATTACH_PREFIX.length); }).join(", ") +
       _t("（点击下拉切换；发送后自动重置）");
@@ -357,10 +358,10 @@ function renderAttachPreviewPublic() {
       img.src = f.dataUrl;
       item.appendChild(img);
     } else {
-      var icon = document.createElement("span");
-      icon.className = "attach-file-icon";
-      icon.textContent = f._skill ? "🧩" : "📄";
-      item.appendChild(icon);
+      var iconEl = document.createElement("span");
+      iconEl.className = "attach-file-icon";
+      iconEl.innerHTML = f._skill ? icon("puzzle", 16) : icon("file-text", 16);
+      item.appendChild(iconEl);
     }
     var name = document.createElement("span");
     name.className = "attach-name";
@@ -368,7 +369,7 @@ function renderAttachPreviewPublic() {
     item.appendChild(name);
     var removeBtn = document.createElement("button");
     removeBtn.className = "attach-remove";
-    removeBtn.textContent = "✕";
+    removeBtn.innerHTML = icon("x", 10);
     removeBtn.addEventListener("click", function() {
       S.pendingFiles.splice(idx, 1);
       renderAttachPreviewPublic();

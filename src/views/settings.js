@@ -1,9 +1,10 @@
 // @ts-nocheck
 import { t as _t, setLanguage, getLanguage } from "../i18n.js";
+import { icon } from "../icons.js";
 import { friendlyError } from "./agent/error.js";
 import { invoke } from "./agent/api.js";
-import { escapeHtml as escHtml } from "./agent/utils.js";
-import { loadSettings, patchSettings } from "../settings.js";
+import { escapeHtml as escHtml, formatTokens, MIN_CONTEXT_WINDOW } from "./agent/utils.js";
+import { loadSettings, patchSettings, loadDesktopSettings, patchDesktopSettings } from "../settings.js";
 const template = `
 <style>
 
@@ -30,6 +31,9 @@ const template = `
     cursor: pointer;
     font-size: 13px;
     transition: background 0.2s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .back-btn:hover { background: var(--c-overlay-strong); }
 
@@ -138,7 +142,7 @@ const template = `
   .theme-card .theme-preview { display: flex; height: 46px; border-radius: 6px; overflow: hidden; border: 1px solid var(--c-border-soft); }
   .theme-card .theme-preview span { flex: 1; }
   .theme-card .theme-name { font-size: 13px; color: var(--c-text); margin-top: 8px; display: flex; align-items: center; gap: 6px; }
-  .theme-card .theme-check { color: var(--c-accent); font-weight: 700; visibility: hidden; }
+  .theme-card .theme-check { color: var(--c-accent); font-weight: 700; visibility: hidden; display: inline-flex; align-items: center; }
   .theme-card.active .theme-check { visibility: visible; }
 
   .btn-reset {
@@ -242,7 +246,7 @@ const template = `
 </style>
 <div id="settings-app">
   <div id="settings-header">
-    <button class="back-btn" id="back-btn">&#8592; ${_t("返回")}</button>
+    <button class="back-btn" id="back-btn">${icon("arrow-left", 14)} ${_t("返回")}</button>
     <span class="title">${_t("设置")}</span>
   </div>
   <div id="settings-layout">
@@ -262,7 +266,7 @@ const template = `
           <div class="param-group-title">${_t("基础参数")}</div>
           <div class="param-row">
             <div class="param-label">${_t("上下文大小")}<div class="param-key">-c, --ctx-size</div></div>
-            <div class="param-input"><input type="number" id="ctx_size" value="25600" min="0"><div class="param-desc">${_t("仅修改此参数；其它参数已固定为 llama-server 默认值，留 0 表示使用模型自带上下文")}</div></div>
+            <div class="param-input"><select id="ctx_size"><option value="128000" selected>${_t("128K（默认）")}</option><option value="256000">256K</option><option value="512000">512K</option><option value="1000000">1M</option></select><div class="param-desc">${_t("仅修改此参数；其它参数已固定为 llama-server 默认值，最低 128K，修改后需重启模型生效")}</div></div>
           </div>
           <div class="param-row">
             <div class="param-label">${_t("思考模式")}<div class="param-key">-rea, --reasoning</div></div>
@@ -439,7 +443,7 @@ const template = `
       <div id="panel-version" class="panel">
         <div class="panel-title">${_t("系统版本号")}</div>
         <table class="version-table">
-          <tr><td>${_t("ADM 版本")}</td><td id="v-adm">${_t("检测中...")} <span id="update-badge" style="display:none;color:#4caf50;font-size:12px;margin-left:6px;">${_t("✓ 最新")}</span></td></tr>
+          <tr><td>${_t("ADM 版本")}</td><td id="v-adm">${_t("检测中...")} <span id="update-badge" style="display:none;color:#4caf50;font-size:12px;margin-left:6px;">${icon("check", 12)} ${_t("最新")}</span></td></tr>
           <tr>
             <td style="padding-top:20px;" colspan="2">
               <button class="btn-save" id="check-update-btn" style="margin-top:0;font-size:13px;padding:8px 20px;">${_t("检查新版本")}</button>
@@ -507,7 +511,8 @@ const template = `
 </div>
 `;
 
-const DEFAULT_CTX_SIZE = 25600;
+const DEFAULT_CTX_SIZE = MIN_CONTEXT_WINDOW;
+const CTX_SIZE_OPTIONS = [MIN_CONTEXT_WINDOW, 256000, 512000, 1000000];
 
 
 function switchPanel(panelId) {
@@ -547,7 +552,17 @@ const RE_NUM_LIST = /^\d+(?:\s*,\s*\d+)*$/;
 const RE_DEVICE_LIST = /^[\w. -]+(?:\s*,\s*[\w. -]+)*$/;
 
 function getParamsFromForm() {
-  const ctxVal = parseInt(document.getElementById("ctx_size").value) || 0;
+  const ctxEl = document.getElementById("ctx_size");
+  let ctxVal = ctxEl ? (parseInt(ctxEl.value) || DEFAULT_CTX_SIZE) : DEFAULT_CTX_SIZE;
+  if (ctxVal < MIN_CONTEXT_WINDOW) {
+    ctxVal = DEFAULT_CTX_SIZE;
+    if (ctxEl) ctxEl.value = String(ctxVal);
+    showToast(_t("上下文大小最低 128K，已改为 128K"), true);
+  }
+  if (ctxEl) {
+    const legacy = ctxEl.querySelector('option[data-legacy="1"]');
+    if (legacy && Number(legacy.value) !== ctxVal) legacy.remove();
+  }
   const portEl = document.getElementById("port");
   const hostEl = document.getElementById("host");
   const mgEl = document.getElementById("main_gpu");
@@ -600,7 +615,21 @@ function readTemperatureField() {
 
 function fillFormFromParams(params) {
   const p = params || {};
-  document.getElementById("ctx_size").value = p.ctx_size ?? p.ctxSize ?? DEFAULT_CTX_SIZE;
+  const ctxEl = document.getElementById("ctx_size");
+  if (ctxEl) {
+    const rawCtx = Number(p.ctx_size ?? p.ctxSize ?? DEFAULT_CTX_SIZE);
+    const ctxVal = Number.isFinite(rawCtx) && rawCtx > 0 ? rawCtx : DEFAULT_CTX_SIZE;
+    const legacy = ctxEl.querySelector('option[data-legacy="1"]');
+    if (legacy) legacy.remove();
+    if (CTX_SIZE_OPTIONS.indexOf(ctxVal) < 0) {
+      const opt = document.createElement("option");
+      opt.value = String(ctxVal);
+      opt.dataset.legacy = "1";
+      opt.textContent = formatTokens(ctxVal) + (ctxVal < MIN_CONTEXT_WINDOW ? _t("（当前，低于 128K）") : _t("（当前）"));
+      ctxEl.insertBefore(opt, ctxEl.firstChild);
+    }
+    ctxEl.value = String(ctxVal);
+  }
   const portEl = document.getElementById("port");
   if (portEl) portEl.value = p.port ?? 5678;
   const hostEl = document.getElementById("host");
@@ -625,7 +654,7 @@ async function saveParams() {
   const params = getParamsFromForm();
   console.log("[settings] 保存参数:", JSON.stringify(params));
   try {
-    await patchSettings({ launch_params: params });
+    await patchDesktopSettings({ launch_params: params });
     lastSavedTemperature = params.temperature;
     console.log("[settings] 保存成功");
     showToast(_t("设置已保存，重启模型后生效"));
@@ -688,7 +717,7 @@ function setupProxyPanel() {
 async function loadVersionInfo() {
   try {
     const admVersion = await invoke("get_app_version");
-    document.getElementById("v-adm").innerHTML = admVersion + ' <span id="update-badge" style="display:none;color:#4caf50;font-size:12px;margin-left:6px;">' + _t("✓ 最新") + '</span>';
+    document.getElementById("v-adm").innerHTML = admVersion + ' <span id="update-badge" style="display:none;color:#4caf50;font-size:12px;margin-left:6px;">' + icon("check", 12) + ' ' + _t("最新") + '</span>';
 
     const pending = window.ADM && window.ADM.getAppUpdate ? window.ADM.getAppUpdate() : null;
     if (pending && pending.status === "ready") {
@@ -790,7 +819,7 @@ async function checkUpdateNow() {
       } else {
 
         window.ADM.showUpdateDialog(`
-          <div class="update-icon" style="font-size:40px;text-align:center;margin-bottom:12px;">📥</div>
+          <div class="update-icon">${icon("download", 36)}</div>
           <div class="update-title" style="font-size:20px;font-weight:600;color:#fff;text-align:center;margin-bottom:8px;">${_t("发现新版本")}</div>
           <div class="update-desc" style="font-size:14px;color:var(--c-text-2);text-align:center;margin-bottom:20px;line-height:1.6;">${_t("有新版本可用，是否前往下载？")}</div>
           <div class="update-info-row" style="display:flex;justify-content:center;gap:24px;margin-bottom:20px;font-size:13px;">
@@ -829,7 +858,7 @@ function renderThemeGrid() {
     }).join("");
     return '<div class="theme-card' + active + '" data-theme-id="' + escHtml(t.id) + '">' +
              '<div class="theme-preview">' + sw + '</div>' +
-             '<div class="theme-name"><span class="theme-check">\u2714</span>' + escHtml(_t(t.name)) + '</div>' +
+             '<div class="theme-name"><span class="theme-check">' + icon("check", 14) + '</span>' + escHtml(_t(t.name)) + '</div>' +
            '</div>';
   }).join("");
   grid.querySelectorAll(".theme-card").forEach(function (card) {
@@ -840,7 +869,7 @@ function renderThemeGrid() {
       if (typeof window.applyTheme === "function") window.applyTheme(id);
       grid.querySelectorAll(".theme-card").forEach(function (c) { c.classList.remove("active"); });
       card.classList.add("active");
-      patchSettings({ ui: { theme: id } }).then(function () {
+      patchDesktopSettings({ theme: id }).then(function () {
         showToast(_t("已切换主题"));
       }).catch(function (e) {
         console.error("[settings] 保存主题设置失败:", e);
@@ -954,7 +983,7 @@ function pushWxbotActivity(p) {
   el.innerHTML = wxbotActivities.map(function (a) {
     const t = new Date(a.ts || Date.now());
     const hh = ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2) + ":" + ("0" + t.getSeconds()).slice(-2);
-    const dir = a.direction === "in" ? _t("⬅️ 收") : (a.direction === "out" ? _t("➡️ 发") : "⚠️");
+    const dir = a.direction === "in" ? icon("arrow-left", 12) + " " + _t("收") : (a.direction === "out" ? icon("arrow-right", 12) + " " + _t("发") : icon("alert-triangle", 12, "warn"));
     return "<div>[" + hh + "] " + dir + " " + escHtml(a.summary || "") + "</div>";
   }).join("");
 }
@@ -1065,7 +1094,7 @@ export default {
         const lang = this.value;
         const prev = getLanguage();
         try {
-          await patchSettings({ ui: { language: lang } });
+          await patchDesktopSettings({ language: lang });
         } catch (e) {
           console.error("[settings] 保存语言设置失败:", e);
           showToast(friendlyError(e, { prefix: "保存失败: " }), true);
@@ -1084,18 +1113,28 @@ export default {
 
     (async function() {
       try {
-        const settings = await loadSettings();
-        console.log("[settings] 加载设置成功, keys:", Object.keys(settings));
-        const params = settings.launch_params || settings.launchParams;
-        if (settings && params) fillFormFromParams(params);
-
-        const proxy = (settings.agent && settings.agent.proxy) || settings.agent_proxy || {};
-        document.getElementById("proxy_enabled").checked = !!proxy.enabled;
-        document.getElementById("proxy_url").value = proxy.url || "";
-
-        const langEl = document.getElementById("ui-lang-select");
-        const serverLang = settings.ui && settings.ui.language;
-        if (langEl && serverLang) langEl.value = serverLang;
+        const [desktopRes, serverRes] = await Promise.allSettled([
+          loadDesktopSettings({ force: true }),
+          loadSettings({ force: true }),
+        ]);
+        if (desktopRes.status === "fulfilled" && desktopRes.value) {
+          const desktop = desktopRes.value;
+          console.log("[settings] 加载桌面配置成功, keys:", Object.keys(desktop));
+          const params = desktop.launch_params || desktop.launchParams;
+          if (params) fillFormFromParams(params);
+          const langEl = document.getElementById("ui-lang-select");
+          if (langEl && desktop.language) langEl.value = desktop.language === "en" ? "en" : "zh";
+        } else if (desktopRes.status === "rejected") {
+          console.error("[settings] 加载桌面配置失败:", desktopRes.reason);
+        }
+        if (serverRes.status === "fulfilled" && serverRes.value) {
+          const settings = serverRes.value;
+          const proxy = (settings.agent && settings.agent.proxy) || settings.agent_proxy || {};
+          document.getElementById("proxy_enabled").checked = !!proxy.enabled;
+          document.getElementById("proxy_url").value = proxy.url || "";
+        } else if (serverRes.status === "rejected") {
+          console.error("[settings] 加载服务端配置失败:", serverRes.reason);
+        }
       } catch (e) {
         console.error("加载设置失败:", e);
       }

@@ -1,5 +1,6 @@
 
 import { t as _t } from "../../i18n.js";
+import { icon } from "../../icons.js";
 import { S, invoke, store } from "./store.js";
 import { api } from "./api.js";
 import { escapeHtml, formatTime } from "./utils.js";
@@ -195,7 +196,7 @@ export function renderConversationList() {
     var isQueuedRun = !!queuedRunInfo;
     var isBusy = isActiveRun || isQueuedRun || conv.is_busy || conv.busy || false;
 
-    var starHtml = isActive ? '<span class="conv-item-star">★</span>' : '';
+    var starHtml = isActive ? '<span class="conv-item-star">' + icon("star", 12) + '</span>' : '';
     var busyHtml = isBusy
       ? '<span class="conv-item-busy' + (isQueuedRun ? " queued" : "") + '" title="' + (isQueuedRun ? _t("排队中") : _t("运行中")) + '"></span>'
       : '';
@@ -209,8 +210,8 @@ export function renderConversationList() {
         (lastTime ? '<span>' + formatTime(lastTime) + "</span>" : "") +
       "</div>" +
       '<div class="conv-item-actions">' +
-        '<button class="conv-action-btn" data-action="rename" title="' + _t("重命名") + '">✎</button>' +
-        '<button class="conv-action-btn delete" data-action="delete" title="' + _t("删除") + '">✕</button>' +
+        '<button class="conv-action-btn" data-action="rename" title="' + _t("重命名") + '">' + icon("pencil", 12) + '</button>' +
+        '<button class="conv-action-btn delete" data-action="delete" title="' + _t("删除") + '">' + icon("x", 12) + '</button>' +
       "</div>";
 
     frag.appendChild(item);
@@ -436,7 +437,7 @@ export function renderMessageOutline() {
     if (!container.querySelector(".agent-outline-empty")) {
       container.innerHTML =
         '<div class="agent-outline-empty">' +
-          '<div class="agent-outline-empty-icon">📑</div>' +
+          '<div class="agent-outline-empty-icon">' + icon("list-tree", 28) + '</div>' +
           '<div>' + _t("暂无对话记录") + '</div>' +
           '<div style="margin-top:6px;font-size:11px;">' + _t("在左侧开始对话后将自动出现") + '</div>' +
         '</div>';

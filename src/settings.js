@@ -21,6 +21,14 @@ let loadSeq = 0;
 
 let ensuringPromise = null;
 
+let cachedDesktopSettings = null;
+
+let desktopLoadingPromise = null;
+
+let desktopLoadSeq = 0;
+
+let desktopSaveChain = Promise.resolve();
+
 const listeners = new Set();
 
 function toError(e) {
@@ -157,6 +165,39 @@ export async function patchSettings(patch) {
   return result;
 }
 
+export async function loadDesktopSettings(opts) {
+  const force = !!(opts && opts.force);
+  if (!force && cachedDesktopSettings) return cachedDesktopSettings;
+  if (!force && desktopLoadingPromise) return desktopLoadingPromise;
+  const seq = ++desktopLoadSeq;
+  const request = (async () => {
+    const raw = await invoke("load_settings");
+    const snap = raw && typeof raw === "object" ? raw : {};
+    if (seq === desktopLoadSeq) cachedDesktopSettings = snap;
+    return snap;
+  })();
+  if (force) return request;
+  const tracked = request.finally(() => {
+    if (desktopLoadingPromise === tracked) desktopLoadingPromise = null;
+  });
+  desktopLoadingPromise = tracked;
+  return tracked;
+}
+
+export async function patchDesktopSettings(patch) {
+  const task = desktopSaveChain.then(async () => {
+    const base = await loadDesktopSettings({ force: true });
+    const next = Object.assign({}, base, patch || {});
+    const saved = await invoke("save_settings", { settings: next });
+    const snap = saved && typeof saved === "object" ? saved : next;
+    desktopLoadSeq++;
+    cachedDesktopSettings = snap;
+    return snap;
+  });
+  desktopSaveChain = task.catch(() => {});
+  return task;
+}
+
 
 function cacheWorkdirs(res) {
   if (cachedSettings && res && Array.isArray(res.workdirs)) {
@@ -221,9 +262,10 @@ export async function validateWorkdirs() {
 
 
 
-export function toAgentSettingsView(view) {
+export function toAgentSettingsView(view, desktop) {
   const v = view || {};
-  const lp = v.launch_params && typeof v.launch_params === "object" ? v.launch_params : {};
+  const d = desktop && typeof desktop === "object" ? desktop : {};
+  const lp = d.launch_params && typeof d.launch_params === "object" ? d.launch_params : {};
   const workdirs = Array.isArray(v.workdirs) ? v.workdirs : [];
   let defaultWorkdir = "";
   for (const d of workdirs) {
@@ -254,7 +296,7 @@ export function toAgentSettingsView(view) {
     agent_reasoning_effort: thinking ? effort : "",
     agent_temperature: typeof model.temperature === "number" ? model.temperature : null,
     debug_logging: dbg.logging === true,
-    language: typeof ui.language === "string" && ui.language ? ui.language : "zh",
+    language: typeof d.language === "string" && d.language ? d.language : "zh",
     agent_vision_model: typeof ag.vision_model === "string" ? ag.vision_model : "",
     agent_proxy: { enabled: !!proxy.enabled, url: typeof proxy.url === "string" ? proxy.url : "" },
     agent_allow_all_tools: ag.allow_all_tools === true,
@@ -277,39 +319,53 @@ export function toAgentSettingsView(view) {
 
 export async function bootSettings(hooks) {
   const h = hooks || {};
+  let configError = null;
+  let settings = null;
   try {
-    const server = await ensureServer({ timeoutMs: h.timeoutMs, retries: h.retries });
-    const settings = await loadSettings({ force: true });
-    const ui = settings && settings.ui ? settings.ui : {};
-    let effectiveTheme = ui.theme || "vscode";
-
-    let cachedTheme = "";
-    try { cachedTheme = localStorage.getItem("adm-theme") || ""; } catch (_) {}
-    const w =  (typeof window !== "undefined" ? window : null);
-    const known = (w && Array.isArray(w.__ADM_THEMES)) ? w.__ADM_THEMES.map((t) => t.id) : [];
-    if ((!ui.theme || ui.theme === "vscode") && cachedTheme && cachedTheme !== ui.theme && known.indexOf(cachedTheme) >= 0) {
-
-      try {
-        await patchSettings({ ui: { theme: cachedTheme } });
-        if (settings && settings.ui) settings.ui.theme = cachedTheme;
-        effectiveTheme = cachedTheme;
-      } catch (e) {
-        console.warn("[settings] 迁移本地主题到服务端失败，下次启动重试:", e);
-        effectiveTheme = cachedTheme;
-      }
-    }
-    if (effectiveTheme && typeof h.applyTheme === "function") {
-      try { h.applyTheme(effectiveTheme); } catch (_) {}
-    }
-    if (ui.language) {
-      try { localStorage.setItem("adm_lang", ui.language === "en" ? "en" : "zh"); } catch (_) {}
-      if (typeof h.syncLanguage === "function") h.syncLanguage({ language: ui.language });
-    }
-    if (typeof h.applyDom === "function") h.applyDom(h.root);
-    return { ok: true, settings, error: null, server };
+    settings = await loadDesktopSettings({ force: true });
   } catch (e) {
-    return { ok: false, settings: cachedSettings, error: toError(e), server: null };
+    configError = toError(e);
   }
+  const effective = settings || { theme: "", language: "" };
+  let effectiveTheme = effective.theme || "vscode";
+  let cachedTheme = "";
+  try { cachedTheme = localStorage.getItem("adm-theme") || ""; } catch (_) {}
+  const w = (typeof window !== "undefined" ? window : null);
+  const known = (w && Array.isArray(w.__ADM_THEMES)) ? w.__ADM_THEMES.map((t) => t.id) : [];
+  if (settings && (!effective.theme || effective.theme === "vscode") && cachedTheme && cachedTheme !== effective.theme && known.indexOf(cachedTheme) >= 0) {
+    try {
+      const saved = await patchDesktopSettings({ theme: cachedTheme });
+      settings.theme = saved.theme || cachedTheme;
+      effectiveTheme = settings.theme;
+    } catch (e) {
+      console.warn("[settings] 迁移本地主题到 config.json 失败，下次启动重试:", e);
+      effectiveTheme = cachedTheme;
+    }
+  } else if (!settings && cachedTheme && known.indexOf(cachedTheme) >= 0) {
+    effectiveTheme = cachedTheme;
+  }
+  if (effectiveTheme && typeof h.applyTheme === "function") {
+    try { h.applyTheme(effectiveTheme); } catch (_) {}
+  }
+  const lang = (settings && settings.language) || (() => {
+    try { return localStorage.getItem("adm_lang") || ""; } catch (_) { return ""; }
+  })();
+  if (lang) {
+    try { localStorage.setItem("adm_lang", lang === "en" ? "en" : "zh"); } catch (_) {}
+    if (typeof h.syncLanguage === "function") h.syncLanguage({ language: lang });
+  }
+  if (typeof h.applyDom === "function") h.applyDom(h.root);
+  let server = null;
+  let serverError = null;
+  try {
+    server = await ensureServer({ timeoutMs: h.timeoutMs, retries: h.retries });
+  } catch (e) {
+    serverError = toError(e);
+  }
+  if (configError) {
+    console.warn("[settings] 读取桌面配置失败，使用缓存主题/语言:", configError);
+  }
+  return { ok: !serverError, settings, error: serverError, server };
 }
 
 export default {
@@ -320,6 +376,8 @@ export default {
   invalidateSettings,
   onSettingsChanged,
   patchSettings,
+  loadDesktopSettings,
+  patchDesktopSettings,
   listWorkdirs,
   addWorkdir,
   removeWorkdir,

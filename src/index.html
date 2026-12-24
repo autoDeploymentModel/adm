@@ -113,11 +113,18 @@
       flex-shrink: 0;
     }
 
+    #nav-items {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+    }
+
     #home-btn,
     #settings-btn,
     #agent-btn,
     #cloud-btn,
-    #skills-btn {
+    #skills-btn,
+    #stats-btn {
       cursor: pointer;
       font-size: 13px;
       padding: 2px 10px;
@@ -128,12 +135,27 @@
       flex-direction: column;
       align-items: center;
       gap: 1px;
+      white-space: nowrap;
     }
 
     .btn-icon {
-      font-size: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 22px;
       line-height: 1;
     }
+
+    .adm-icon {
+      display: inline-block;
+      vertical-align: -0.14em;
+      flex-shrink: 0;
+      overflow: visible;
+    }
+    .adm-icon.success { color: #3fb950; }
+    .adm-icon.error { color: #f85149; }
+    .adm-icon.warn { color: #d29922; }
+    .adm-icon.accent { color: var(--c-accent); }
 
     .btn-text {
       font-size: 11px;
@@ -144,7 +166,8 @@
     #settings-btn:hover,
     #agent-btn:hover,
     #cloud-btn:hover,
-    #skills-btn:hover {
+    #skills-btn:hover,
+    #stats-btn:hover {
       color: var(--c-accent);
     }
 
@@ -152,7 +175,8 @@
     #settings-btn.active,
     #agent-btn.active,
     #cloud-btn.active,
-    #skills-btn.active {
+    #skills-btn.active,
+    #stats-btn.active {
       background: rgba(var(--c-accent-rgb), 0.20);
       color: var(--c-text-hi);
       border-radius: 6px;
@@ -162,7 +186,8 @@
     #settings-btn.active .btn-icon,
     #agent-btn.active .btn-icon,
     #cloud-btn.active .btn-icon,
-    #skills-btn.active .btn-icon {
+    #skills-btn.active .btn-icon,
+    #stats-btn.active .btn-icon {
       color: var(--c-accent);
     }
 
@@ -243,7 +268,7 @@
       width: 90%;
       box-shadow: 0 8px 32px rgba(0,0,0,0.5);
     }
-    #update-dialog .update-icon { font-size: 40px; text-align: center; margin-bottom: 12px; }
+    #update-dialog .update-icon { display: flex; justify-content: center; margin-bottom: 14px; color: var(--c-accent); }
     #update-dialog .update-title { font-size: 20px; font-weight: 600; color: var(--c-text-hi); text-align: center; margin-bottom: 8px; }
     #update-dialog .update-desc { font-size: 14px; color: var(--c-text-2); text-align: center; margin-bottom: 20px; line-height: 1.6; }
     #update-dialog .update-info-row { display: flex; justify-content: center; gap: 24px; margin-bottom: 20px; font-size: 13px; }
@@ -415,25 +440,31 @@
   <div id="app">
     <div id="view-root"></div>
     <div id="hardware-bar">
-      <div id="home-btn" onclick="navigateTo('/list')">
-        <span class="btn-icon">&#8962;</span>
-        <span class="btn-text" data-i18n="首页">首页</span>
-      </div>
-      <div id="settings-btn" onclick="navigateTo('/settings')">
-        <span class="btn-icon">&#9881;</span>
-        <span class="btn-text" data-i18n="设置">设置</span>
-      </div>
-      <div id="agent-btn" onclick="goAgent()">
-        <span class="btn-icon">&#129302;</span>
-        <span class="btn-text" data-i18n="Agent">Agent</span>
-      </div>
-      <div id="cloud-btn" onclick="navigateTo('/cloud')">
-        <span class="btn-icon">&#9729;</span>
-        <span class="btn-text" data-i18n="云端模型">云端模型</span>
-      </div>
-      <div id="skills-btn" onclick="navigateTo('/skills')">
-        <span class="btn-icon">🧩</span>
-        <span class="btn-text" data-i18n="技能管理">技能管理</span>
+      <div id="nav-items">
+        <div id="home-btn" onclick="navigateTo('/list')">
+          <span class="btn-icon" data-adm-icon="home" data-adm-icon-size="20"></span>
+          <span class="btn-text" data-i18n="首页">首页</span>
+        </div>
+        <div id="settings-btn" onclick="navigateTo('/settings')">
+          <span class="btn-icon" data-adm-icon="settings" data-adm-icon-size="20"></span>
+          <span class="btn-text" data-i18n="设置">设置</span>
+        </div>
+        <div id="agent-btn" onclick="goAgent()">
+          <span class="btn-icon" data-adm-icon="bot" data-adm-icon-size="20"></span>
+          <span class="btn-text" data-i18n="Agent">Agent</span>
+        </div>
+        <div id="cloud-btn" onclick="navigateTo('/cloud')">
+          <span class="btn-icon" data-adm-icon="cloud" data-adm-icon-size="20"></span>
+          <span class="btn-text" data-i18n="云端模型">云端模型</span>
+        </div>
+        <div id="skills-btn" onclick="navigateTo('/skills')">
+          <span class="btn-icon" data-adm-icon="puzzle" data-adm-icon-size="20"></span>
+          <span class="btn-text" data-i18n="技能管理">技能管理</span>
+        </div>
+        <div id="stats-btn" onclick="navigateTo('/stats')">
+          <span class="btn-icon" data-adm-icon="chart" data-adm-icon-size="20"></span>
+          <span class="btn-text" data-i18n="统计">统计</span>
+        </div>
       </div>
       <div id="hw-items">
         <div class="hw-item">
@@ -459,6 +490,10 @@
   <script type="module">
 
     import { escapeHtml as escHtml, formatBytes, sleep } from "./views/agent/utils.js";
+    import { icon } from "./icons.js";
+    document.querySelectorAll("[data-adm-icon]").forEach(function (el) {
+      el.innerHTML = icon(el.getAttribute("data-adm-icon"), Number(el.getAttribute("data-adm-icon-size")) || 16);
+    });
     const invoke = window.__TAURI__?.core?.invoke || window.__TAURI_INTERNALS__?.invoke;
     const listen = window.__TAURI__?.event?.listen || window.__TAURI_INTERNALS__?.listen;
     window.__adm_invoke = invoke;
@@ -565,7 +600,7 @@
 
 
     function setActiveNav(id) {
-      ["home-btn", "settings-btn", "agent-btn", "cloud-btn", "skills-btn"].forEach(function (b) {
+      ["home-btn", "settings-btn", "agent-btn", "cloud-btn", "skills-btn", "stats-btn"].forEach(function (b) {
         const el = document.getElementById(b);
         if (el) el.classList.toggle("active", b === id);
       });
@@ -649,7 +684,7 @@
             pendingLlamacppResult = result;
             systemUpdateChangelogUrl = /^https?:\/\//i.test(String(result.changelog_url || "")) ? result.changelog_url : "";
             const html = `
-              <div class="update-icon">📥</div>
+              <div class="update-icon">${icon("download", 36)}</div>
               <div class="update-title">${t("发现新版本")}</div>
               <div class="update-desc">${t("有新版本可用，是否前往下载？")}</div>
               <div class="update-info-row">
@@ -678,7 +713,7 @@
 
         if (!silent) {
           showUpdateDialog(`
-            <div class="update-icon">✅</div>
+            <div class="update-icon">${icon("check-circle", 36, "success")}</div>
             <div class="update-title">${t("已是最新版本")}</div>
             <div class="update-desc">${t("当前版本 v")}${result.current_version} ${t("已是最新")}</div>
             <div class="update-buttons" style="margin-top:16px;">
@@ -694,7 +729,7 @@
         }
         if (!silent) {
           showUpdateDialog(`
-            <div class="update-icon">❌</div>
+            <div class="update-icon">${icon("x-circle", 36, "error")}</div>
             <div class="update-title">${t("检查更新失败")}</div>
             <div class="update-desc">${e}</div>
             <div class="update-buttons" style="margin-top:16px;">
@@ -707,7 +742,7 @@
     function showVcRedistInstallDialog() {
       vcRedistMandatory = true;
       const html = `
-        <div class="update-icon">📦</div>
+        <div class="update-icon">${icon("package", 36)}</div>
         <div class="update-title">${t("需要安装 VC++ 运行库")}</div>
         <div class="update-desc">${t("检测到系统缺少 Visual C++ 2015-2022 运行库（VCRUNTIME140_1.DLL 等），这是运行 llama-server 的必要组件。")}</div>
         <div class="update-buttons" style="margin-top:16px;">
@@ -719,7 +754,7 @@
     function downloadVcRedist() {
       openUrl('https://aka.ms/vs/17/release/vc_redist.x64.exe');
       showUpdateDialog(`
-        <div class="update-icon">📋</div>
+        <div class="update-icon">${icon("clipboard", 36)}</div>
         <div class="update-title">${t("请完成安装")}</div>
         <div class="update-desc">${t("下载已开始，请运行安装程序完成 VC++ 运行库的安装，安装完成后点击下方按钮继续。")}</div>
         <div class="update-buttons" style="margin-top:16px;">
@@ -732,7 +767,7 @@
 
       if (await vcRedistMissing()) {
         showUpdateDialog(`
-          <div class="update-icon">⚠️</div>
+          <div class="update-icon">${icon("alert-triangle", 36, "warn")}</div>
           <div class="update-title">${t("仍未检测到 VC++ 运行库")}</div>
           <div class="update-desc">${t("未检测到 VCRUNTIME140_1.DLL，请确认安装程序已完整运行完成（必要时重启电脑）后再试。")}</div>
           <div class="update-buttons" style="margin-top:16px;">
@@ -789,7 +824,7 @@
       if (appUpdate.status === "ready") {
         appUpdate.prompted = true;
         showUpdateDialog(`
-          <div class="update-icon">🚀</div>
+          <div class="update-icon">${icon("rocket", 36)}</div>
           <div class="update-title">${t("新版本已下载完成")}</div>
           <div class="update-desc">${t("新版本安装包已在后台下载完成，是否立即升级？升级会自动启动安装包并关闭当前软件。")}</div>
           ${versionRow}
@@ -811,7 +846,7 @@
           ? `<button class="update-btn-secondary" onclick="onAppUpdateReveal()">${t("打开安装包所在目录")}</button>`
           : "";
         showUpdateDialog(`
-          <div class="update-icon">❌</div>
+          <div class="update-icon">${icon("x-circle", 36, "error")}</div>
           <div class="update-title">${escHtml(appUpdate.errorTitle || t("下载更新失败"))}</div>
           <div class="update-desc" style="white-space:pre-wrap;text-align:left;word-break:break-all;">${escHtml(appUpdate.error || "")}</div>
           ${versionRow}
@@ -825,7 +860,7 @@
 
 
       showUpdateDialog(`
-        <div class="update-icon">📥</div>
+        <div class="update-icon">${icon("download", 36)}</div>
         <div class="update-title">${t("发现新版本")}</div>
         <div class="update-desc">${t("正在后台下载新版本，下载完成后会提示您升级。")}</div>
         ${versionRow}
@@ -914,7 +949,7 @@
       appUpdate.errorTitle = "";
       llamacppIsMandatory = true;
       showUpdateDialog(`
-        <div class="update-icon">⚙️</div>
+        <div class="update-icon">${icon("settings", 36)}</div>
         <div class="update-title">${t(isDeb ? "正在安装新版本" : "正在启动安装程序")}</div>
         <div class="update-desc">${t(isDeb ? "请在系统授权弹窗中输入密码；安装完成后 ADM 会自动关闭。" : "ADM 即将关闭并完成升级，请按安装程序提示操作。")}</div>
         <div class="llamacpp-status-text">${t("请稍候...")}</div>`, "app-update");
@@ -1021,7 +1056,7 @@
 
         llamacppIsMandatory = false;
         showUpdateDialog(`
-          <div class="update-icon">⚠️</div>
+          <div class="update-icon">${icon("alert-triangle", 36, "warn")}</div>
           <div class="update-title">${t("无法获取下载地址")}</div>
           <div class="update-desc">${t("当前系统未获取到可用的 llama.cpp 下载地址：可能未检测到支持的 NVIDIA/AMD/Intel 显卡，或本平台暂未适配（可继续使用远程模型）。")}</div>
           <div class="update-buttons" style="margin-top:16px;"><button class="update-btn-secondary" onclick="hideUpdateDialog()">${t("关闭")}</button></div>`);
@@ -1044,11 +1079,11 @@
         console.warn("[index] llama.cpp 运行库检测失败:", e);
       }
       const warningHtml = runtimeWarning
-        ? `<div class="update-desc" style="color:#d98a00;margin-top:10px;">⚠️ ${escHtml(runtimeWarning)}</div>`
+        ? `<div class="update-desc" style="color:#d98a00;margin-top:10px;">${icon("alert-triangle", 14, "warn")} ${escHtml(runtimeWarning)}</div>`
         : "";
 
       const html = `
-        <div class="update-icon">🔧</div>
+        <div class="update-icon">${icon("wrench", 36)}</div>
         <div class="update-title">${isNotInstalled ? t("需要安装 LLamaCPP") : t("LLamaCPP 需要更新")}</div>
         <div class="update-desc">${isNotInstalled ? t("首次使用需要安装 LLamaCPP 运行库") : t("检测到 LLamaCPP 运行库需要更新")}</div>
         <div class="update-info-row">
@@ -1100,7 +1135,7 @@
     async function reinstallLlamacpp() {
       llamacppIsMandatory = true;
       showUpdateDialog(`
-        <div class="update-icon">🔧</div>
+        <div class="update-icon">${icon("wrench", 36)}</div>
         <div class="update-title">${t("正在重新安装 LLamaCPP")}</div>
         <div class="update-desc">${t("将删除现有文件并重新下载安装包，请勿关闭软件")}</div>
         <div class="llamacpp-progress-bar"><div class="llamacpp-progress-fill" id="llamacpp-progress-fill" style="width: 0%"></div></div>
@@ -1370,6 +1405,7 @@
       "/agent":    { load: () => import("./views/agent.js"),           nav: "agent-btn" },
       "/cloud":    { load: () => import("./views/cloud_models.js"),    nav: "cloud-btn" },
       "/skills":   { load: () => import("./views/skills.js"),          nav: "skills-btn" },
+      "/stats":    { load: () => import("./views/stats.js"),           nav: "stats-btn" },
     };
 
     let currentView = null;

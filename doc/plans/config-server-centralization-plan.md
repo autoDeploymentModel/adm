@@ -1,5 +1,7 @@
 # 配置全面服务端化实施规格（面向 AI 开发）
 
+> **后续变更（2026-12，页面分工）**：首页 / 设置的 `launch_params`、`theme`、`language` 已回到桌面端 `config.json`（`load_settings` / `save_settings`），网络代理仍走服务端 `/v1/settings`；Agent / 统计 / 技能管理 / 云端模型继续走服务端 API。现行约定见 [`doc/desktop/agent-settings.md`](../desktop/agent-settings.md) 与 [`doc/desktop/frontend-architecture.md`](../desktop/frontend-architecture.md)。
+>
 > **状态：已落地（P0–P3，2026-12-21）**（2026-12-20 审核定稿；原 8 项待审核问答已并入 §2 决策）。现行行为见 [`doc/desktop/agent-settings.md`](../desktop/agent-settings.md)、[`doc/server/server-api.md`](../server/server-api.md) 与 [`doc/desktop/frontend-architecture.md`](../desktop/frontend-architecture.md)；本文件保留为实施规格与决策记录。
 >
 > **范围**：`admAgent/`（Go 服务端）、`adm`（`src/` + `src-tauri/`）、`adm-go/`（Go 桌面端）；TUI 不改。

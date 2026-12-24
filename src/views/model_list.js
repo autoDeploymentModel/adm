@@ -4,7 +4,7 @@ import { friendlyError, getErrorMessage } from "./agent/error.js";
 import { invoke } from "./agent/api.js";
 import { escapeHtml, formatBytes, sleep } from "./agent/utils.js";
 import { clipboardWriteText } from "./agent/ui.js";
-import { loadSettings } from "../settings.js";
+import { loadDesktopSettings } from "../settings.js";
 const template = `
 <style>
 
@@ -1119,7 +1119,7 @@ async function handleStart(btn) {
   const modelId = btn.dataset.startBtn;
   console.log("[model_list] 启动模型:", modelId);
   try {
-    const settings = await loadSettings();
+    const settings = await loadDesktopSettings({ force: true });
     const params = settings.launch_params || settings.launchParams;
 
     if (!params) {

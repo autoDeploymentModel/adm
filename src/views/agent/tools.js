@@ -1,5 +1,6 @@
 
 import { t as _t } from "../../i18n.js";
+import { icon } from "../../icons.js";
 import { S, invoke } from "./store.js";
 import { api } from "./api.js";
 import { ensureFixTargets, isLspFixable, fixTarget, guideFor, runLspFix, runAiInstall, onLspStateEvent, isFixInFlight } from "./lsp_fix.js";
@@ -245,7 +246,7 @@ export function renderToolsList() {
     if (tool.configed) {
       var hint = document.createElement("span");
       hint.className = "tool-edit-hint";
-      hint.textContent = "✎";
+      hint.innerHTML = icon("pencil", 11);
       hint.title = _t("点击修改");
       item.appendChild(hint);
     }

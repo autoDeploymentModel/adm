@@ -4,6 +4,7 @@
 > 边界：核心改动只在 `admAgent/`；P2 的桌面设置开关必须在同一次改动里同步 ADM 与 ADM-Go。
 > 冻结决策：内置单一 `browser` 工具 + go-rod/CDP；agent 自启独立 Chrome/Chromium；默认 headless；按 `workspace + sessionID` 隔离；**不接管已有浏览器/WebView**；浏览器按需下载，不进主安装包。
 > 运行行为见 `doc/server/admAgent-server.md` 的「内置 browser 工具（opt-in）」；桌面设置随配置服务端化走 `/v1/settings` 的 `agent.browser_enabled` / `agent.browser_headless`（`/v1/config/browser` 保留兼容）。本文保留为实施规格与历史记录。
+> 后续变更（2026-12）：前缀预算已收窄为随版本下发的默认模板 + 默认工具目录（`prefixBudgetTokens=8800`），运行期不再打 over-budget 警告；见 `doc/server/admAgent-server.md`。
 
 ---
 

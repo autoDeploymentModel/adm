@@ -3,10 +3,11 @@
 
 
 import { t as _t } from "../i18n.js";
+import { icon } from "../icons.js";
 import { friendlyError } from "./agent/error.js";
 import { escapeHtml, parseContextSize, slugifyProviderKey, getRequestReasoningEffort, $input } from "./agent/utils.js";
 import { api, invoke } from "./agent/api.js";
-import { loadSettings, patchSettings, toAgentSettingsView } from "../settings.js";
+import { loadSettings, patchSettings, loadDesktopSettings, toAgentSettingsView } from "../settings.js";
 import { checkModelSwitch, modelCompactionLimit } from "./agent/model.js";
 
 
@@ -197,6 +198,10 @@ const template = `
     color: var(--c-accent);
     font-size: 13px;
     cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
   }
 
   .cloud-add-btn:hover { background: rgba(var(--c-accent-rgb), 0.16); }
@@ -242,10 +247,12 @@ const template = `
     background: transparent;
     border: none;
     color: var(--c-text-3);
-    font-size: 16px;
     cursor: pointer;
-    padding: 2px 6px;
+    padding: 4px;
     border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .cloud-dialog-close:hover { background: var(--c-overlay); color: var(--c-text); }
@@ -354,7 +361,7 @@ const template = `
       <div class="cloud-models-desc">${_t("管理 OpenAI 兼容接口的云端模型（写入 admAgent.json 的 providers）；添加后可在 Agent 对话页的模型下拉中切换使用。")}</div>
     </div>
     <div class="cloud-provider-list" id="cloud-provider-list"></div>
-    <button class="cloud-add-btn" id="cloud-add-btn">+ ${_t("添加云端模型")}</button>
+    <button class="cloud-add-btn" id="cloud-add-btn">${icon("plus", 14)} ${_t("添加云端模型")}</button>
   </div>
 
   
@@ -362,7 +369,7 @@ const template = `
     <div class="cloud-dialog">
       <div class="cloud-dialog-header">
         <span class="cloud-dialog-title" id="cloud-model-title">${_t("添加云端模型")}</span>
-        <button class="cloud-dialog-close" id="cloud-model-close" title="${_t("关闭")}">✕</button>
+        <button class="cloud-dialog-close" id="cloud-model-close" title="${_t("关闭")}">${icon("x", 16)}</button>
       </div>
       <div class="cloud-dialog-body">
         <input type="text" class="cloud-input" id="cloud-model-baseurl" placeholder="${_t("API Base URL (如 https://api.example.com/v1)")}">
@@ -390,7 +397,7 @@ const template = `
     <div class="cloud-dialog" style="width:400px;">
       <div class="cloud-dialog-header">
         <span class="cloud-dialog-title">${_t("确认操作")}</span>
-        <button class="cloud-dialog-close" id="cloud-confirm-close" title="${_t("关闭")}">✕</button>
+        <button class="cloud-dialog-close" id="cloud-confirm-close" title="${_t("关闭")}">${icon("x", 16)}</button>
       </div>
       <div class="cloud-dialog-body">
         <div class="cloud-msg" id="cloud-confirm-text" style="min-height:0;"></div>
@@ -430,6 +437,7 @@ async function load() {
   var res = await Promise.allSettled([
     invoke("list_cloud_providers"),
     loadSettings({ force: true }),
+    loadDesktopSettings({ force: true }),
   ]);
   if (seq !== state.seq) return;
   if (res[0].status === "fulfilled" && Array.isArray(res[0].value)) {
@@ -444,7 +452,7 @@ async function load() {
       : _t("加载云端模型失败: ") + _t("未知原因");
   }
   state.settings = (res[1].status === "fulfilled" && res[1].value)
-    ? toAgentSettingsView(res[1].value)
+    ? toAgentSettingsView(res[1].value, res[2].status === "fulfilled" ? res[2].value : {})
     : null;
   renderList();
 

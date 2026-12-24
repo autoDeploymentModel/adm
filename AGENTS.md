@@ -19,7 +19,7 @@
 - `admAgent/` 可直接改：先搜源码确认现状；行为 / 契约改动必须同步文档并跑 Go 构建与相关测试。
 - 只用 `pnpm`（不用 `npm` / `yarn`）；仓库没有 linter / formatter / JS 测试框架，不要新增。
 - 工作目录切换（下拉 / 添加 / 删除）仅桌面端；TUI 只显示当前目录（`PrettyPath`）。
-- **代码文件禁止写注释**：JS / HTML / Rust / Go 等源码中不得保留解释性注释（`//`、`/* */`、`<!-- -->` 等），已有注释一并删除；设计原因与踩坑写进对应主题文档。仅允许工具链、类型检查、构建必需的指令（如 `//go:embed`、`//go:build`、shebang、`@ts-nocheck`）；不得新增任何其他注释。
+- **代码文件禁止写注释（admAgent 已全量清理）**：JS / HTML / Rust / Go 等任何源码中不得保留或新增注释（含行尾注释、块注释、Go 文档注释）；`admAgent/` 已有注释已全部删除，以后写代码同样不加注释。设计原因与踩坑写进对应主题文档。仅允许工具链、类型检查、构建必需的指令（如 `//go:embed`、`//go:build`、`// +build`、shebang、`@ts-nocheck`）；不得新增任何其他注释。
 - 新约定写进对应主题文档，不堆回本文件；本文件最多加索引行。
 - 文档写清「为什么」（踩坑原因、被否方案）；引用代码用符号名 / 路径，尽量不写行号。
 - 契约字符串（开关名、配置键、事件名、错误 token，如 `options.bash_allow_all`、`thinking_mode_unsupported`）必须与代码逐字一致。
@@ -70,7 +70,7 @@
 - [`doc/plans/agent-decision-mode-server-plan.md`](doc/plans/agent-decision-mode-server-plan.md) / [`doc/plans/agent-decision-output-plan.md`](doc/plans/agent-decision-output-plan.md) — 决策输出模式（服务端方案 P0–P3 已实施；前端输出计划 MVP 已实现）
 - [`doc/plans/admAgent-undo-anchor-plan.md`](doc/plans/admAgent-undo-anchor-plan.md) — 每轮 / 跨轮撤销（P1/P2 已落地，P3 不做）
 - [`doc/plans/admAgent-browser-tool-plan.md`](doc/plans/admAgent-browser-tool-plan.md) — 浏览器操作与调试工具：服务端内置 `browser` 工具 + CDP（**P0 + P1 已落地，P2 部分落地**）
-- [`doc/plans/agent-stats-page-plan.md`](doc/plans/agent-stats-page-plan.md) — 底部栏「统计」页：服务端 `GET /v1/stats/overview` 聚合全部工作目录的对话轮次 / 累计用时 / 工具调用 / Token 估算（**已同步配置服务端化，待实施**）
+- [`doc/plans/agent-stats-page-plan.md`](doc/plans/agent-stats-page-plan.md) — 底部栏「统计」页：服务端 `GET /v1/stats/overview` 聚合全部工作目录的对话轮次 / 累计用时 / 工具调用 / Token 估算（**已落地**；现行契约见 `doc/server/server-api.md`、`doc/server/admAgent-server.md`）
 - [`doc/plans/config-server-centralization-plan.md`](doc/plans/config-server-centralization-plan.md) — 配置全面服务端化落地方案：桌面配置并入 `admAgent.json` 的 `desktop` 段 + `/v1/settings` 统一 API、工作目录上服务端、服务端常驻租约、双端薄客户端迁移（**已落地**，P0–P3；见 `doc/desktop/agent-settings.md`）
 - [`doc/plans/admAgent-ai-logging-plan.md`](doc/plans/admAgent-ai-logging-plan.md) — 双 JSONL 文件日志系统实施规格：`adm-desktop.jsonl` / `admAgent.jsonl`（已落地；schema 见 `doc/reference/admAgent-log-schema.json`）
 - [`doc/plans/admAgent-reasoning-lazy-render-plan.md`](doc/plans/admAgent-reasoning-lazy-render-plan.md) — 推理内容前端懒渲染：思考期只显示摘要、展开时才建 DOM；设置「实时思考」可切回实时模式（已落地）

@@ -233,6 +233,8 @@ pub fn run() {
             docker_model::cancel_docker_task,
             docker_model::delete_docker_image,
 
+            settings::load_settings,
+            settings::save_settings,
             settings::get_app_version,
             settings::get_tauri_version,
             settings::get_llamacpp_version,

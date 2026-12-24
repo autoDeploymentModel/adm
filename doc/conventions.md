@@ -9,6 +9,7 @@
 - llama-server cli 启动参数文档  windows在`doc/reference/llamacpp.txt`，  macos在 `doc/reference/llamacpp-macos.txt`
 - admAgent 源码在 `admAgent` 目录下，可直接搜索和修改；改前先确认现状，行为/契约改动同步文档并跑 Go 构建/相关测试；大型改动按对应 `doc/plans/*-plan.md` 执行。
 - **改动必须区分桌面端和 TUI / 服务端**：每次改动前必须先告知用户改动目标是桌面端（`src/` + `src-tauri/`）还是 TUI / 服务端（`admAgent/`），未经明确指示不混改两端。
+- **页面配置归属（2026-12 约定）**：**Agent / 统计 / 技能管理 / 云端模型** 走 admAgent 服务端 API；**首页 / 设置** 走桌面端配置并保存到桌面端 `config.json`（Rust `pages/settings.rs` 与 Go `SettingsService` 的 `load_settings` / `save_settings`）；唯一例外是 **设置 → 网络代理** 仍走 admAgent 服务端 `/v1/settings` 的 `agent.proxy`。桌面 `config.json` 只负责 `launch_params` / `theme` / `language`，不保存代理或 Agent 开关；详见 [`desktop/agent-settings.md`](desktop/agent-settings.md)。
 - **工作目录由服务端持有、切换 UI 仅桌面端**：工作目录列表存储在服务端 `admAgent.json.desktop.workdirs`（ADM 与 ADM-Go 共享，`/v1/settings/workdirs*` 读写，规则见 `doc/server/server-api.md`）；TUI 只显示当前工作目录（PrettyPath），不做切换/下拉/添加/删除。所有工作目录切换 UI 在桌面端实现（ADM 与 ADM-Go 同步）。
 
 ## 文档同步更新（强制）

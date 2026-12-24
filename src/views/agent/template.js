@@ -1,5 +1,6 @@
 
 import { t as _t } from "../../i18n.js";
+import { icon } from "../../icons.js";
 export const template = `
 <style>
 
@@ -61,6 +62,10 @@ export const template = `
     cursor: pointer;
     transition: background 0.15s;
     text-align: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
   }
   .new-chat-btn:hover { background: var(--c-accent-2); }
 
@@ -91,6 +96,9 @@ export const template = `
     padding: 3px 6px;
     cursor: pointer;
     transition: background 0.15s, color 0.15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
   }
   .conv-clear-btn:hover:not(:disabled) { background: #3d1a1a; color: #ff6b6b; }
   .conv-clear-btn:disabled { opacity: 0.45; cursor: default; }
@@ -132,7 +140,7 @@ export const template = `
     align-items: center;
     gap: 4px;
   }
-  .conv-item-star { color: var(--c-accent); font-size: 11px; }
+  .conv-item-star { color: var(--c-accent); display: inline-flex; align-items: center; }
   .conv-item-busy {
     display: inline-block;
     width: 10px; height: 10px;
@@ -202,7 +210,6 @@ export const template = `
     width: 22px; height: 22px;
     border-radius: 4px;
     cursor: pointer;
-    font-size: 11px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -253,7 +260,7 @@ export const template = `
     cursor: pointer;
     transition: all 0.15s;
   }
-  .tools-add-btn.show { display: inline-block; }
+  .tools-add-btn.show { display: inline-flex; align-items: center; gap: 2px; }
   .tools-add-btn:hover { color: var(--c-text); border-color: var(--c-accent); }
 
 
@@ -321,7 +328,7 @@ export const template = `
   .tool-status.yellow { color: #d29922; }
   .tool-status.red { color: #f85149; }
 
-  .tool-edit-hint { opacity: 0; font-size: 10px; color: var(--c-text-4); flex-shrink: 0; transition: opacity 0.15s; }
+  .tool-edit-hint { opacity: 0; color: var(--c-text-4); flex-shrink: 0; transition: opacity 0.15s; display: inline-flex; align-items: center; }
   .tool-item:hover .tool-edit-hint { opacity: 1; }
 
   .tool-fix-btn {
@@ -358,7 +365,7 @@ export const template = `
     cursor: pointer;
     position: relative;
   }
-  .workspace-icon { font-size: 14px; }
+  .workspace-icon { display: inline-flex; align-items: center; color: var(--c-text-2); flex-shrink: 0; }
   .workspace-label {
     font-size: 12px;
     color: var(--c-text-2);
@@ -408,6 +415,9 @@ export const template = `
     border-top: 1px solid var(--c-border);
     margin-top: 2px;
     padding-top: 8px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
   .workdir-dropdown-sep {
     height: 1px;
@@ -417,12 +427,14 @@ export const template = `
   .workdir-dropdown-del {
     flex-shrink: 0;
     cursor: pointer;
-    font-size: 13px;
     line-height: 1;
     color: var(--c-text-2, #bbb);
     padding: 2px 5px;
     border-radius: 4px;
     transition: color 0.15s, background-color 0.15s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   .workdir-dropdown-del:hover {
     color: #ef4444;
@@ -552,8 +564,9 @@ export const template = `
   .msg-round-header:hover { background: var(--c-raise); }
   .msg-round-chevron {
     color: var(--c-text-3);
-    font-size: 11px;
     flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
     transition: transform 0.15s;
   }
   .msg-round:not(.msg-round-collapsed) .msg-round-chevron { transform: rotate(90deg); }
@@ -577,11 +590,13 @@ export const template = `
     border-radius: 4px;
     background: transparent;
     color: var(--c-text-3);
-    font-size: 12px;
     line-height: 1;
     cursor: pointer;
     opacity: 0.5;
     transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   .msg-round-header:hover .msg-round-undo { opacity: 1; }
   .msg-round-undo:hover:not(.msg-round-undo-blocked) { color: var(--c-text); border-color: var(--c-text-3); }
@@ -616,8 +631,6 @@ export const template = `
     display: none;
     align-items: center;
     justify-content: center;
-    font-size: 18px;
-    font-weight: 700;
     cursor: pointer;
     z-index: 10;
     transition: background 0.15s;
@@ -641,7 +654,6 @@ export const template = `
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 16px;
     z-index: 5;
     box-shadow: 0 2px 8px rgba(0,0,0,0.35);
     transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.15s;
@@ -718,10 +730,12 @@ export const template = `
     background: transparent;
     border: none;
     color: var(--c-text-3);
-    font-size: 14px;
     cursor: pointer;
-    padding: 0 4px;
+    padding: 2px 4px;
     line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   .agent-outline-close:hover { color: #fff; }
 
@@ -791,8 +805,9 @@ export const template = `
     color: var(--c-text-4);
   }
   .agent-outline-empty-icon {
-    font-size: 28px;
-    margin-bottom: 6px;
+    display: flex;
+    justify-content: center;
+    margin-bottom: 8px;
     opacity: 0.6;
   }
 
@@ -824,14 +839,14 @@ export const template = `
   }
   .todos-panel-header:hover { background: rgba(255,255,255,0.04); }
   .todos-panel-progress { color: var(--c-text-3); margin-left: 6px; }
-  .todos-panel-toggle { color: var(--c-text-3); font-size: 10px; transition: transform 0.15s; }
+  .todos-panel-toggle { color: var(--c-text-3); transition: transform 0.15s; display: inline-flex; align-items: center; }
   .todos-panel.collapsed .todos-panel-toggle { transform: rotate(-90deg); }
   .todos-panel-list { max-height: 150px; overflow-y: auto; padding: 0 14px 8px; }
   .todos-panel-list::-webkit-scrollbar { width: 6px; }
   .todos-panel-list::-webkit-scrollbar-thumb { background: var(--c-border); border-radius: 3px; }
   .todos-panel.collapsed .todos-panel-list { display: none; }
   .todo-item { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; line-height: 1.5; }
-  .todo-item-icon { flex-shrink: 0; width: 14px; text-align: center; }
+  .todo-item-icon { flex-shrink: 0; width: 14px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
   .todo-item.completed { color: var(--c-text-4); }
   .todo-item.completed .todo-item-text { text-decoration: line-through; }
   .todo-item.completed .todo-item-icon { color: #3fb950; }
@@ -1049,7 +1064,7 @@ export const template = `
     color: var(--c-accent);
     cursor: progress;
   }
-  .compact-icon { font-size: 14px; }
+  .compact-icon { display: inline-flex; align-items: center; }
   .compact-text { font-size: 13px; }
 
   .toolbar-model-selector {
@@ -1071,7 +1086,7 @@ export const template = `
     white-space: nowrap;
   }
   .model-current:hover { background: rgba(255,255,255,0.15); }
-  .dropdown-arrow { font-size: 10px; color: var(--c-text-4); }
+  .dropdown-arrow { color: var(--c-text-4); display: inline-flex; align-items: center; }
 
   .model-dropdown {
     display: none;
@@ -1107,7 +1122,7 @@ export const template = `
     gap: 6px;
   }
   .model-item:hover { background: var(--c-raise-2); }
-  .model-item.selected::before { content: '● '; color: var(--c-accent); font-weight: 600; }
+  .model-item.selected::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--c-accent); flex-shrink: 0; }
   .model-item.model-add {
     border-top: 1px solid var(--c-border);
     color: var(--c-accent);
@@ -1136,22 +1151,22 @@ export const template = `
     color: var(--c-accent);
     border: 1px solid rgba(var(--c-accent-rgb), 0.4);
   }
-  .toolbar-skill-icon { font-size: 12px; }
+  .toolbar-skill-icon { display: inline-flex; align-items: center; }
 
   .toolbar-decision-selector { position: relative; }
   .toolbar-decision-mode-btn.on {
     background: rgba(var(--c-accent-rgb), 0.18);
     color: var(--c-accent);
   }
-  .decision-mode-icon { color: var(--c-accent); font-size: 14px; }
+  .decision-mode-icon { color: var(--c-accent); display: inline-flex; align-items: center; }
   .decision-mode-dropdown { min-width: 190px; }
   .decision-mode-option { justify-content: space-between; }
-  .decision-mode-option.selected::before { content: '●'; color: var(--c-accent); }
+  .decision-mode-option.selected::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--c-accent); flex-shrink: 0; }
   .decision-mode-hint { color: var(--c-text-4); font-size: 11px; }
 
 
   .toolbar-reasoning-selector { position: relative; }
-  .reasoning-icon { font-size: 12px; }
+  .reasoning-icon { display: inline-flex; align-items: center; }
   .reasoning-dropdown { min-width: 130px; }
 
   .decision-card {
@@ -1215,10 +1230,12 @@ export const template = `
     border: none;
     color: var(--c-text-3);
     cursor: pointer;
-    font-size: 13px;
-    padding: 0 4px;
+    padding: 2px 4px;
     border-radius: 4px;
     transition: color 0.15s, background 0.15s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   .skill-dropdown-refresh:hover { color: var(--c-accent); background: var(--c-raise-2); }
   .skill-dropdown-refresh.loading { animation: agent-spin 0.8s linear infinite; }
@@ -1274,9 +1291,10 @@ export const template = `
     word-break: break-word;
   }
   .skill-item-status {
-    font-size: 11px;
     color: var(--c-accent);
     flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
   }
   .skill-dropdown-empty {
     padding: 14px 12px;
@@ -1286,9 +1304,10 @@ export const template = `
     line-height: 1.6;
   }
   .skill-dropdown-empty-icon {
-    font-size: 22px;
+    display: flex;
+    justify-content: center;
     opacity: 0.6;
-    margin-bottom: 4px;
+    margin-bottom: 6px;
   }
 
   .toolbar-context-usage {
@@ -1318,7 +1337,6 @@ export const template = `
     width: 30px; height: 28px;
     border-radius: 6px;
     cursor: pointer;
-    font-size: 14px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1371,7 +1389,9 @@ export const template = `
     flex-shrink: 0;
   }
   .attach-preview-item .attach-file-icon {
-    font-size: 18px;
+    display: inline-flex;
+    align-items: center;
+    color: var(--c-text-3);
     flex-shrink: 0;
   }
   .attach-preview-item .attach-name {
@@ -1389,7 +1409,6 @@ export const template = `
     color: #fff;
     border: none;
     border-radius: 50%;
-    font-size: 10px;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -1497,9 +1516,11 @@ export const template = `
     background: none;
     border: none;
     color: var(--c-text-3);
-    font-size: 20px;
     cursor: pointer;
-    padding: 0 4px;
+    padding: 2px 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   .settings-close:hover { color: #fff; }
 
@@ -1759,8 +1780,9 @@ export const template = `
   .memory-collapse-header:hover { background: var(--c-raise); }
   .memory-collapse-arrow {
     transition: transform 0.15s ease;
-    font-size: 10px;
     color: var(--c-text-4);
+    display: inline-flex;
+    align-items: center;
   }
   .memory-collapse.open .memory-collapse-arrow { transform: rotate(90deg); }
   .memory-count { color: var(--c-text-4); font-size: 12px; margin-left: 6px; }
@@ -1810,7 +1832,6 @@ export const template = `
     width: 22px; height: 22px;
     border-radius: 4px;
     cursor: pointer;
-    font-size: 12px;
     line-height: 1;
     display: inline-flex;
     align-items: center;
@@ -1830,7 +1851,10 @@ export const template = `
     font-size: 12px;
     cursor: pointer;
     width: 100%;
-    text-align: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
   }
   .btn-add-cloud:hover { background: rgba(var(--c-accent-rgb), 0.2); }
 
@@ -1856,7 +1880,7 @@ export const template = `
     gap: 8px;
     color: var(--c-text-4);
   }
-  .empty-state-icon { font-size: 48px; }
+  .empty-state-icon { display: inline-flex; align-items: center; justify-content: center; color: var(--c-text-3); opacity: 0.8; }
   .empty-state-text { font-size: 14px; }
 
 
@@ -2033,7 +2057,7 @@ export const template = `
     align-items: center;
     gap: 8px;
   }
-  .permission-icon { font-size: 20px; }
+  .permission-icon { display: inline-flex; align-items: center; }
   .permission-title { font-size: 15px; font-weight: 600; color: var(--c-text); }
   .permission-body {
     padding: 16px 20px;
@@ -2066,6 +2090,20 @@ export const template = `
     gap: 8px;
     flex-wrap: wrap;
   }
+  .agent-ctx-warning {
+    display: none;
+    flex-shrink: 0;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 16px;
+    background: rgba(255, 107, 107, 0.12);
+    border-top: 1px solid rgba(255, 107, 107, 0.35);
+    color: #ff8585;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .agent-ctx-warning.show { display: flex; }
+  .agent-ctx-warning-icon { display: inline-flex; flex-shrink: 0; margin-top: 1px; }
 </style>
 
 <div class="agent-root">
@@ -2077,15 +2115,15 @@ export const template = `
         <div class="sidebar-header">
           <div class="workspace-selector" id="agent-workspace-selector">
             <span class="workspace-label">${_t("工作目录")}</span>
-            <span class="workspace-icon">📁</span>
+            <span class="workspace-icon">${icon("folder", 14)}</span>
             <span class="workspace-name" id="agent-workspace-name">${_t("默认工作区")}</span>
           </div>
-          <button class="new-chat-btn" id="agent-new-chat">＋ ${_t("新建会话")}</button>
+          <button class="new-chat-btn" id="agent-new-chat">${icon("plus", 14)} ${_t("新建会话")}</button>
         </div>
         
         <div class="conv-list-header">
           <span class="conv-list-title">${_t("对话记录")}</span>
-          <button class="conv-clear-btn" id="agent-conv-clear-all" title="${_t("清除所有对话")}" disabled>🗑 ${_t("清除全部")}</button>
+          <button class="conv-clear-btn" id="agent-conv-clear-all" title="${_t("清除所有对话")}" disabled>${icon("trash", 12)} ${_t("清除全部")}</button>
         </div>
         
         <div class="conv-list-section" id="agent-conv-list">
@@ -2103,7 +2141,7 @@ export const template = `
           <span>${_t("工具")}</span>
           <span class="tools-header-right">
             <span class="tools-count" id="agent-tools-count">0</span>
-            <button class="tools-add-btn" id="agent-mcp-add-btn" title="${_t("添加 MCP")}">＋ ${_t("添加 MCP")}</button>
+            <button class="tools-add-btn" id="agent-mcp-add-btn" title="${_t("添加 MCP")}">${icon("plus", 12)} ${_t("添加 MCP")}</button>
           </span>
         </div>
         <div class="tools-tabs" id="agent-tools-tabs">
@@ -2122,7 +2160,7 @@ export const template = `
       
       <div class="sidebar-footer">
         <button class="settings-btn-sidebar" id="agent-settings-btn">
-          <span>⚙</span>
+          <span>${icon("settings", 14)}</span>
           <span>${_t("设置")}</span>
         </button>
       </div>
@@ -2146,14 +2184,14 @@ export const template = `
           </div>
         </div>
         
-        <button class="scroll-bottom-btn" id="agent-scroll-bottom-btn" title="${_t("滚动到底部")}">↓</button>
+        <button class="scroll-bottom-btn" id="agent-scroll-bottom-btn" title="${_t("滚动到底部")}">${icon("arrow-down", 18)}</button>
         
-        <button class="agent-outline-fab" id="agent-outline-fab" title="${_t("对话记录导航")}">📑<span class="outline-fab-badge" id="agent-outline-fab-badge" style="display:none;"></span></button>
+        <button class="agent-outline-fab" id="agent-outline-fab" title="${_t("对话记录导航")}">${icon("list-tree", 16)}<span class="outline-fab-badge" id="agent-outline-fab-badge" style="display:none;"></span></button>
         
         <div class="agent-outline-panel" id="agent-outline-panel">
           <div class="agent-outline-header">
-            <span class="agent-outline-title">📑 ${_t("对话记录")}<span class="agent-outline-count" id="agent-outline-count">0</span></span>
-            <button class="agent-outline-close" id="agent-outline-close" title="${_t("关闭")}">✕</button>
+            <span class="agent-outline-title">${icon("list-tree", 14)} ${_t("对话记录")}<span class="agent-outline-count" id="agent-outline-count">0</span></span>
+            <button class="agent-outline-close" id="agent-outline-close" title="${_t("关闭")}">${icon("x", 14)}</button>
           </div>
           <div class="agent-outline-list" id="agent-outline-list"></div>
         </div>
@@ -2162,13 +2200,17 @@ export const template = `
       
       <div class="todos-panel" id="agent-todos-panel" style="display:none;">
         <div class="todos-panel-header" id="agent-todos-header">
-          <span>📋 ${_t("任务清单")}<span class="todos-panel-progress" id="agent-todos-progress"></span></span>
-          <span class="todos-panel-toggle">▾</span>
+          <span>${icon("list-checks", 14)} ${_t("任务清单")}<span class="todos-panel-progress" id="agent-todos-progress"></span></span>
+          <span class="todos-panel-toggle">${icon("chevron-down", 14)}</span>
         </div>
         <div class="todos-panel-list" id="agent-todos-list"></div>
       </div>
 
-      
+      <div class="agent-ctx-warning" id="agent-ctx-warning">
+        <span class="agent-ctx-warning-icon">${icon("alert-triangle", 14)}</span>
+        <span id="agent-ctx-warning-text"></span>
+      </div>
+
       <div class="input-area">
         <textarea class="input-textarea" id="agent-input" placeholder="${_t("输入消息... (Enter 发送, Shift+Enter 换行)")}" rows="1"></textarea>
         
@@ -2179,7 +2221,7 @@ export const template = `
           <div class="toolbar-model-selector">
             <button class="model-current" id="agent-model-btn">
               <span id="agent-model-name">Local Model</span>
-              <span class="dropdown-arrow">▾</span>
+              <span class="dropdown-arrow">${icon("chevron-down", 14)}</span>
             </button>
             <div class="model-dropdown" id="agent-model-dropdown">
             </div>
@@ -2187,9 +2229,9 @@ export const template = `
           
           <div class="toolbar-reasoning-selector">
             <button class="model-current toolbar-reasoning-btn" id="agent-reasoning-btn" title="${_t("推理强度")}：${_t("选「关闭」不启用模型思考（向支持该参数的模型发送 reasoning_effort: none）")}">
-              <span class="reasoning-icon">🧠</span>
+              <span class="reasoning-icon">${icon("brain", 14)}</span>
               <span id="agent-reasoning-name">medium</span>
-              <span class="dropdown-arrow">▾</span>
+              <span class="dropdown-arrow">${icon("chevron-down", 14)}</span>
             </button>
             <div class="model-dropdown reasoning-dropdown" id="agent-reasoning-dropdown">
               <div class="model-item reasoning-option" data-reasoning="off" role="option" aria-selected="false">${_t("关闭推理")}</div>
@@ -2200,9 +2242,9 @@ export const template = `
           </div>
           <div class="toolbar-decision-selector">
             <button class="model-current toolbar-decision-mode-btn" id="agent-decision-mode-btn" title="${_t("选择普通对话或 Choice / Bool / Score 决策输出模式；决策轮由服务端关闭推理，不改变你设置的推理强度")}" aria-pressed="false" disabled>
-              <span class="decision-mode-icon">◇</span>
+              <span class="decision-mode-icon">${icon("route", 14)}</span>
               <span id="agent-decision-mode-name">${_t("普通对话")}</span>
-              <span class="dropdown-arrow">▾</span>
+              <span class="dropdown-arrow">${icon("chevron-down", 14)}</span>
             </button>
             <div class="model-dropdown decision-mode-dropdown" id="agent-decision-mode-dropdown">
               <div class="model-item decision-mode-option selected" data-decision-mode="text" role="option" aria-selected="true">${_t("普通对话")}</div>
@@ -2215,26 +2257,26 @@ export const template = `
           
           <div class="toolbar-skill-selector">
             <button class="model-current toolbar-skill-btn" id="agent-skill-btn" title="${_t("选择技能（仅显示用户与项目技能）；选中后将随下一条消息一起发送")}">
-              <span class="toolbar-skill-icon">🧩</span>
+              <span class="toolbar-skill-icon">${icon("puzzle", 14)}</span>
               <span id="agent-skill-name">${_t("技能")}</span>
-              <span class="dropdown-arrow">▾</span>
+              <span class="dropdown-arrow">${icon("chevron-down", 14)}</span>
             </button>
             <div class="model-dropdown" id="agent-skill-dropdown">
             </div>
           </div>
           
           <button class="toolbar-compact-btn" id="agent-compact-btn" title="${_t("手动压缩上下文：将当前会话的历史消息生成摘要以释放上下文窗口")}" disabled>
-            <span class="compact-icon">🗜️</span>
+            <span class="compact-icon">${icon("minimize", 14)}</span>
             <span class="compact-text">${_t("压缩上下文")}</span>
           </button>
           
           <button class="toolbar-compact-btn" id="agent-memory-btn" title="${_t("查看当前工作目录的项目记忆（跨会话持久约束与决策）")}">
-            <span class="compact-icon">🧠</span>
+            <span class="compact-icon">${icon("book-open", 14)}</span>
             <span class="compact-text">${_t("项目记忆")}</span>
           </button>
           
           <button class="toolbar-wx-btn" id="agent-wx-follow-btn" title="${_t("微信消息开关：开启后微信 Bot 消息进入当前打开的会话；关闭后不再接收微信消息")}">
-            <span class="wx-icon">💬</span>
+            <span class="wx-icon">${icon("message-circle", 14)}</span>
             <span class="wx-text">${_t("微信")}</span>
           </button>
           
@@ -2245,9 +2287,9 @@ export const template = `
           </div>
           
           <div class="toolbar-actions">
-            <button class="toolbar-attach-btn" id="agent-attach-btn" title="${_t("添加附件")}">📎</button>
-            <button class="toolbar-stop-btn" id="agent-stop-btn" style="display:none" title="${_t("停止当前会话的运行")}">⏹ ${_t("停止")}</button>
-            <button class="toolbar-send-btn" id="agent-send-btn">📤 ${_t("发送")}</button>
+            <button class="toolbar-attach-btn" id="agent-attach-btn" title="${_t("添加附件")}">${icon("paperclip", 16)}</button>
+            <button class="toolbar-stop-btn" id="agent-stop-btn" style="display:none" title="${_t("停止当前会话的运行")}">${icon("square", 13)} ${_t("停止")}</button>
+            <button class="toolbar-send-btn" id="agent-send-btn">${icon("send", 14)} ${_t("发送")}</button>
           </div>
         </div>
       </div>
@@ -2273,6 +2315,8 @@ export const template = `
     <span class="status-item" id="agent-status-toolcalls">${_t("工具调用: ")}0</span>
     <span class="status-separator">·</span>
     <span class="status-item" id="agent-status-rounds">${_t("交互轮次: ")}0</span>
+    <span class="status-separator">·</span>
+    <span class="status-item" id="agent-status-worktime">${_t("工作时长: ")}0</span>
   </div>
 </div>
 
@@ -2281,7 +2325,7 @@ export const template = `
   <div class="settings-modal agent-settings-modal">
     <div class="settings-header">
       <span class="settings-title">${_t("Agent 设置")}</span>
-      <button class="settings-close" id="agent-settings-close">✕</button>
+      <button class="settings-close" id="agent-settings-close">${icon("x", 18)}</button>
     </div>
     <div class="settings-body agent-settings-body">
 
@@ -2361,7 +2405,7 @@ export const template = `
   <div class="settings-modal">
     <div class="settings-header">
       <span class="settings-title">${_t("项目记忆")}</span>
-      <button class="settings-close" id="agent-project-memory-close">✕</button>
+      <button class="settings-close" id="agent-project-memory-close">${icon("x", 18)}</button>
     </div>
     <div class="settings-body">
       <div class="param-row">
@@ -2385,12 +2429,12 @@ export const template = `
         <div class="param-group-title">${_t("记忆条目")}<span class="memory-count" id="agent-memory-count"></span></div>
         <div class="memory-collapse open" id="agent-memory-collapse">
           <div class="memory-collapse-header" id="agent-memory-toggle">
-            <span class="memory-collapse-arrow">▶</span>
+            <span class="memory-collapse-arrow">${icon("chevron-right", 12)}</span>
             <span>${_t("查看项目记忆")}</span>
           </div>
           <div class="memory-collapse-body" id="agent-memory-body"></div>
         </div>
-        <button class="btn-add-cloud" id="agent-memory-add-btn" style="margin-top:6px;">+ ${_t("添加记忆")}</button>
+        <button class="btn-add-cloud" id="agent-memory-add-btn" style="margin-top:6px;">${icon("plus", 14)} ${_t("添加记忆")}</button>
       </div>
     </div>
   </div>
@@ -2401,7 +2445,7 @@ export const template = `
   <div class="settings-modal" style="width:440px;">
     <div class="settings-header">
       <span class="settings-title" id="memory-dialog-title">${_t("添加记忆")}</span>
-      <button class="settings-close" id="agent-memory-dialog-close">✕</button>
+      <button class="settings-close" id="agent-memory-dialog-close">${icon("x", 18)}</button>
     </div>
     <div class="settings-body">
       <div class="param-row" style="flex-direction:column;gap:6px;">
@@ -2426,7 +2470,7 @@ export const template = `
   <div class="settings-modal" style="width:480px;">
     <div class="settings-header">
       <span class="settings-title" id="mcp-dialog-title">${_t("添加 MCP")}</span>
-      <button class="settings-close" id="agent-mcp-dialog-close">✕</button>
+      <button class="settings-close" id="agent-mcp-dialog-close">${icon("x", 18)}</button>
     </div>
     <div class="settings-body">
       <div class="param-row" style="flex-direction:column;gap:6px;">

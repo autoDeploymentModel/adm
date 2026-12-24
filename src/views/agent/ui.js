@@ -1,8 +1,9 @@
 
 import { t as _t, tV } from "../../i18n.js";
+import { icon } from "../../icons.js";
 import { S, store, invoke } from "./store.js";
 import { api } from "./api.js";
-import { formatTokens, isMsgAreaAtBottom, isFullyAtBottom } from "./utils.js";
+import { formatTokens, formatDuration, isMsgAreaAtBottom, isFullyAtBottom, MIN_CONTEXT_WINDOW } from "./utils.js";
 import { getErrorMessage, friendlyError } from "./error.js";
 import { log } from "./log.js";
 
@@ -201,6 +202,33 @@ export function showCopyPasteMenu(e, targetInput) {
   }, 0);
 }
 
+function activeContextWindow() {
+  var max = Number(S.contextUsage.max) || 0;
+  var providerKey = (S.settings && S.settings.agent_default_provider) || "local";
+  var isLocal = providerKey === "local" || String(providerKey).indexOf("local:") === 0;
+  if (S.agentInfo && S.agentInfo.model && S.agentInfo.model.id === "localModel") isLocal = true;
+  if (isLocal) {
+    var lp = S.settings && S.settings.launch_params;
+    var configured = Number(lp && (lp.ctx_size || lp.ctxSize)) || 0;
+    if (configured > 0) max = max > 0 ? Math.min(max, configured) : configured;
+  }
+  return max;
+}
+
+export function contextTooLowMessage() {
+  var max = activeContextWindow();
+  if (max <= 0 || max >= MIN_CONTEXT_WINDOW) return "";
+  return tV("上下文设置过低，无法正常使用：当前模型上下文仅 {cur}，最低要求 128K。本地模型请到「设置 → 模型启动参数」选择 128K 或以上并重启模型；云端模型请在「云端模型」页调整。", { cur: formatTokens(max) });
+}
+
+function updateContextGate() {
+  var el = document.getElementById("agent-ctx-warning");
+  var msg = contextTooLowMessage();
+  if (el) el.classList.toggle("show", !!msg);
+  var text = document.getElementById("agent-ctx-warning-text");
+  if (text) text.textContent = msg;
+}
+
 export function updateSendButton() {
   var btn = document.getElementById("agent-send-btn");
   if (!btn) return;
@@ -211,15 +239,15 @@ export function updateSendButton() {
   var isCurrentRun = S.isSending && S.activeRun && S.activeRun.sessionId === S.currentConvId;
   var isCurrentQueued = !!(S.queuedRun && S.queuedRun.sessionId === S.currentConvId);
   if (isCurrentQueued) {
-    btn.textContent = _t("⏹ 取消排队");
+    btn.innerHTML = icon("square", 14) + " <span>" + _t("取消排队") + "</span>";
     btn.classList.add("cancel");
     btn.title = _t("取消当前会话已排队、尚未开始的消息");
   } else if (isCurrentRun) {
-    btn.textContent = _t("📤 发送");
+    btn.innerHTML = icon("send", 14) + " <span>" + _t("发送") + "</span>";
     btn.classList.remove("cancel");
     btn.title = _t("当前会话正在运行：发送的消息将插入当前对话继续处理（可用独立停止按钮中断运行）");
   } else {
-    btn.textContent = _t("📤 发送");
+    btn.innerHTML = icon("send", 14) + " <span>" + _t("发送") + "</span>";
     btn.classList.remove("cancel");
 
     var others = (S.runs || []).filter(function(r) { return r.sessionId !== S.currentConvId && !r.queued; }).length;
@@ -236,6 +264,14 @@ export function updateSendButton() {
     if (indicator) indicator.remove();
     var msgAreaEl = document.getElementById("agent-msg-area");
     if (msgAreaEl) msgAreaEl.classList.remove("has-working-indicator");
+  }
+
+  var ctxLowMsg = contextTooLowMessage();
+  if (ctxLowMsg && !isCurrentQueued) {
+    btn.disabled = true;
+    btn.title = ctxLowMsg;
+  } else {
+    btn.disabled = false;
   }
 
   var stopBtn = document.getElementById("agent-stop-btn");
@@ -281,6 +317,9 @@ export function updateContextUsage() {
   if (tokenEl) {
     tokenEl.textContent = "Token: " + (S.contextUsage.estimated && used > 0 ? "~" : "") + formatTokens(used) + (max > 0 ? " / " + formatTokens(max) : "");
   }
+
+  updateContextGate();
+  updateSendButton();
 }
 
 
@@ -293,23 +332,50 @@ export function updateContextUsage() {
 export function updateSessionStats() {
   var toolEl = document.getElementById("agent-status-toolcalls");
   var roundEl = document.getElementById("agent-status-rounds");
-  if (!toolEl && !roundEl) return;
+  var workEl = document.getElementById("agent-status-worktime");
+  if (!toolEl && !roundEl && !workEl) return;
   var toolCalls = 0;
   var rounds = 0;
+  var activeSeconds = 0;
+  var roundStart = 0;
+  var roundEnd = 0;
+  var inRound = false;
   var msgs = S.messages || [];
   for (var i = 0; i < msgs.length; i++) {
     var m = msgs[i];
     if (!m || !Array.isArray(m.parts)) continue;
     if (m.role === "assistant") rounds++;
+    var created = Number(m.created_at) || 0;
+    var finishTs = created;
     for (var j = 0; j < m.parts.length; j++) {
       var p = m.parts[j];
-      if (p && p.type === "tool_call") toolCalls++;
+      if (!p) continue;
+      if (p.type === "tool_call") toolCalls++;
+      else if (p.type === "finish" && p.data) {
+        var t = Number(p.data.time) || 0;
+        if (t > finishTs) finishTs = t;
+      }
+    }
+    if (created <= 0) continue;
+    if (m.role === "user") {
+      if (inRound && roundEnd > roundStart) activeSeconds += roundEnd - roundStart;
+      inRound = true;
+      roundStart = created;
+      roundEnd = created;
+    } else if (inRound && finishTs > roundEnd) {
+      roundEnd = finishTs;
     }
   }
+  if (inRound && roundEnd > roundStart) activeSeconds += roundEnd - roundStart;
   var toolText = _t("工具调用: ") + toolCalls;
   var roundText = _t("交互轮次: ") + rounds;
+  var workText = _t("工作时长: ") + formatDuration(activeSeconds);
   if (toolEl && toolEl.textContent !== toolText) toolEl.textContent = toolText;
   if (roundEl && roundEl.textContent !== roundText) roundEl.textContent = roundText;
+  if (workEl) {
+    if (workEl.textContent !== workText) workEl.textContent = workText;
+    workEl.title = _t("各轮耗时之和，不含轮间闲置");
+  }
 }
 
 
@@ -367,7 +433,7 @@ export function hideInitProgress() {
 
   var msgArea = document.getElementById("agent-msg-area");
   if (msgArea && msgArea.querySelector(".agent-loading")) {
-    msgArea.innerHTML = '<div class="empty-state"><span class="empty-state-icon">🤖</span><span class="empty-state-text">' + _t("开始一个新的对话") + '</span></div>';
+    msgArea.innerHTML = '<div class="empty-state"><span class="empty-state-icon">' + icon("bot", 48) + '</span><span class="empty-state-text">' + _t("开始一个新的对话") + '</span></div>';
   }
   var convList = document.getElementById("agent-conv-list");
   if (convList && convList.querySelector(".skeleton-conv-item")) {
@@ -473,7 +539,7 @@ export function showChoice(opts) {
   overlay.innerHTML =
     '<div class="permission-modal">' +
       '<div class="permission-header">' +
-        '<span class="permission-icon">⚠️</span>' +
+        '<span class="permission-icon">' + icon("alert-triangle", 20, "warn") + '</span>' +
         '<span class="permission-title"></span>' +
       '</div>' +
       '<div class="permission-body"></div>' +

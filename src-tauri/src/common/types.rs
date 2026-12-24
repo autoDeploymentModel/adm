@@ -1,5 +1,51 @@
 use serde::{Deserialize, Serialize};
 
+pub const DEFAULT_CTX_SIZE: i32 = 128_000;
+
+pub const DEFAULT_THEME: &str = "vscode";
+
+pub const DEFAULT_LANGUAGE: &str = "zh";
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct DesktopSettings {
+    #[serde(default)]
+    pub launch_params: LaunchParams,
+    #[serde(default)]
+    pub theme: String,
+    #[serde(default)]
+    pub language: String,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Default for DesktopSettings {
+    fn default() -> Self {
+        Self {
+            launch_params: LaunchParams {
+                ctx_size: Some(DEFAULT_CTX_SIZE),
+                ..LaunchParams::default()
+            },
+            theme: DEFAULT_THEME.to_string(),
+            language: DEFAULT_LANGUAGE.to_string(),
+            extra: serde_json::Map::new(),
+        }
+    }
+}
+
+impl DesktopSettings {
+    pub fn normalize(&mut self) {
+        if !matches!(self.launch_params.ctx_size, Some(v) if v > 0) {
+            self.launch_params.ctx_size = Some(DEFAULT_CTX_SIZE);
+        }
+        if self.theme.trim().is_empty() {
+            self.theme = DEFAULT_THEME.to_string();
+        }
+        if self.language != "en" && self.language != "zh" {
+            self.language = DEFAULT_LANGUAGE.to_string();
+        }
+    }
+}
+
 #[derive(Serialize, Clone)]
 pub struct SystemInfo {
     pub total_ram: u64,

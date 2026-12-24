@@ -2,6 +2,8 @@
 
 
 
+import { t as _t } from "../../i18n.js";
+
 export function $input(id) {
   return  (document.getElementById(id));
 }
@@ -135,15 +137,28 @@ export function slugifyProviderKey(name) {
   return out || "cloud";
 }
 
+export const MIN_CONTEXT_WINDOW = 128000;
+
 export function formatTokens(n) {
   if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
   if (n >= 1000) return (n / 1000).toFixed(1) + "K";
   return String(n || 0);
 }
 
-
-
-
+export function formatDuration(sec) {
+  var s = Math.max(0, Math.round(Number(sec) || 0));
+  var parts;
+  if (s < 60) {
+    parts = [[s, "秒"]];
+  } else if (s < 3600) {
+    parts = [[Math.floor(s / 60), "分"], [s % 60, "秒"]];
+  } else if (s < 86400) {
+    parts = [[Math.floor(s / 3600), "小时"], [Math.floor((s % 3600) / 60), "分"]];
+  } else {
+    parts = [[Math.floor(s / 86400), "天"], [Math.floor((s % 86400) / 3600), "小时"]];
+  }
+  return parts.map(function(p) { return p[0] + " " + _t(p[1]); }).join(" ");
+}
 
 
 export function modelContextWindow(m) {
