@@ -795,9 +795,10 @@ pub async fn start_agent_server(
     })
 }
 
-fn process_workdir(_app: &tauri::AppHandle) -> String {
+fn process_workdir(app: &tauri::AppHandle) -> String {
     #[cfg(target_os = "windows")]
     {
+        let _ = app;
         config::get_exe_dir()
             .map(|d| d.to_string_lossy().to_string())
             .unwrap_or_else(|_| ".".to_string())
