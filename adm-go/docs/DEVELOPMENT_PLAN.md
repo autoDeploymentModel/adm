@@ -719,8 +719,8 @@ adm-go/
 - 安装：
   - Windows：`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`，尝试脱离 Job，启动 NSIS；
   - macOS：`open <dmg>`；
-  - Linux：`.deb` 走 `pkexec --disable-internal-agent env DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades --no-install-recommends <deb>`，输出写 `<包名>.install.log`，等退出码；失败保持应用运行并返回中文指引；
-  - 安装前清理子进程；`app.Quit()`。
+  - Linux：`.deb` 走 `pkexec --disable-internal-agent env DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades --no-install-recommends <deb>`，输出写 `<包名>.install.log`，等退出码（最长 10 分钟）；失败保持应用运行并返回中文指引（含 `sudo apt install` 命令与日志尾段），成功后退出应用（`OnShutdown` 清理子进程）；**不要退回 `pkexec dpkg -i` 或直接 exec deb**：`dpkg -i` 不补依赖，缺 `DEBIAN_FRONTEND=noninteractive` 可能在 debconf 交互处卡死；`pkexec` 缺 `--disable-internal-agent` 时内部文本代理会从 stdin 读密码，与重定向的 stdio 冲突，表现是永远停在「请稍候」；deb 安装成功后也必须走退出（此前提前 `return nil`，升级完成仍卡在安装弹窗、不自动关闭）；
+  - 与 Tauri `install_deb_package` 行为对齐（同一个 `UpdateService` 入口）。
 
 **llama.cpp 安装/升级**
 
@@ -1236,7 +1236,7 @@ ADM-Go 建议使用独立清单（D4），但字段结构保持一致，便于�
   - `ModelService` 保存最近一次启动参数；进程在就绪窗口后崩溃时，按 10 分钟节流自动重启一次；先发 `model-crashed {auto_restart:true}`，重启失败发 `model-error`；应用退出或处于就绪探测窗口内不自动重启。
 - **应用自升级**
   - `check_update` 默认读取 `https://adm.tuduoduo.top/update-adm-go.json`，保留原有 ADM-Go 产物校验；可用 `ADM_GO_UPDATE_URL` 覆盖清单地址。
-  - `download_app_update` 支持 HTTPS/本机地址、扩展名白名单、下载进度 `app-update-progress`、`.part` 临时文件与完整性校验；`install_app_update` 在 Windows/macOS/Linux 拉起安装包，deb 走 `pkexec dpkg -i`，启动安装器后退出应用。
+  - `download_app_update` 支持 HTTPS/本机地址、扩展名白名单、下载进度 `app-update-progress`、`.part` 临时文件与完整性校验；`install_app_update` 在 Windows/macOS/Linux 拉起安装包，deb 走 `pkexec --disable-internal-agent env DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades --no-install-recommends <deb>`（输出写 `<包名>.install.log`，等退出码，失败返回 `sudo apt install` 指引与日志尾段，成功后退出应用），详见 5.11。
 - 打包：Windows NSIS 安装包 `bin/ADM-Go-amd64-installer.exe` 构建成功，已通过 `ARG_WAILS_ADMAGENT_BINARY` 打入 `admAgent.exe`。
 - 测试：`go test ./internal/... . -count=1` 全绿（config/agent/service/main 单测）。
 

@@ -408,14 +408,15 @@ func (u *UpdateService) InstallAppUpdate(path string) error {
 		cmd = exec.Command("open", abs)
 	default:
 		if strings.HasSuffix(strings.ToLower(abs), ".deb") {
-			out, err := exec.Command("pkexec", "dpkg", "-i", abs).CombinedOutput()
-			if err != nil {
-				msg := strings.TrimSpace(string(out))
-				if msg == "" {
-					msg = err.Error()
-				}
-				return fmt.Errorf("deb 安装失败: %s", msg)
+			if err := installDebPackage(abs); err != nil {
+				return err
 			}
+			go func() {
+				time.Sleep(500 * time.Millisecond)
+				if app := application.Get(); app != nil {
+					app.Quit()
+				}
+			}()
 			return nil
 		}
 		if err := os.Chmod(abs, 0o755); err != nil {
