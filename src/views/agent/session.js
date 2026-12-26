@@ -284,7 +284,7 @@ export function clearAllConversations() {
 }
 
 async function doClearAllConversations(wsId) {
-  log.debug("SESSION", "clearAllConversations ws=" + wsId.slice(0, 8));
+  log.debug("ui.session", "ui.session.clear_all", "Clearing all conversations", {}, { ws: wsId });
   clearAllInFlight = true;
   renderConversationList();
   var wsState = store.workspaces.get(wsId);
@@ -688,7 +688,7 @@ function handleConvAction(action, convId) {
 }
 
 export async function selectConversation(convId) {
-  log.debug("SESSION", "selectConversation convId=" + (convId || "").slice(0, 8));
+  log.debug("ui.session", "ui.session.select", "Conversation selected", {}, { ws: S.serverInfo && S.serverInfo.workspace_id, session: convId || undefined });
   if (convId !== S.currentConvId) { resetPermissionState(); exitManualScrollMode(); clearErrorNotices(); }
   store.setCurrentConvId(S.serverInfo.workspace_id, convId);
   updateDecisionModeUI();

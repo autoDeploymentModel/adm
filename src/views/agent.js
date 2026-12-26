@@ -983,7 +983,7 @@ function isThrottledWatchdogDrift(drift) {
 }
 function startStallWatchdog() {
   stopStallWatchdog();
-  try { log.info("PERF", "WebView UA: " + navigator.userAgent); } catch (_) {}
+  try { log.info("ui.perf", "ui.perf.environment", "WebView environment", { user_agent: navigator.userAgent }); } catch (_) {}
   var last = Date.now();
   function resetBaseline() { last = Date.now(); }
   function onVisibilityChange() { resetBaseline(); }
@@ -1003,7 +1003,7 @@ function startStallWatchdog() {
     if (typeof document.hasFocus === "function" && !document.hasFocus()) return;
     if (drift > 60000 || isThrottledWatchdogDrift(drift)) return;
     if (drift > 2000) {
-      log.warn("PERF", "主线程停顿 " + Math.round(drift) + "ms（无此记录但界面无响应 = WebView2 输入卡死）");
+      log.warn("ui.perf", "ui.perf.long_task", "UI main thread stalled", { ms: Math.round(drift) });
     }
   }, 1000);
 }

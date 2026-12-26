@@ -183,7 +183,7 @@ export async function loadUserSkills() {
 
   cachedSkills = sortUserSkills(filterUserSkills(Object.values(byName)));
   skillsLoaded = true;
-  log.debug("SKILL", "loadUserSkills: server=" + serverList.length + " disk=" + diskList.length + " filtered=" + cachedSkills.length);
+  log.debug("ui.skills", "ui.skills.loaded", "User skills loaded", { server: serverList.length, disk: diskList.length, filtered: cachedSkills.length });
 
   loadingSkills = false;
   renderSkillDropdown();

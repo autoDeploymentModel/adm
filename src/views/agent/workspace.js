@@ -71,7 +71,7 @@ function syncConvTitle() {
 export async function switchToWorkspace(wsId, wsPath) {
   if (!wsId) return;
   var switchStart = performance.now();
-  log.debug("WS", "workspace.switchTo: " + wsId + " path=" + wsPath);
+  log.debug("ui.workspace", "ui.workspace.switch", "Workspace switch started", {}, { ws: wsId });
 
 
 
@@ -114,15 +114,15 @@ export async function switchToWorkspace(wsId, wsPath) {
 
 
     loadConversations().then(syncConvTitle).catch(function(e) {
-      log.warn("WS", "切回后刷新会话列表失败: " + e);
+      log.warn("ui.workspace", "ui.workspace.sessions_refresh_failed", "Failed to refresh conversations after switching back", { error: String(e) }, { ws: wsId });
     });
     refreshAgentInfo();
     loadTools();
     refreshProvidersOnSwitch(wsId).catch(function(e) {
-      log.warn("WS", "刷新 provider 列表失败: " + e);
+      log.warn("ui.workspace", "ui.providers.refresh_failed", "Failed to refresh providers", { error: String(e) }, { ws: wsId });
     });
 
-    log.debug("WS", "workspace.switchTo(warm) done in " + Math.round(performance.now() - switchStart) + "ms");
+    log.debug("ui.workspace", "ui.workspace.switch_done", "Workspace switch finished", { mode: "warm", dur_ms: Math.round(performance.now() - switchStart) }, { ws: wsId });
     return;
   }
 
@@ -166,11 +166,11 @@ export async function switchToWorkspace(wsId, wsPath) {
 
     loadTools();
     refreshProvidersOnSwitch(wsId).catch(function(e) {
-      log.warn("WS", "刷新 provider 列表失败: " + e);
+      log.warn("ui.workspace", "ui.providers.refresh_failed", "Failed to refresh providers", { error: String(e) }, { ws: wsId });
     });
   } finally {
     hideInitProgress();
-    log.debug("WS", "workspace.switchTo(cold) done in " + Math.round(performance.now() - switchStart) + "ms");
+    log.debug("ui.workspace", "ui.workspace.switch_done", "Workspace switch finished", { mode: "cold", dur_ms: Math.round(performance.now() - switchStart) }, { ws: wsId });
   }
 }
 
@@ -193,7 +193,7 @@ async function refreshProvidersOnSwitch(wsId) {
   try {
     await api("POST", "/v1/workspaces/" + wsId + "/config/reload");
   } catch (e) {
-    log.warn("WS", "config/reload 失败，尝试旧版回写触发: " + e);
+    log.warn("ui.workspace", "ui.workspace.config_reload_failed", "config/reload failed; trying legacy writeback", { error: String(e) }, { ws: wsId });
 
     if (S.providers.length > 0) {
       var trigger = S.providers[0];

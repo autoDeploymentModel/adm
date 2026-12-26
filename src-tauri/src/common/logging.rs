@@ -659,6 +659,63 @@ fn redact_text(text: &str) -> String {
 pub fn hash_for_log(text: &str) -> String {
     hash(text)
 }
+pub fn route_for_log(raw: &str) -> String {
+    let path = raw.split(|c| c == '?' || c == '#').next().unwrap_or("");
+    if path.is_empty() {
+        return "/".into();
+    }
+    if path != "/v1" && !path.starts_with("/v1/") {
+        return "/other".into();
+    }
+    let mut segments: Vec<String> = path
+        .trim_start_matches('/')
+        .split('/')
+        .map(String::from)
+        .collect();
+    for i in 0..segments.len() {
+        let prev = if i > 0 { segments[i - 1].as_str() } else { "" };
+        let prev2 = if i > 1 { segments[i - 2].as_str() } else { "" };
+        let current = segments[i].clone();
+        let replacement = match prev {
+            "workspaces" => Some("{id}"),
+            "sessions" => Some("{sid}"),
+            "clients" => Some("{client_id}"),
+            "providers" if prev2 == "config" => Some("{key}"),
+            "jobs" if prev2 == "lsp" => Some("{job_id}"),
+            "lsps" if current != "start" && current != "stop" => Some("{lsp}"),
+            _ => None,
+        };
+        if let Some(value) = replacement {
+            segments[i] = value.into();
+        } else if is_opaque_route_segment(&current) {
+            segments[i] = "{id}".into();
+        }
+    }
+    format!("/{}", segments.join("/"))
+}
+fn is_opaque_route_segment(segment: &str) -> bool {
+    if segment.is_empty() {
+        return false;
+    }
+    if looks_like_uuid(segment) || is_hex_segment(segment) {
+        return true;
+    }
+    ["run-", "run_", "t_", "s_", "r_", "c_", "call_", "ws_", "msg_", "doc_", "lspjob_", "temp-user-", "client_"]
+        .iter()
+        .any(|prefix| segment.starts_with(prefix) && segment.len() > prefix.len() + 4)
+}
+fn looks_like_uuid(segment: &str) -> bool {
+    if segment.len() != 36 {
+        return false;
+    }
+    segment.chars().enumerate().all(|(i, ch)| match i {
+        8 | 13 | 18 | 23 => ch == '-',
+        _ => ch.is_ascii_hexdigit(),
+    })
+}
+fn is_hex_segment(segment: &str) -> bool {
+    segment.len() >= 16 && segment.chars().all(|ch| ch.is_ascii_hexdigit())
+}
 pub fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", uuid_like())
 }
@@ -707,6 +764,17 @@ mod tests {
     }
 
     #[test]
+    fn route_normalizes_ids_and_keeps_static_actions() {
+        assert_eq!(route_for_log("/v1/workspaces/60be3a3c-7f5f-48aa-b7e7-c6b48787eee8/agent"), "/v1/workspaces/{id}/agent");
+        assert_eq!(route_for_log("/v1/workspaces/60be3a3c-7f5f-48aa-b7e7-c6b48787eee8/lsps/gopls/restart?x=1"), "/v1/workspaces/{id}/lsps/{lsp}/restart");
+        assert_eq!(route_for_log("/v1/workspaces/60be3a3c-7f5f-48aa-b7e7-c6b48787eee8/lsps/start"), "/v1/workspaces/{id}/lsps/start");
+        assert_eq!(route_for_log("/v1/config/providers/openai"), "/v1/config/providers/{key}");
+        assert_eq!(route_for_log("/v1/lsp/jobs/lspjob_abc12345"), "/v1/lsp/jobs/{job_id}");
+        assert_eq!(route_for_log("/v1/health"), "/v1/health");
+        assert_eq!(route_for_log("/elsewhere/path"), "/other");
+    }
+
+    #[test]
     fn uuid_shape_is_valid() {
         let id = uuid_like();
         assert_eq!(id.len(), 36);
@@ -718,8 +786,13 @@ mod tests {
     fn writer_appends_schema_and_redacts() {
         let dir = std::env::temp_dir().join(format!("adm-log-test-{}", uuid_like()));
         std::fs::create_dir_all(&dir).unwrap();
+        let old_desktop_log = std::env::var_os("ADM_DESKTOP_LOG");
+        std::env::remove_var("ADM_DESKTOP_LOG");
         std::env::set_var("ADM_LOG_DIR", &dir);
         let path = init().unwrap();
+        if let Some(value) = old_desktop_log {
+            std::env::set_var("ADM_DESKTOP_LOG", value);
+        }
         assert_eq!(path, dir.join("adm-desktop.jsonl"));
         submit(json!({"origin":"ui","doc":"doc-1","lvl":"warn","comp":"ui.test","evt":"ui.test","msg":"hello","prompt":"secret","trace":{"turn":"t1"}})).unwrap();
         flush().unwrap();

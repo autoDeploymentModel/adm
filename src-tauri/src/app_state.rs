@@ -45,6 +45,7 @@ pub struct AppState {
 
     pub agent_child: Mutex<Option<tokio::process::Child>>,
     pub agent_child_started: Mutex<Option<std::time::Instant>>,
+    pub agent_server_boot: Mutex<Option<String>>,
 
     pub agent_sessions: Mutex<HashMap<String, AgentServerSession>>,
 
@@ -88,6 +89,7 @@ impl AppState {
             sys: Mutex::new(System::new_all()),
             agent_child: Mutex::new(None),
             agent_child_started: Mutex::new(None),
+            agent_server_boot: Mutex::new(None),
             agent_sessions: Mutex::new(HashMap::new()),
             active_workspace_id: Mutex::new(None),
             agent_start_lock: tokio::sync::Mutex::new(()),

@@ -136,6 +136,27 @@ func TestLoggerSchemaFields(t *testing.T) {
 	}
 }
 
+func TestRouteForLogAndID(t *testing.T) {
+	cases := map[string]string{
+		"/v1/workspaces/60be3a3c-7f5f-48aa-b7e7-c6b48787eee8/agent":                                                      "/v1/workspaces/{id}/agent",
+		"/v1/workspaces/60be3a3c-7f5f-48aa-b7e7-c6b48787eee8/agent/sessions/67ad8aa7-d323-4751-97ca-23a767b4a780/cancel": "/v1/workspaces/{id}/agent/sessions/{sid}/cancel",
+		"/v1/workspaces/60be3a3c-7f5f-48aa-b7e7-c6b48787eee8/lsps/start?x=1":                                             "/v1/workspaces/{id}/lsps/start",
+		"/v1/workspaces/60be3a3c-7f5f-48aa-b7e7-c6b48787eee8/lsps/gopls/restart":                                         "/v1/workspaces/{id}/lsps/{lsp}/restart",
+		"/v1/config/providers/openai":  "/v1/config/providers/{key}",
+		"/v1/lsp/jobs/lspjob_abc12345": "/v1/lsp/jobs/{job_id}",
+		"/v1/health":                   "/v1/health",
+		"/foo/bar":                     "/other",
+	}
+	for input, want := range cases {
+		if got := RouteForLog(input); got != want {
+			t.Fatalf("RouteForLog(%q) = %q, want %q", input, got, want)
+		}
+	}
+	if id := NewID("r"); !strings.HasPrefix(id, "r_") || len(id) != 38 {
+		t.Fatalf("unexpected request id: %q", id)
+	}
+}
+
 func TestLoggerReopensAfterFailedRuntimeRotation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "adm-desktop.jsonl")

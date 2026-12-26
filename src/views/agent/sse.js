@@ -22,17 +22,6 @@ import { parseDecisionResult, updateDecisionModeUI } from "./decision_mode.js";
 
 
 
-var MSG_DELTA_LOG_EVERY = 50;
-var msgDeltaCounts = {};
-function tickMessageDelta(msgId) {
-  if (Object.keys(msgDeltaCounts).length > 500) msgDeltaCounts = {};
-  var n = (msgDeltaCounts[msgId] = (msgDeltaCounts[msgId] || 0) + 1);
-  return n === 1 || n % MSG_DELTA_LOG_EVERY === 0;
-}
-
-
-
-
 var MSG_MISMATCH_LOG_EVERY = 200;
 var mismatchDropCounts = {};
 function tickMismatchDrop(key) {
@@ -41,7 +30,14 @@ function tickMismatchDrop(key) {
   return n === 1 || n % MSG_MISMATCH_LOG_EVERY === 0;
 }
 
-var curDeltaLogged = true;
+function sseTrace(wsId, sessionId, runId) {
+  var tr = {};
+  if (wsId) tr.ws = wsId;
+  if (sessionId) tr.session = sessionId;
+  if (runId) tr.run = runId;
+  return tr;
+}
+
 var lastLspEventLogTs = 0;
 
 
@@ -123,7 +119,7 @@ function armRunCompleteFallback(wsId, sessionId, runId) {
   if (!S.isSending || !S.activeRun || S.activeRun.sessionId !== sessionId) return;
   clearRunCompleteFallback();
   runCompleteFallbackTries = 0;
-  log.debug("SSE", "run_complete 兜底布防 session=" + sessionId.slice(0, 8));
+  log.debug("ui.sse", "ui.sse.fallback_arm", "run_complete fallback armed", {}, sseTrace(wsId, sessionId, runId));
   scheduleRunCompleteFallbackCheck(wsId, sessionId, runId);
 }
 
@@ -141,7 +137,7 @@ function scheduleRunCompleteFallbackCheck(wsId, sessionId, runId) {
 
       runCompleteFallbackTries++;
       if (runCompleteFallbackTries >= RUN_COMPLETE_FALLBACK_MAX_TRIES) {
-        log.warn("SSE", "run_complete 兜底查询重试耗尽，交给 180s 安全计时器 session=" + sessionId.slice(0, 8));
+        log.warn("ui.sse", "ui.sse.fallback_retry_exhausted", "run_complete fallback query retries exhausted; waiting for safety timer", { attempts: runCompleteFallbackTries }, sseTrace(wsId, sessionId, runId));
         return;
       }
       scheduleRunCompleteFallbackCheck(wsId, sessionId, runId);
@@ -154,7 +150,7 @@ function scheduleRunCompleteFallbackCheck(wsId, sessionId, runId) {
       return;
     }
     if (!S.isSending || !S.activeRun || S.activeRun.sessionId !== sessionId) return;
-    log.warn("SSE", "run_complete 未到达且服务端已空闲，兜底收尾 session=" + sessionId + " run=" + (runId || ""));
+    log.warn("ui.sse", "ui.sse.fallback_finish", "run_complete missing and server is idle; finishing run locally", { attempts: runCompleteFallbackTries }, sseTrace(wsId, sessionId, runId));
     var fallbackDecisionMode = S.runStats && S.runStats.sessionId === sessionId ? S.runStats.decisionMode : null;
     store.completeRun(wsId, sessionId);
 
@@ -217,20 +213,16 @@ function onSSEEventReceived(event) {
   var eventWsId = payload && payload.workspace_id;
   var rawData0 = payload.data || payload;
   var evType0 = rawData0.type || payload.type || "";
-  var isDelta = evType0 === "message" && rawData0.payload && rawData0.payload.type === "updated";
+  var sseInner = (rawData0.payload || {}).payload || {};
+  var eventTrace = { ws: eventWsId, session: sseInner.session_id, run: sseInner.run_id };
   var skipLog = false;
-  if (isDelta) {
-    curDeltaLogged = tickMessageDelta(((rawData0.payload || {}).payload || {}).id || "");
-    skipLog = !curDeltaLogged;
-  } else if (evType0 === "lsp_event") {
-
+  if (evType0 === "lsp_event") {
     skipLog = Date.now() - lastLspEventLogTs < 5000;
     if (!skipLog) lastLspEventLogTs = Date.now();
   }
-  if (!skipLog) {
-    log.debug("SSE", "event: " + evType0 + " ws: " + eventWsId + " activeWs: " + S.activeWsId + " currentConv: " + S.currentConvId);
-    var sseInner = (rawData0.payload || {}).payload || {};
-    log.debug("ui.sse", "ui.sse.event", "SSE event received", { type: evType0, bytes: JSON.stringify(rawData0).length }, { ws: eventWsId, session: sseInner.session_id, run: sseInner.run_id });
+  var logSseEvent = evType0 && evType0 !== "message" && evType0 !== "agent_event" && evType0 !== "file";
+  if (!skipLog && logSseEvent) {
+    log.debug("ui.sse", "ui.sse.event", "SSE event received", { type: evType0, bytes: JSON.stringify(rawData0).length }, eventTrace);
   }
   if (evType0 === "run_complete") {
     var doneInner = (rawData0.payload || {}).payload || {};
@@ -452,15 +444,10 @@ function handleSSEEvent(payload, ctx) {
 function onMessageSSEEvent(ev) {
   var innerType = ev.innerType;
   var actualData = ev.actualData;
-  if (innerType !== "updated" || curDeltaLogged) {
-    log.debug("SSE", "message: " + innerType + " role: " + actualData.role + " session: " + actualData.session_id + " currentConv: " + S.currentConvId + " match: " + (!actualData.session_id || actualData.session_id === S.currentConvId));
-  }
 
   if (S.isSending && S.activeRun && (!actualData.session_id || actualData.session_id === S.activeRun.sessionId)) {
     startSendSafetyTimer();
   }
-
-
 
   if (S.queuedRun && actualData.session_id && actualData.session_id === S.queuedRun.sessionId) {
     console.log("[agent] 排队轮次开始产出，接管运行:", actualData.session_id);
@@ -473,16 +460,18 @@ function onMessageSSEEvent(ev) {
     return;
   }
 
-
   if (actualData.session_id && actualData.session_id !== S.currentConvId) {
     var mismatchKey = actualData.session_id + " vs " + S.currentConvId;
     if (tickMismatchDrop(mismatchKey)) {
-      log.debug("SSE", "message DROPPED (session mismatch): " + mismatchKey);
+      log.debug("ui.sse", "ui.sse.mismatch_drop", "Message dropped for non-current session", {
+        source_session: actualData.session_id,
+        current_session: S.currentConvId,
+        action: innerType,
+        role: actualData.role || "",
+        dropped: mismatchDropCounts[mismatchKey] || 1,
+      }, sseTrace(S.activeWsId, actualData.session_id, ""));
     }
     return;
-  }
-  if (innerType !== "updated" || curDeltaLogged) {
-    log.debug("SSE", "message PASSED to handler: " + innerType + " role: " + actualData.role + " id: " + actualData.id);
   }
   handleMessageSSEEvent(innerType, actualData);
 }
@@ -770,7 +759,7 @@ function onAgentEventSSEEvent(ev) {
   } else if (actualData && actualData.type === "thinking" && actualData.progress) {
 
     if (!actualData.session_id || actualData.session_id === S.currentConvId) {
-      log.debug("SSE", "agent_event thinking: " + actualData.progress);
+      log.debug("ui.agent", "ui.agent.thinking", "Agent progress notice", { progress: actualData.progress }, { ws: S.activeWsId, session: actualData.session_id || S.currentConvId, run: actualData.run_id });
       var discardText = Object.prototype.hasOwnProperty.call(DISCARD_NOTICE_TEXT, actualData.progress)
         ? DISCARD_NOTICE_TEXT[actualData.progress]
         : "";
@@ -801,7 +790,7 @@ function onToolStatusSSEEvent(ev) {
 }
 
 function onUnknownSSEEvent(ev) {
-  log.warn("SSE", "未知事件类型: " + (ev.eventType || "(empty)"));
+  log.warn("ui.sse", "ui.sse.unknown_event", "Unknown SSE event type", { type: ev.eventType || "", inner_type: ev.innerType || "" }, { ws: S.activeWsId });
 }
 
 
@@ -860,7 +849,7 @@ function notifyDiscardedThinking(msgData) {
     if (Date.now() - lastDiscardNoticeAt < 2000) return;
 
     if (fallbackSessionId && S.currentConvId !== fallbackSessionId) return;
-    log.debug("SSE", "思考气泡被丢弃（服务端未给 token，按内容兜底），提示用户 id=" + (msgData.id || ""));
+    log.debug("ui.sse", "ui.sse.discard_fallback", "Thinking notice shown without server token", { message_id: msgData.id || "" }, sseTrace(S.activeWsId, fallbackSessionId, ""));
     showInfo(_t("模型思考过长（超时或超量），已丢弃该段思考并重新生成"));
   }, 500);
 }

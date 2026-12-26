@@ -794,6 +794,7 @@ adm-go/
 - 桌面端只写 `adm-desktop.jsonl`；不续写旧日志；
 - `debug_logging=false` 时仍写 WARN/ERROR。
 - 运行中轮转：每 20MB 在写入前轮转（`adm-desktop.jsonl.1`–`.3` 三份备份），启动时也检查一次；旧实现只在进程启动时改名且只留一份 `.1`，长驻进程可无限增长（2026-12-18 实测 22MB+ 仍在写）。每条事件补齐 schema v1 必需字段 `v/proc="adm-desktop"/pid/boot(uuid)/seq`；JS 批量日志（`DebugLogBatch`）把嵌套 `attrs/trace` 展平并保留 `origin/doc/ui_seq`（`origin=ui` 时 schema 要求 `doc`）。
+- 2026-12-26 与 ADM 对齐：`HTTPRequest` 现在发 `x-adm-req-id` 并写 `desktop.http.request/response`（`req/method/route/status/dur_ms/bytes` + `trace.req`；GET=debug、其它=info，4xx=warn、5xx=error、传输失败=warn；`logging.RouteForLog` 把动态段规范为 `{id}/{sid}/{key}/{job_id}/{lsp}`，不记原始 path）；SSE 日志补 `attempt`、非 2xx 的 `http_status` 断开、`desktop.sse.reconnect`；`desktop.server.spawn` 补 `arg_count/known_flags/args_hash`；sidecar stdout/stderr 改 `logging.Emit(... "sidecar","raw.line", sensitive=true, line_hash/excerpt/origin=sidecar)`（不再用 debug 级别且会绕过敏感过滤的旧 `raw.line`）。前端目录由 `scripts/sync-frontend.mjs` 从 `src/` 镜像生成，所有 UI 日志改名/降噪自动同步。
 
 ---
 
@@ -927,8 +928,7 @@ adm-go/
 ### M6 更新/日志/诊断（4–6 人日）
 
 - `check_update`、应用升级下载/安装、llama.cpp 更新；
-- JSONL 日志、日志目录、清空、诊断；
-- 崩溃/退出清理、托盘降级。
+- JSONL 日志、日志目录、清空、诊断；- 崩溃/退出清理、托盘降级。
 
 ### M7 打包/CI/全面对账（5–8 人日）
 

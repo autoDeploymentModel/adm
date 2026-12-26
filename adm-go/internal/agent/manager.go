@@ -184,6 +184,10 @@ func (m *Manager) serverUsable() bool {
 }
 
 func (m *Manager) request(method, path string, body any, timeout time.Duration) (int, []byte, error) {
+	return m.requestWithID(method, path, body, timeout, "")
+}
+
+func (m *Manager) requestWithID(method, path string, body any, timeout time.Duration, reqID string) (int, []byte, error) {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -198,6 +202,9 @@ func (m *Manager) request(method, path string, body any, timeout time.Duration) 
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if reqID != "" {
+		req.Header.Set("x-adm-req-id", reqID)
 	}
 	client := HTTPClient(timeout)
 	resp, err := client.Do(req)
@@ -731,6 +738,9 @@ func (m *Manager) spawn(agentPath string) error {
 	}()
 	logging.Infof("desktop.server", "desktop.server.spawn", "Spawned admAgent server", map[string]any{
 		"binary_path": agentPath,
+		"arg_count":   1,
+		"known_flags": []string{"server"},
+		"args_hash":   logging.HashForLog(agentPath + " server"),
 		"child_pid":   cmd.Process.Pid,
 		"log_dir":     filepathDir(logging.Path()),
 	})
@@ -752,7 +762,14 @@ func (m *Manager) pipeLines(r io.Reader, source string) {
 		if line == "" {
 			continue
 		}
-		logging.Debugf("desktop.server", "raw.line", line, map[string]any{"source": source, "origin": "sidecar"})
+		excerpt := []rune(line)
+		if len(excerpt) > 500 {
+			excerpt = excerpt[:500]
+		}
+		logging.Emit(logging.Info, "sidecar", "raw.line", "Raw log line", map[string]any{
+			"stream": source, "bytes": len(line), "line_hash": logging.HashForLog(line),
+			"excerpt": string(excerpt), "sensitive": true, "origin": "sidecar",
+		}, nil)
 		emit(eventModelLog, map[string]any{"line": "[Agent] " + line, "source": source})
 	}
 }
@@ -802,10 +819,12 @@ const sharedServerDeathThreshold = 3
 func (m *Manager) forwardSSE(ctx context.Context, workspaceID, clientID string) {
 	path := fmt.Sprintf("/v1/workspaces/%s/events?client_id=%s", workspaceID, clientID)
 	sharedUnreachable := 0
+	attempt := 0
 	for {
 		if ctx.Err() != nil {
 			return
 		}
+		attempt++
 		client := HTTPClient(0)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost"+path, nil)
 		if err != nil {
@@ -829,17 +848,20 @@ func (m *Manager) forwardSSE(ctx context.Context, workspaceID, clientID string) 
 					return
 				}
 			}
-			logging.Warnf("desktop.sse", "desktop.sse.disconnect", "Desktop SSE disconnected", map[string]any{"reason": "network", "reconnect_in_ms": 3000, "ws": workspaceID})
+			logging.Warnf("desktop.sse", "desktop.sse.disconnect", "Desktop SSE disconnected", map[string]any{"reason": "network", "attempt": attempt, "reconnect_in_ms": 3000, "ws": workspaceID, "err": err.Error()})
+			logging.Infof("desktop.sse", "desktop.sse.reconnect", "Desktop SSE reconnecting", map[string]any{"reason": "network", "attempt": attempt, "delay_ms": 3000, "ws": workspaceID})
 			time.Sleep(3 * time.Second)
 			continue
 		}
 		sharedUnreachable = 0
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			status := resp.StatusCode
 			_ = resp.Body.Close()
+			logging.Warnf("desktop.sse", "desktop.sse.disconnect", "Desktop SSE disconnected", map[string]any{"reason": "http_status", "status": status, "attempt": attempt, "reconnect_in_ms": 3000, "ws": workspaceID})
 			time.Sleep(3 * time.Second)
 			continue
 		}
-		logging.Infof("desktop.sse", "desktop.sse.connect", "Desktop SSE connected", map[string]any{"ws": workspaceID, "client": clientID})
+		logging.Infof("desktop.sse", "desktop.sse.connect", "Desktop SSE connected", map[string]any{"ws": workspaceID, "client": clientID, "status": resp.StatusCode, "attempt": attempt})
 		m.consumeSSE(ctx, resp.Body, workspaceID)
 		_ = resp.Body.Close()
 		if ctx.Err() != nil {
@@ -983,14 +1005,41 @@ func (m *Manager) HTTPRequest(method, path string, body any) (any, error) {
 			return nil, fmt.Errorf("admAgent server 未运行")
 		}
 	}
+	method = strings.ToUpper(method)
 	started := time.Now()
-	status, raw, err := m.request(strings.ToUpper(method), path, body, 180*time.Second)
+	reqID := logging.NewID("r")
+	route := logging.RouteForLog(path)
+	reqTrace := map[string]any{"req": reqID}
+	level := logging.Info
+	if method == http.MethodGet {
+		level = logging.Debug
+	}
+	var requestBytes int
+	if body != nil {
+		if raw, err := json.Marshal(body); err == nil {
+			requestBytes = len(raw)
+		}
+	}
+	logging.Emit(level, "desktop.http", "desktop.http.request", "Desktop HTTP request", map[string]any{
+		"req": reqID, "method": method, "route": route, "bytes": requestBytes,
+	}, reqTrace)
+	status, raw, err := m.requestWithID(method, path, body, 180*time.Second, reqID)
+	dur := time.Since(started)
 	if err != nil {
+		logging.Emit(logging.Warn, "desktop.http", "desktop.http.response", "Desktop HTTP transport failed", map[string]any{
+			"req": reqID, "method": method, "route": route, "status": 0, "dur_ms": dur.Milliseconds(), "bytes": 0, "err": err.Error(),
+		}, reqTrace)
 		return nil, fmt.Errorf("HTTP 请求失败: %w", err)
 	}
-	logging.Debugf("desktop.http", "desktop.http.response", "Desktop HTTP response", map[string]any{
-		"method": strings.ToUpper(method), "path": path, "status": status, "dur_ms": time.Since(started).Milliseconds(), "bytes": len(raw),
-	})
+	responseLevel := level
+	if status >= 500 {
+		responseLevel = logging.Error
+	} else if status >= 400 {
+		responseLevel = logging.Warn
+	}
+	logging.Emit(responseLevel, "desktop.http", "desktop.http.response", "Desktop HTTP response", map[string]any{
+		"req": reqID, "method": method, "route": route, "status": status, "dur_ms": dur.Milliseconds(), "bytes": len(raw),
+	}, reqTrace)
 	switch status {
 	case 200, 202:
 		if len(raw) == 0 {
@@ -1008,7 +1057,7 @@ func (m *Manager) HTTPRequest(method, path string, body any) (any, error) {
 		if len([]rune(snippet)) > 300 {
 			snippet = string([]rune(snippet)[:300])
 		}
-		return nil, fmt.Errorf("HTTP %d %s %s: %s", status, strings.ToUpper(method), path, snippet)
+		return nil, fmt.Errorf("HTTP %d %s %s: %s", status, method, path, snippet)
 	}
 }
 

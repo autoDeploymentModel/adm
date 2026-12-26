@@ -288,7 +288,7 @@ user    = 被动召回块（Rail 3，ephemeral，不落库）
 其他：
 - `Loop guard summarize trigger`（step / committed / limit / cw）
 - `Agent: compaction could not bring the context under the guard…`
-- `Loop tool result`（`tool_result_tokens`、`compressed`、`raw_tokens`）
+- `tool.call.end`（`result_tokens`、`compressed`、`terminal_reason`、`error_kind`、`error_hash`）
 - `summary digest deduplicated`（dropped_lines）
 
 ---
@@ -447,5 +447,5 @@ user    = 被动召回块（Rail 3，ephemeral，不落库）
 
 - 两档切分统一走 `splitCompressibleTiers`：切点落在 `message.Tool` 时顺延到完整工具块之后，保证同一次 assistant tool_call 与对应 tool_result 不会被分到不同 tier。
 - `summarizeInto` 改用 `preparePromptForSummary`（只读构建，不执行 orphan 清理/删除/落库）；orphan 清理只保留在完整历史的主循环 `preparePrompt`，避免摘要子集把真实配对消息误判为孤儿而删除。
-- 取消（`context.Canceled`）优先于 `ErrStreamInterrupted` 分支：中断清理使用脱离取消的 5s 超时 context；LLM 层取消后不再重试、不再写 `Provider request failed, retrying`。
+- 取消（`context.Canceled`）优先于 `ErrStreamInterrupted` 分支：中断清理使用脱离取消的 5s 超时 context；LLM 层取消后不再重试、不再写 `llm.retry`。
 - 同 `RunID` 的压缩恢复重排队跳过中间 `notify.TypeAgentFinished`；前端只在服务端确认空闲后收尾，`is_busy=true` 时不消耗兜底重试次数。

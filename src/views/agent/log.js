@@ -47,12 +47,21 @@ function schedule(flush) {
     else send(queue, false);
   }, flush ? 0 : 100);
 }
+function defined(value) {
+  var out = {};
+  if (!value || typeof value !== "object") return out;
+  Object.keys(value).forEach(function(key) {
+    if (value[key] !== undefined && value[key] !== null) out[key] = value[key];
+  });
+  return out;
+}
+
 function write(level, comp, evt, msg, attrs, trace) {
   if (LEVELS[level] < currentLevel) return;
   var entry = {
     ts_ms: Date.now(), ui_seq: ++uiSeq, doc: documentID(), origin: "ui",
     lvl: level, comp: String(comp || "ui"), evt: String(evt || "ui.log"), msg: String(msg || ""),
-    attrs: redact(attrs || {}), trace: redact(trace || {})
+    attrs: redact(defined(attrs)), trace: redact(defined(trace))
   };
   queue.push(entry);
   if (level === "warn" || level === "error" || queue.length >= 50) schedule(true);

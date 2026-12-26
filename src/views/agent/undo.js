@@ -104,7 +104,7 @@ async function undoCapability() {
       return info;
     }
   } catch (e) {
-    log.warn("UNDO", "git 能力检测失败: " + e);
+    log.warn("ui.undo", "ui.undo.capability_check_failed", "Failed to detect git capability", { error: String(e) }, { ws: S.serverInfo && S.serverInfo.workspace_id });
   }
   return null;
 }
@@ -157,7 +157,7 @@ async function runUndo(convId, anchorId, turns) {
       try {
         await refreshConversation(convId);
       } catch (e) {
-        log.warn("UNDO", "撤销后刷新会话失败: " + e);
+        log.warn("ui.undo", "ui.undo.refresh_failed", "Failed to refresh conversation after undo", { error: String(e) }, { ws: S.serverInfo && S.serverInfo.workspace_id, session: convId });
       }
     } else {
       syncAllRoundUndoStates();

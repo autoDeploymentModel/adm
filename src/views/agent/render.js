@@ -529,7 +529,7 @@ export function renderMessages() {
 
 function logRenderPerf(t0, msgCount) {
   var dur = performance.now() - t0;
-  if (dur > 50) log.warn("PERF", "renderMessages " + dur.toFixed(1) + "ms msgs=" + msgCount);
+  if (dur > 50) log.warn("ui.perf", "ui.perf.render_slow", "Message render slow", { ms: Number(dur.toFixed(1)), messages: msgCount });
 }
 
 

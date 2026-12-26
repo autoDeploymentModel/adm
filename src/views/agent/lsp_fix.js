@@ -38,7 +38,7 @@ export function ensureFixTargets() {
     renderToolsList();
     return map;
   }).catch(function(e) {
-    log.debug("LSP", "获取托管 LSP 目录失败: " + e);
+    log.debug("ui.lsp", "ui.lsp.catalog_failed", "Failed to load managed LSP catalog", { error: String(e) });
     catalog = {};
     catalogLoading = null;
     renderToolsList();
@@ -114,7 +114,7 @@ export async function runLspFix(name) {
       return false;
     }
     if (action === "none") return false;
-    log.debug("LSP", "修复 " + name + "：API action=" + action);
+    log.debug("ui.lsp", "ui.lsp.fix", "Running LSP fix", { lsp: name, action: action }, { ws: wsId });
     var jobResp = await api("POST", "/v1/lsp/fix", {
       workspace_id: wsId,
       name: name,
@@ -168,7 +168,7 @@ async function startLspByName(wsId, name) {
   try {
     await api("POST", "/v1/workspaces/" + wsId + "/lsps/" + encodeURIComponent(name) + "/start", {});
   } catch (e) {
-    log.debug("LSP", "按名称启动失败: " + e);
+    log.debug("ui.lsp", "ui.lsp.start_failed", "Failed to start LSP by name", { lsp: name, error: String(e) }, { ws: wsId });
   }
 }
 
@@ -188,7 +188,7 @@ async function waitLspJob(wsId, jobId, name) {
         updateFixButton(name, label);
       }
     } catch (e) {
-      log.debug("LSP", "读取安装 job 失败: " + e);
+      log.debug("ui.lsp", "ui.lsp.job_poll_failed", "Failed to read LSP install job", { lsp: name, error: String(e) }, { ws: wsId, job: jobId });
     }
     await new Promise(function(resolve) { setTimeout(resolve, JOB_POLL_MS); });
   }

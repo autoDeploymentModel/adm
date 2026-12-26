@@ -639,7 +639,7 @@ fn stop_agent_server_internal(state: &tauri::State<'_, AppState>) -> Result<(), 
                 .and_then(|g| *g)
                 .map(|t| t.elapsed().as_millis())
                 .unwrap_or(0);
-            crate::common::logging::emit(crate::common::logging::Level::Error, "desktop.server", "desktop.server.died", "Owned admAgent server died", serde_json::json!({"child_pid":pid,"server_boot":crate::common::logging::boot(),"exit_code":status.code(),"uptime_ms":uptime,"restart_attempt":0,"evidence":"child_exit"}), serde_json::Value::Null, "desktop").ok();
+            crate::common::logging::emit(crate::common::logging::Level::Error, "desktop.server", "desktop.server.died", "Owned admAgent server died", serde_json::json!({"child_pid":pid,"server_boot":stored_server_boot(&state),"exit_code":status.code(),"uptime_ms":uptime,"restart_attempt":0,"evidence":"child_exit"}), serde_json::Value::Null, "desktop").ok();
         } else {
             let uptime = state
                 .agent_child_started
@@ -658,7 +658,7 @@ fn stop_agent_server_internal(state: &tauri::State<'_, AppState>) -> Result<(), 
                 "desktop.server",
                 "desktop.server.stop",
                 "Stopping owned admAgent server",
-                serde_json::json!({"child_pid":pid,"reason":reason,"uptime_ms":uptime}),
+                serde_json::json!({"child_pid":pid,"server_boot":stored_server_boot(&state),"reason":reason,"uptime_ms":uptime}),
                 serde_json::Value::Null,
                 "desktop",
             )
@@ -886,6 +886,40 @@ async fn ensure_config_valid_for_start(app: &tauri::AppHandle) {
     }
 }
 
+async fn server_health_identity(client: &agent_http::AgentHttpClient) -> Option<serde_json::Value> {
+    let (status, bytes) = tokio::time::timeout(
+        Duration::from_secs(2),
+        agent_http::send(client, "GET", "/v1/health", None),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if !(200..300).contains(&status) {
+        return None;
+    }
+    serde_json::from_slice::<serde_json::Value>(&bytes).ok()
+}
+
+fn remember_server_boot(state: &AppState, identity: &serde_json::Value) -> Option<String> {
+    let boot = identity.get("boot").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if boot.is_empty() {
+        return None;
+    }
+    let mut slot = state.agent_server_boot.lock().unwrap_or_else(|e| e.into_inner());
+    let changed = slot.as_deref() != Some(boot.as_str());
+    *slot = Some(boot.clone());
+    if changed { Some(boot) } else { None }
+}
+
+fn stored_server_boot(state: &AppState) -> String {
+    state
+        .agent_server_boot
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .unwrap_or_default()
+}
+
 pub(crate) async fn agent_server_client_if_running(
     _app: &tauri::AppHandle,
 ) -> Option<agent_http::AgentHttpClient> {
@@ -939,6 +973,26 @@ pub(crate) async fn ensure_agent_server_process_locked(
     if let Some(client) = agent_server_client_if_running(app).await {
         if server_has_settings_api(&client).await {
             sync_local_model_capabilities_if_running(app, &client).await;
+            if let Some(identity) = server_health_identity(&client).await {
+                if let Some(boot) = remember_server_boot(&state, &identity) {
+                    crate::common::logging::emit(
+                        crate::common::logging::Level::Info,
+                        "desktop.server",
+                        "desktop.server.reuse",
+                        "Reused running admAgent server",
+                        serde_json::json!({
+                            "transport": AgentTransport::default_host().display(),
+                            "server_boot": boot,
+                            "proc_start_token": identity.get("proc_start_token").and_then(|v| v.as_str()).unwrap_or(""),
+                            "server_pid": identity.get("pid").and_then(|v| v.as_u64()).unwrap_or(0),
+                            "schema_version": identity.get("schema_version").and_then(|v| v.as_u64()).unwrap_or(0)
+                        }),
+                        serde_json::Value::Null,
+                        "desktop",
+                    )
+                    .ok();
+                }
+            }
             return Ok(client);
         }
 
@@ -989,12 +1043,13 @@ pub(crate) async fn ensure_agent_server_process_locked(
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("启动 admAgent server 失败: {}", e))?;
+    let spawn_started = std::time::Instant::now();
     let child_pid = child.id().unwrap_or(0);
     *state
         .agent_child_started
         .lock()
-        .map_err(|e| e.to_string())? = Some(std::time::Instant::now());
-    crate::common::logging::emit(crate::common::logging::Level::Info, "desktop.server", "desktop.server.spawn", "Spawned admAgent server", serde_json::json!({"binary_path":agent_path.display().to_string(),"arg_count":1,"known_flags":["server"],"child_pid":child_pid}), serde_json::Value::Null, "desktop").ok();
+        .map_err(|e| e.to_string())? = Some(spawn_started);
+    crate::common::logging::emit(crate::common::logging::Level::Info, "desktop.server", "desktop.server.spawn", "Spawned admAgent server", serde_json::json!({"binary_path":agent_path.display().to_string(),"arg_count":1,"known_flags":["server"],"args_hash":crate::common::logging::hash_for_log(&format!("{} server", agent_path.display())),"log_dir":crate::common::logging::path().parent().map(|p| p.display().to_string()).unwrap_or_default(),"child_pid":child_pid}), serde_json::Value::Null, "desktop").ok();
 
     let app_for_stdout = app.clone();
     if let Some(stdout) = child.stdout.take() {
@@ -1064,6 +1119,26 @@ pub(crate) async fn ensure_agent_server_process_locked(
         if slot.is_none() {
             *slot = Some(child);
         }
+    }
+    if let Some(identity) = server_health_identity(&probe_client).await {
+        let boot = remember_server_boot(&state, &identity);
+        crate::common::logging::emit(
+            crate::common::logging::Level::Info,
+            "desktop.server",
+            "desktop.server.ready",
+            "admAgent server ready",
+            serde_json::json!({
+                "child_pid": child_pid,
+                "server_boot": boot.unwrap_or_default(),
+                "proc_start_token": identity.get("proc_start_token").and_then(|v| v.as_str()).unwrap_or(""),
+                "pid": identity.get("pid").and_then(|v| v.as_u64()).unwrap_or(0),
+                "startup_ms": spawn_started.elapsed().as_millis(),
+                "schema_version": identity.get("schema_version").and_then(|v| v.as_u64()).unwrap_or(0)
+            }),
+            serde_json::Value::Null,
+            "desktop",
+        )
+        .ok();
     }
     let _ = agent_http::send(&probe_client, "POST", "/v1/log/source", Some(serde_json::json!({"desktop_log":crate::common::logging::path().display().to_string(),"boot":crate::common::logging::boot(),"schema":1}))).await;
     sync_local_model_capabilities_if_running(app, &probe_client).await;
@@ -1414,11 +1489,13 @@ async fn forward_sse_events(
 
     const SHARED_SERVER_DEATH_THRESHOLD: u32 = 3;
     let mut shared_unreachable: u32 = 0;
+    let mut attempt: u64 = 0;
 
     loop {
         if stop.load(Ordering::Relaxed) {
             return Ok(());
         }
+        attempt += 1;
         let (status, body) = match agent_http::stream_get(&client, &path).await {
             Ok(r) => r,
             Err(e) => {
@@ -1465,7 +1542,17 @@ async fn forward_sse_events(
                     "desktop.sse",
                     "desktop.sse.disconnect",
                     "Desktop SSE disconnected",
-                    serde_json::json!({"reason":"network","reconnect_in_ms":3000}),
+                    serde_json::json!({"reason":"network","attempt":attempt,"reconnect_in_ms":3000,"err":e}),
+                    trace.clone(),
+                    "desktop",
+                )
+                .ok();
+                crate::common::logging::emit(
+                    crate::common::logging::Level::Info,
+                    "desktop.sse",
+                    "desktop.sse.reconnect",
+                    "Desktop SSE reconnecting",
+                    serde_json::json!({"reason":"network","attempt":attempt,"delay_ms":3000}),
                     trace.clone(),
                     "desktop",
                 )
@@ -1478,9 +1565,21 @@ async fn forward_sse_events(
         shared_unreachable = 0;
         if !(200..300).contains(&status) {
             println!("[agent] forward_sse_events HTTP {}", status);
+            crate::common::logging::emit(
+                crate::common::logging::Level::Warn,
+                "desktop.sse",
+                "desktop.sse.disconnect",
+                "Desktop SSE disconnected",
+                serde_json::json!({"reason":"http_status","status":status,"attempt":attempt,"reconnect_in_ms":3000}),
+                trace.clone(),
+                "desktop",
+            )
+            .ok();
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;
         }
+        let connected_at = std::time::Instant::now();
+        let mut events_sent: u64 = 0;
         println!(
             "[agent] forward_sse_events SSE 已连接 workspace: {}",
             workspace_id
@@ -1490,7 +1589,7 @@ async fn forward_sse_events(
             "desktop.sse",
             "desktop.sse.connect",
             "Desktop SSE connected",
-            serde_json::json!({"status":status,"attempt":1}),
+            serde_json::json!({"status":status,"attempt":attempt}),
             trace.clone(),
             "desktop",
         )
@@ -1529,6 +1628,7 @@ async fn forward_sse_events(
                     }
                 }
                 if !event_data.is_empty() {
+                    events_sent += 1;
                     let mut payload: serde_json::Value = serde_json::from_str(&event_data)
                         .unwrap_or(serde_json::json!({ "raw": event_data }));
 
@@ -1581,7 +1681,7 @@ async fn forward_sse_events(
                 "desktop.sse",
                 "desktop.sse.disconnect",
                 "Desktop SSE disconnected",
-                serde_json::json!({"reason":"stream_eof","reconnect_in_ms":0}),
+                serde_json::json!({"reason":"stream_eof","attempt":attempt,"dur_ms":connected_at.elapsed().as_millis(),"events":events_sent,"reconnect_in_ms":0}),
                 trace.clone(),
                 "desktop",
             )
@@ -1620,7 +1720,7 @@ fn agent_exit_state(app: &tauri::AppHandle) -> AgentExitState {
                 .and_then(|g| *g)
                 .map(|t| t.elapsed().as_millis())
                 .unwrap_or(0);
-            crate::common::logging::emit(crate::common::logging::Level::Error, "desktop.server", "desktop.server.died", "Owned admAgent server died", serde_json::json!({"child_pid":pid,"exit_code":status.code(),"uptime_ms":uptime,"restart_attempt":0,"evidence":"child_exit"}), serde_json::Value::Null, "desktop").ok();
+            crate::common::logging::emit(crate::common::logging::Level::Error, "desktop.server", "desktop.server.died", "Owned admAgent server died", serde_json::json!({"child_pid":pid,"server_boot":stored_server_boot(&state),"exit_code":status.code(),"uptime_ms":uptime,"restart_attempt":0,"evidence":"child_exit"}), serde_json::Value::Null, "desktop").ok();
             AgentExitState::Died {
                 exit_code: status.code(),
                 uptime_ms: uptime,
@@ -1795,14 +1895,10 @@ pub async fn agent_http_request(
         .as_ref()
         .map(|b| serde_json::to_vec(b).map(|v| v.len()).unwrap_or(0))
         .unwrap_or(0);
-    let request_path = path
-        .split('?')
-        .next()
-        .unwrap_or("")
-        .chars()
-        .take(256)
-        .collect::<String>();
-    crate::common::logging::emit(level, "desktop.http", "desktop.http.request", "Desktop HTTP request", serde_json::json!({"req":req,"method":method.to_uppercase(),"path":request_path,"path_hash":crate::common::logging::hash_for_log(&path),"bytes":request_bytes}), serde_json::Value::Null, "desktop").ok();
+    let route = crate::common::logging::route_for_log(&path);
+    let trace = serde_json::json!({"req": req.clone()});
+    let method_upper = method.to_uppercase();
+    crate::common::logging::emit(level, "desktop.http", "desktop.http.request", "Desktop HTTP request", serde_json::json!({"req":req.clone(),"method":method_upper,"route":route,"path_hash":crate::common::logging::hash_for_log(&path),"bytes":request_bytes}), trace.clone(), "desktop").ok();
     let client = build_client(&AgentTransport::default_host(), Duration::from_secs(5))
         .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
 
@@ -1813,28 +1909,35 @@ pub async fn agent_http_request(
     .await
     .map_err(|_| "HTTP 请求超时".to_string())?
     .map_err(|e| {
-        crate::common::logging::emit(crate::common::logging::Level::Warn, "desktop.http", "desktop.http.response", "Desktop HTTP transport failed", serde_json::json!({"req":req,"status":0,"dur_ms":started.elapsed().as_millis(),"bytes":0,"err":e}), serde_json::Value::Null, "desktop").ok();
+        crate::common::logging::emit(crate::common::logging::Level::Warn, "desktop.http", "desktop.http.response", "Desktop HTTP transport failed", serde_json::json!({"req":req.clone(),"method":method_upper,"route":route,"status":0,"dur_ms":started.elapsed().as_millis(),"bytes":0,"err":e}), trace.clone(), "desktop").ok();
         format!("HTTP 请求失败: {}", e)
     })?;
 
+    let response_level = if status >= 500 {
+        crate::common::logging::Level::Error
+    } else if status >= 400 {
+        crate::common::logging::Level::Warn
+    } else {
+        level
+    };
     if status == 202 || status == 204 {
-        crate::common::logging::emit(level, "desktop.http", "desktop.http.response", "Desktop HTTP response", serde_json::json!({"req":req,"status":status,"dur_ms":started.elapsed().as_millis(),"bytes":bytes.len()}), serde_json::Value::Null, "desktop").ok();
+        crate::common::logging::emit(response_level, "desktop.http", "desktop.http.response", "Desktop HTTP response", serde_json::json!({"req":req.clone(),"method":method_upper,"route":route,"status":status,"dur_ms":started.elapsed().as_millis(),"bytes":bytes.len()}), trace.clone(), "desktop").ok();
         return Ok(decode_success_body(status, &bytes));
     }
 
     if status == 200 {
         let result = decode_success_body(status, &bytes);
-        crate::common::logging::emit(level, "desktop.http", "desktop.http.response", "Desktop HTTP response", serde_json::json!({"req":req,"status":status,"dur_ms":started.elapsed().as_millis(),"bytes":bytes.len()}), serde_json::Value::Null, "desktop").ok();
+        crate::common::logging::emit(response_level, "desktop.http", "desktop.http.response", "Desktop HTTP response", serde_json::json!({"req":req.clone(),"method":method_upper,"route":route,"status":status,"dur_ms":started.elapsed().as_millis(),"bytes":bytes.len()}), trace.clone(), "desktop").ok();
         return Ok(result);
     }
 
     let text = String::from_utf8_lossy(&bytes).to_string();
     let snippet: String = text.chars().take(300).collect();
-    crate::common::logging::emit(crate::common::logging::Level::Warn, "desktop.http", "desktop.http.response", "Desktop HTTP error response", serde_json::json!({"req":req,"status":status,"dur_ms":started.elapsed().as_millis(),"bytes":bytes.len()}), serde_json::Value::Null, "desktop").ok();
+    crate::common::logging::emit(response_level, "desktop.http", "desktop.http.response", "Desktop HTTP error response", serde_json::json!({"req":req.clone(),"method":method_upper,"route":route,"status":status,"dur_ms":started.elapsed().as_millis(),"bytes":bytes.len()}), trace.clone(), "desktop").ok();
     bail!(
         "HTTP {} {} {}: {}",
         status,
-        method.to_uppercase(),
+        method_upper,
         path,
         snippet
     );

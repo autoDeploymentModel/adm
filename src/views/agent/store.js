@@ -25,10 +25,6 @@ import { invoke } from "./api.js";
 export { invoke };
 export const listen = window.__adm_listen;
 
-function _log(level, cat, msg) {
-  log[level](cat, msg);
-}
-
 
 function _frozen(arr) { return Object.freeze(arr.slice()); }
 function _frozenObj(obj) { return Object.freeze(Object.assign({}, obj)); }
@@ -332,7 +328,7 @@ class Store {
   startRun(wsId, sessionId, runId) {
     var ws = this.workspaces.get(wsId);
     if (!ws) return;
-    _log("debug", "STORE", "startRun ws=" + wsId.slice(0, 8) + " session=" + (sessionId || "").slice(0, 8) + " run=" + runId);
+    log.debug("ui.store", "ui.store.run_start", "Run started", {}, { ws: wsId, session: sessionId, run: runId });
     ws.queued.delete(sessionId);
     ws.runs.set(sessionId, { workspaceId: wsId, sessionId: sessionId, runId: runId });
 
@@ -347,7 +343,7 @@ class Store {
     });
     var removed = prevCount - ws.messages.length;
     if (removed > 0) {
-      _log("debug", "STORE", "startRun 清掉 " + removed + " 条旧错误气泡 session=" + (sessionId || "").slice(0, 8));
+      log.debug("ui.store", "ui.store.errors_cleared", "Removed previous error bubbles", { removed: removed }, { ws: wsId, session: sessionId });
     }
 
     ws.runStatsBySession.delete(sessionId);
@@ -391,25 +387,25 @@ class Store {
     if (sessionId) {
       var cur = ws.runs.get(sessionId);
       if (runId && cur && cur.runId && cur.runId !== runId) {
-        _log("debug", "STORE", "completeRun 忽略迟到事件 session=" + sessionId.slice(0, 8) + " run=" + runId);
+        log.debug("ui.store", "ui.store.late_complete_ignored", "Ignored late run_complete for stale run", { current_run: cur.runId }, { ws: wsId, session: sessionId, run: runId });
         return { tookOver: false, ignored: true };
       }
       ws.runs.delete(sessionId);
       var qlist = ws.queued.get(sessionId);
       if (qlist && qlist.length > 0) {
-        _log("debug", "STORE", "completeRun ws=" + wsId.slice(0, 8) + " session=" + sessionId.slice(0, 8) + " → 排队轮次接管");
         var next = qlist.shift();
+        log.debug("ui.store", "ui.store.queued_takeover", "Queued run took over after completion", {}, { ws: wsId, session: sessionId, run: next.runId });
         if (qlist.length === 0) ws.queued.delete(sessionId);
         else ws.queued.set(sessionId, qlist);
         ws.runs.set(sessionId, next);
         tookOver = true;
       } else {
-        _log("debug", "STORE", "completeRun ws=" + wsId.slice(0, 8) + " session=" + sessionId.slice(0, 8) + " → 该会话收尾");
+        log.debug("ui.store", "ui.store.session_idle", "Session finished with no queued run", {}, { ws: wsId, session: sessionId });
         ws.runStatsBySession.delete(sessionId);
       }
     } else {
 
-      _log("warn", "STORE", "completeRun ws=" + wsId.slice(0, 8) + " 缺 session_id → 整体收尾");
+      log.warn("ui.store", "ui.store.missing_session", "completeRun missing session_id; clearing workspace runs", {}, { ws: wsId });
       ws.runs.clear();
       ws.queued.clear();
       ws.runStatsBySession.clear();
@@ -423,7 +419,7 @@ class Store {
   cancelRun(wsId, sessionId) {
     var ws = this.workspaces.get(wsId);
     if (!ws) return;
-    _log("debug", "STORE", "cancelRun ws=" + wsId.slice(0, 8) + (sessionId ? " session=" + sessionId.slice(0, 8) : " (全工作区)"));
+    log.debug("ui.store", "ui.store.run_cancel", "Run cancelled", { whole_workspace: !sessionId }, { ws: wsId, session: sessionId || undefined });
     if (sessionId) {
       ws.runs.delete(sessionId);
       ws.queued.delete(sessionId);
@@ -490,7 +486,7 @@ class Store {
 
     var parentId = sessData.parent_session_id;
     if (parentId !== undefined && parentId !== null && parentId !== "") {
-      _log("debug", "STORE", "handleSessionEvent 跳过子 Agent 子会话 " + action + " session=" + String(sessData.id).slice(0, 24));
+      log.debug("ui.store", "ui.store.child_session_skipped", "Skipped child agent session event", { action: action }, { ws: wsId, session: String(sessData.id || "") });
       return;
     }
     if (action === "created") {
@@ -543,7 +539,6 @@ class Store {
       var msgWs = this.workspaces.get(wsId);
       if (msgWs && actualData && actualData.session_id && msgWs.currentConvId &&
           actualData.session_id !== msgWs.currentConvId) {
-        _log("debug", "STORE", "handleSSEEvent 跳过非当前会话消息 session=" + String(actualData.session_id).slice(0, 8) + " current=" + String(msgWs.currentConvId).slice(0, 8));
         break;
       }
       if (innerType === "created") this.upsertCreatedMessage(wsId, actualData);
@@ -560,7 +555,6 @@ class Store {
 
         var rcSession = actualData.session_id || "";
         if (typeof rcSession === "string" && rcSession.indexOf("$$") !== -1) {
-          _log("debug", "STORE", "handleSSEEvent 跳过子 Agent run_complete session=" + rcSession.slice(0, 20) + "...");
           break;
         }
 

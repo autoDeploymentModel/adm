@@ -75,13 +75,14 @@ export function checkModelSwitch(providerKey, displayName, ctxLen, opts) {
 export function guardModelSwitch(providerKey, displayName, ctxLen, opts) {
   var check = checkModelSwitch(providerKey, displayName, ctxLen, opts);
   if (check.ok) return true;
-  log.warn("MODEL", "ui.MODEL.switch_rejected", check.notice, {
+  log.warn("ui.model", "ui.model.switch_rejected", "Model switch rejected", {
     from: check.from,
     to: check.to,
     used: check.used,
     limit: check.limit,
     ctx: check.ctx,
-  });
+    notice: check.notice,
+  }, { ws: S.serverInfo && S.serverInfo.workspace_id, session: S.currentConvId || undefined });
   showWarning(check.notice);
   return false;
 }
@@ -90,7 +91,7 @@ export async function switchModel(providerKey, displayName, ctxLen) {
 
 
   if (!ctxLen) ctxLen = contextWindowForKey(providerKey);
-  log.info("MODEL", "switchModel provider=" + providerKey + " name=" + displayName + " ctxLen=" + (ctxLen || "?"));
+  log.info("ui.model", "ui.model.switch", "Model switch requested", { provider: providerKey, model: displayName, ctx_len: ctxLen || 0 }, { ws: S.serverInfo && S.serverInfo.workspace_id, session: S.currentConvId || undefined });
   var dropdown = document.getElementById("agent-model-dropdown");
   if (dropdown) dropdown.classList.remove("show");
   if (!guardModelSwitch(providerKey, displayName, ctxLen)) return false;

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -82,6 +83,111 @@ func newBootID() string {
 	b[6] = (b[6] & 0x0f) | 0x40
 	b[8] = (b[8] & 0x3f) | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func NewID(prefix string) string {
+	if prefix == "" {
+		return newBootID()
+	}
+	return prefix + "_" + newBootID()
+}
+
+func HashForLog(text string) string {
+	var value uint64 = 0xcbf29ce484222325
+	for i := 0; i < len(text); i++ {
+		value ^= uint64(text[i])
+		value *= 0x100000001b3
+	}
+	return fmt.Sprintf("%016x", value)
+}
+
+func RouteForLog(raw string) string {
+	path := raw
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	if path == "" {
+		return "/"
+	}
+	if path != "/v1" && !strings.HasPrefix(path, "/v1/") {
+		return "/other"
+	}
+	segments := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	for i, segment := range segments {
+		prev, prev2 := "", ""
+		if i > 0 {
+			prev = segments[i-1]
+		}
+		if i > 1 {
+			prev2 = segments[i-2]
+		}
+		switch {
+		case prev == "workspaces":
+			segment = "{id}"
+		case prev == "sessions":
+			segment = "{sid}"
+		case prev == "clients":
+			segment = "{client_id}"
+		case prev == "providers" && prev2 == "config":
+			segment = "{key}"
+		case prev == "jobs" && prev2 == "lsp":
+			segment = "{job_id}"
+		case prev == "lsps" && segment != "start" && segment != "stop":
+			segment = "{lsp}"
+		case opaqueRouteSegment(segment):
+			segment = "{id}"
+		}
+		segments[i] = segment
+	}
+	return "/" + strings.Join(segments, "/")
+}
+
+func opaqueRouteSegment(segment string) bool {
+	if segment == "" {
+		return false
+	}
+	if looksLikeUUID(segment) || isHexSegment(segment) {
+		return true
+	}
+	for _, prefix := range []string{"run-", "run_", "t_", "s_", "r_", "c_", "call_", "ws_", "msg_", "doc_", "lspjob_", "temp-user-", "client_"} {
+		if strings.HasPrefix(segment, prefix) && len(segment) > len(prefix)+4 {
+			return true
+		}
+	}
+	return false
+}
+
+func looksLikeUUID(segment string) bool {
+	if len(segment) != 36 {
+		return false
+	}
+	for i := 0; i < len(segment); i++ {
+		ch := segment[i]
+		switch i {
+		case 8, 13, 18, 23:
+			if ch != '-' {
+				return false
+			}
+		default:
+			if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func isHexSegment(segment string) bool {
+	if len(segment) < 16 {
+		return false
+	}
+	for i := 0; i < len(segment); i++ {
+		ch := segment[i]
+		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
 func (l *Logger) threshold() int64 {

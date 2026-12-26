@@ -98,12 +98,16 @@ export async function sendMessageWithFiles(text, files, target) {
 
 
 async function sendText(overrideText, filesOverride, expectedTarget) {
-  log.debug("SEND", "sendMessage: isSending=" + S.isSending + " convId=" + S.currentConvId + " activeRun=" + (S.activeRun ? S.activeRun.sessionId : "null") + " queuedRun=" + (S.queuedRun ? S.queuedRun.sessionId : "null"));
+  log.debug("ui.send", "ui.send.state", "sendMessage state", {
+    is_sending: S.isSending,
+    active_session: S.activeRun ? S.activeRun.sessionId : "",
+    queued_session: S.queuedRun ? S.queuedRun.sessionId : "",
+  }, { ws: S.serverInfo && S.serverInfo.workspace_id, session: S.currentConvId || undefined });
 
 
   if (expectedTarget && (S.currentConvId !== expectedTarget.sessionId ||
       !!(expectedTarget.workspaceId && S.serverInfo && S.serverInfo.workspace_id && S.serverInfo.workspace_id !== expectedTarget.workspaceId))) {
-    log.debug("SEND", "sendText: 目标会话/工作区已变化，放弃程序化发送");
+    log.debug("ui.send", "ui.send.aborted", "Programmatic send aborted because target session or workspace changed", { reason: "target_changed" }, { ws: expectedTarget && expectedTarget.workspaceId, session: expectedTarget && expectedTarget.sessionId });
     return { ok: false, reason: "target_changed" };
   }
 
@@ -159,7 +163,7 @@ async function sendText(overrideText, filesOverride, expectedTarget) {
   var workspaceId = S.serverInfo.workspace_id;
   var sessionId = S.currentConvId;
   var foldIn = decisionMode === "text" && !!(S.isSending && S.activeRun && S.activeRun.sessionId === sessionId);
-  if (foldIn) log.debug("SEND", "sendMessage: 当前会话运行中 → 折叠插入（无 run_id）");
+  if (foldIn) log.debug("ui.send", "ui.send.fold", "Current session busy; folding prompt into active run", {}, { ws: workspaceId, session: sessionId });
 
 
   var sameSessionRunning = !foldIn && store.hasRun(workspaceId, sessionId);
@@ -332,7 +336,7 @@ async function sendText(overrideText, filesOverride, expectedTarget) {
       await api("POST", "/v1/workspaces/" + workspaceId + "/agent/init");
       await api("POST", "/v1/workspaces/" + workspaceId + "/agent", body);
     }
-    log.debug("SEND", "sendMessage: 消息已发送, runId=" + (runId || "(fold)") + " wsId=" + workspaceId + " sessionId=" + sessionId);
+    log.debug("ui.send", "ui.send.dispatched", "Prompt dispatched", { folded: !!foldIn }, sendTrace);
     clearTodosIncompleteNotice();
 
 

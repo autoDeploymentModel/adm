@@ -12,7 +12,8 @@
 - `window.onerror`、`unhandledrejection`、`reportError` 与 `ui.js reportError` 统一写 `ui.error`；message/stack 脱敏后可见，stack 上限 32KB。
 - `store.js` 的 `_log` 只是统一 logger 的薄封装；不要恢复内联 IPC 日志，否则会绕过批量、级别与脱敏。
 - `store.js` 不再维护 `workspacesObj`/`snapshot()/restore()` 快照镜像：`workspaces` Map 本身保存全部工作区活状态，`bindToS()` 只把当前激活工作区发布为冻结只读 `S`；切工作区只切 `activeWsId` 后 `bindToS()`。
-- **会话不匹配的 SSE 消息丢弃走 debug 降频**（`sse.js` `onMessageSSEEvent` 的 session mismatch 分支 + `tickMismatchDrop`）：工作区级广播下后台会话（并行会话 / 微信 Bot）流式运行会持续产生这类事件，属于设计内过滤而非告警；曾按 `log.warn` 全量记录，2026-12-18 一天 9,980 条（32 对会话）把桌面日志冲到 22MB/78k 行。现按「来源会话 vs 当前会话」聚合，第 1 条与每 200 条写一条 debug（`Settings.debug_logging` 关闭时完全不写），不要改回 `warn` 或去掉降频。
+- **会话不匹配的 SSE 消息丢弃走 debug 降频**（`sse.js` `onMessageSSEEvent` 的 session mismatch 分支 + `tickMismatchDrop`）：工作区级广播下后台会话（并行会话 / 微信 Bot）流式运行会持续产生这类事件，属于设计内过滤而非告警；曾按 `log.warn` 全量记录，2026-12-18 一天 9,980 条（32 对会话）把桌面日志冲到 22MB/78k 行。现按「来源会话 vs 当前会话」聚合，第 1 条与每 200 条写一条 debug 事件 `ui.sse.mismatch_drop`（attrs 带 `dropped` 计数与来源/当前会话，trace 带来源会话），`Settings.debug_logging` 关闭时完全不写，不要改回 `warn` 或去掉降频。
+- **2026-12-26 日志降噪与精确事件名**：`views/agent/*.js` 与 `views/agent.js` 已全部迁移到 `ui.<domain>.<action>`（`ui.workspace.*` / `ui.store.*` / `ui.send.*` / `ui.session.*` / `ui.sse.*` / `ui.undo.*` / `ui.model.*` / `ui.lsp.*` / `ui.perf.*` / `ui.skills.*` / `ui.agent.*`），不再产生 `ui.SSE.debug` / `ui.PERF.warn` 这类两参数 shorthand；新代码必须写精确事件名并带 trace（`ws/session/run` 能取到就带）。`ui.sse.event` 只记录非 `message/agent_event/file` 的关键事件（`lsp_event` 仍 5s 节流）；逐条 message 增量与 created/updated PASSED 调试日志已删除，`store.handleSSEEvent` 内的非当前会话/子会话跳过日志也已删除（不匹配丢弃只在 `sse.js` 采样）。`log.js` 在发送前丢弃 attrs/trace 里的 `undefined`，并保持 `origin=ui/doc/ui_seq/ts_ms` 批量上报。`ui.send`/`ui.run_complete` 继续作为 send/run_complete 的权威 UI 事件；用户取消在 `ui.run_complete` 记 `error_code=cancelled`。
 
 ## 前端错误处理（Agent 视图，`src/views/agent/`）
 
