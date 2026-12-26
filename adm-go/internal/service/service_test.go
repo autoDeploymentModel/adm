@@ -6,7 +6,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+
+	"admgo/internal/config"
 )
 
 func TestCompareVersion(t *testing.T) {
@@ -18,6 +21,101 @@ func TestCompareVersion(t *testing.T) {
 	}
 	if compareVersion("1.0", "1.0.1") >= 0 {
 		t.Fatal("1.0 should be older than 1.0.1")
+	}
+}
+
+func TestSelectGitCodeRelease(t *testing.T) {
+	releases := []gitcodeRelease{
+		{TagName: "v0.9.3-beta.1", Prerelease: true},
+		{TagName: "v0.9.1"},
+		{TagName: "v0.9.2"},
+		{TagName: "nightly"},
+		{TagName: "v0.9.1/../x"},
+	}
+	version, rel := selectGitCodeRelease(releases)
+	if version != "0.9.2" || rel == nil || rel.TagName != "v0.9.2" {
+		t.Fatalf("selectGitCodeRelease = %q, %+v", version, rel)
+	}
+	if got := gitcodeReleasePageURL(rel.TagName); got != "https://gitcode.com/AutoDeployModel/adm/releases/tag/v0.9.2" {
+		t.Fatalf("gitcodeReleasePageURL = %q", got)
+	}
+	if version, rel := selectGitCodeRelease(nil); version != "" || rel != nil {
+		t.Fatalf("empty releases = %q, %+v", version, rel)
+	}
+}
+
+func TestSelectAdmGoAsset(t *testing.T) {
+	assets := []gitcodeReleaseAsset{
+		{Name: "ADM_0.9.2_x64-setup.exe", BrowserDownloadURL: "https://gitcode.com/AutoDeployModel/adm/releases/download/v0.9.2/ADM_0.9.2_x64-setup.exe"},
+		{Name: "adm-go-0.9.2-windows-amd64.exe", BrowserDownloadURL: "https://gitcode.com/AutoDeployModel/adm/releases/download/v0.9.2/adm-go-0.9.2-windows-amd64.exe"},
+		{Name: "adm-go-0.9.2-darwin-arm64.dmg", BrowserDownloadURL: "https://gitcode.com/AutoDeployModel/adm/releases/download/v0.9.2/adm-go-0.9.2-darwin-arm64.dmg"},
+		{Name: "adm-go-0.9.2-linux-amd64.deb", BrowserDownloadURL: "https://gitcode.com/AutoDeployModel/adm/releases/download/v0.9.2/adm-go-0.9.2-linux-amd64.deb"},
+		{Name: "adm-go-0.9.2-linux-amd64.AppImage", BrowserDownloadURL: "https://gitcode.com/AutoDeployModel/adm/releases/download/v0.9.2/adm-go-0.9.2-linux-amd64.AppImage"},
+	}
+	cases := []struct {
+		goos, goarch string
+		preferImage  bool
+		want         string
+	}{
+		{"windows", "amd64", false, "adm-go-0.9.2-windows-amd64.exe"},
+		{"darwin", "arm64", false, "adm-go-0.9.2-darwin-arm64.dmg"},
+		{"linux", "amd64", false, "adm-go-0.9.2-linux-amd64.deb"},
+		{"linux", "amd64", true, "adm-go-0.9.2-linux-amd64.AppImage"},
+		{"windows", "arm64", false, ""},
+		{"linux", "arm64", false, ""},
+	}
+	for _, c := range cases {
+		got := ""
+		if asset := selectAdmGoAsset(assets, c.goos, c.goarch, c.preferImage); asset != nil {
+			got = asset.Name
+		}
+		if got != c.want {
+			t.Fatalf("selectAdmGoAsset(%s/%s, appimage=%v) = %q want %q", c.goos, c.goarch, c.preferImage, got, c.want)
+		}
+	}
+}
+
+func TestCheckUpdateUsesGitCodeReleases(t *testing.T) {
+	origVersion := config.Version
+	config.Version = "0.9.1"
+	t.Cleanup(func() { config.Version = origVersion })
+
+	ext := ".deb"
+	switch runtime.GOOS {
+	case "windows":
+		ext = ".exe"
+	case "darwin":
+		ext = ".dmg"
+	}
+	assetName := "adm-go-0.9.2-" + runtime.GOOS + "-" + runtime.GOARCH + ext
+	assetURL := "https://gitcode.com/AutoDeployModel/adm/releases/download/v0.9.2/" + assetName
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"tag_name":"v0.9.2","prerelease":false,"assets":[{"name":"` + assetName + `","browser_download_url":"` + assetURL + `"}]}]`))
+	}))
+	defer srv.Close()
+	t.Setenv("ADM_GO_UPDATE_URL", srv.URL)
+
+	result, err := (&UpdateService{}).CheckUpdate()
+	if err != nil {
+		t.Fatalf("CheckUpdate: %v", err)
+	}
+	if hits != 1 {
+		t.Fatalf("requests = %d", hits)
+	}
+	if result["has_update"] != true || result["remote_version"] != "0.9.2" || result["current_version"] != "0.9.1" {
+		t.Fatalf("unexpected version fields: %+v", result)
+	}
+	if result["download_url"] != assetURL {
+		t.Fatalf("download_url = %v", result["download_url"])
+	}
+	if result["changelog_url"] != "https://gitcode.com/AutoDeployModel/adm/releases/tag/v0.9.2" {
+		t.Fatalf("changelog_url = %v", result["changelog_url"])
+	}
+	if result["llamacpp_remote_version"] != "" {
+		t.Fatalf("llamacpp_remote_version = %v", result["llamacpp_remote_version"])
 	}
 }
 

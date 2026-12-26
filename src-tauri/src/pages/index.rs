@@ -286,14 +286,150 @@ fn compare_versions(current: &str, remote: &str) -> std::cmp::Ordering {
     std::cmp::Ordering::Equal
 }
 
-pub(crate) async fn fetch_update_info() -> Result<UpdateInfo, AppError> {
+const GITCODE_RELEASES_API: &str =
+    "https://api.gitcode.com/api/v5/repos/AutoDeployModel/adm/releases?per_page=20";
+const GITCODE_RELEASES_PAGE: &str = "https://gitcode.com/AutoDeployModel/adm/releases";
+
+struct UpdateRelease {
+    version: String,
+    download_url: Option<String>,
+    changelog_url: String,
+}
+
+fn normalize_release_version(tag: &str) -> Option<String> {
+    let trimmed = tag.trim();
+    let stripped = trimmed
+        .strip_prefix('v')
+        .or_else(|| trimmed.strip_prefix('V'))
+        .unwrap_or(trimmed);
+    if stripped.is_empty() {
+        return None;
+    }
+    if !stripped
+        .chars()
+        .next()
+        .map(|c| c.is_ascii_digit())
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    if !stripped
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
+    {
+        return None;
+    }
+    Some(stripped.to_string())
+}
+
+fn select_gitcode_release(releases: &[GitCodeRelease]) -> Option<(String, &GitCodeRelease)> {
+    let mut best: Option<(String, &GitCodeRelease)> = None;
+    for release in releases {
+        if release.prerelease {
+            continue;
+        }
+        let Some(version) = normalize_release_version(&release.tag_name) else {
+            continue;
+        };
+        let is_newer = match &best {
+            None => true,
+            Some((best_version, _)) => {
+                compare_versions(&version, best_version) == std::cmp::Ordering::Greater
+            }
+        };
+        if is_newer {
+            best = Some((version, release));
+        }
+    }
+    best
+}
+
+fn is_adm_go_asset(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("adm-go") || lower.starts_with("adm_go") || lower.starts_with("admgo")
+}
+
+fn release_asset_matches_arch(name: &str, arch: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    match arch {
+        "x86_64" | "amd64" | "x64" => {
+            lower.contains("x64")
+                || lower.contains("amd64")
+                || lower.contains("x86_64")
+                || lower.contains("x86-64")
+        }
+        "aarch64" | "arm64" => lower.contains("aarch64") || lower.contains("arm64"),
+        other => lower.contains(&other.to_ascii_lowercase()),
+    }
+}
+
+fn pick_release_asset<'a>(
+    assets: &[&'a GitCodeReleaseAsset],
+    exts: &[&str],
+    arch: &str,
+) -> Option<&'a GitCodeReleaseAsset> {
+    for ext in exts {
+        let matched: Vec<&GitCodeReleaseAsset> = assets
+            .iter()
+            .copied()
+            .filter(|a| a.name.to_ascii_lowercase().ends_with(ext))
+            .collect();
+        if matched.is_empty() {
+            continue;
+        }
+        if let Some(asset) = matched
+            .iter()
+            .copied()
+            .find(|a| release_asset_matches_arch(&a.name, arch))
+        {
+            return Some(asset);
+        }
+        return matched.first().copied();
+    }
+    None
+}
+
+fn select_release_asset<'a>(
+    release: &'a GitCodeRelease,
+    os: &str,
+    arch: &str,
+    prefer_appimage: bool,
+) -> Option<&'a GitCodeReleaseAsset> {
+    let assets: Vec<&GitCodeReleaseAsset> = release
+        .assets
+        .iter()
+        .filter(|asset| {
+            let name = asset.name.trim();
+            let url = asset.browser_download_url.trim();
+            name.to_ascii_lowercase().starts_with("adm")
+                && !is_adm_go_asset(name)
+                && url.starts_with("https://")
+        })
+        .collect();
+    match os {
+        "windows" => pick_release_asset(&assets, &[".exe"], arch),
+        "macos" => pick_release_asset(&assets, &[".dmg", ".pkg"], arch),
+        "linux" => {
+            let exts: &[&str] = if prefer_appimage {
+                &[".appimage", ".deb"]
+            } else {
+                &[".deb", ".appimage"]
+            };
+            pick_release_asset(&assets, exts, arch)
+        }
+        _ => None,
+    }
+}
+
+async fn fetch_update_release() -> Result<UpdateRelease, AppError> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
+        .user_agent("ADM-Updater")
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
 
     let response = client
-        .get("https://adm.tuduoduo.top/update.json")
+        .get(GITCODE_RELEASES_API)
         .send()
         .await
         .map_err(|e| format!("检查更新失败: {}", e))?;
@@ -307,7 +443,33 @@ pub(crate) async fn fetch_update_info() -> Result<UpdateInfo, AppError> {
         .await
         .map_err(|e| format!("读取响应文本失败: {}", e))?;
 
-    serde_json::from_str(&text).map_err(|e| AppError::msg(format!("解析更新信息失败: {}", e)))
+    let releases: Vec<GitCodeRelease> = serde_json::from_str(&text)
+        .map_err(|e| AppError::msg(format!("解析更新信息失败: {}", e)))?;
+
+    let (version, release) =
+        select_gitcode_release(&releases).ok_or_else(|| AppError::msg("未找到可用的正式版本"))?;
+
+    let prefer_appimage = std::env::var_os("APPIMAGE")
+        .map(|v| !v.is_empty())
+        .unwrap_or(false);
+    let download_url = select_release_asset(
+        release,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        prefer_appimage,
+    )
+    .map(|asset| asset.browser_download_url.trim().to_string());
+    let changelog_url = release_changelog_url(&release.tag_name);
+
+    Ok(UpdateRelease {
+        version,
+        download_url,
+        changelog_url,
+    })
+}
+
+fn release_changelog_url(tag: &str) -> String {
+    format!("{}/tag/{}", GITCODE_RELEASES_PAGE, tag.trim())
 }
 
 #[tauri::command]
@@ -361,72 +523,28 @@ pub async fn check_update(app: tauri::AppHandle) -> Result<UpdateCheckResult, Ap
         .clone()
         .unwrap_or_else(|| "0.0.0".to_string());
 
-    let update_info = fetch_update_info().await?;
-
+    let release = fetch_update_release().await?;
     let has_update =
-        compare_versions(&current_version, &update_info.version) == std::cmp::Ordering::Less;
+        compare_versions(&current_version, &release.version) == std::cmp::Ordering::Less;
 
-    let download_url;
-    let changelog_url;
-
-    #[cfg(target_os = "windows")]
-    {
-        download_url = update_info.windows.as_ref().map(|p| p.app_url.clone());
-        changelog_url = update_info.windows.as_ref().map(|p| p.content.clone());
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        download_url = update_info.mac_os.as_ref().map(|p| p.app_url.clone());
-        changelog_url = update_info.mac_os.as_ref().map(|p| p.content.clone());
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        download_url = update_info.linux.as_ref().map(|p| p.app_url.clone());
-        changelog_url = update_info.linux.as_ref().map(|p| p.content.clone());
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        download_url = None;
-        changelog_url = None;
-    }
-
-    let llamacpp_remote_version = update_info.llamacpp_version.clone();
     let mut llamacpp_local_version: Option<String> = None;
     let mut llamacpp_needs_update = false;
     let mut llamacpp_download_url: Option<String> = None;
 
-    if let Some(ref remote_ver) = llamacpp_remote_version {
-        let llamacpp_dir = config::get_llamacpp_dir(Some(&app));
-        let binary_exists = llamacpp_dir
-            .as_ref()
-            .map(|dir| config::find_llama_server_in_dir(dir).is_some())
-            .unwrap_or(false);
+    let llamacpp_installed = config::get_llamacpp_dir(Some(&app))
+        .map(|dir| config::find_llama_server_in_dir(&dir).is_some())
+        .unwrap_or(false);
 
-        if !binary_exists {
-            llamacpp_needs_update = true;
-            let hardware = detect_hardware_for_llamacpp();
-            if let Ok(url) = get_llamacpp_download_url(&hardware) {
-                llamacpp_download_url = Some(url);
-            }
-        } else {
-            match get_llamacpp_version(app.clone()).await {
-                Ok(local_ver) => {
-                    llamacpp_local_version = Some(local_ver.clone());
-                    if compare_versions(&local_ver, remote_ver) != std::cmp::Ordering::Equal {
-                        llamacpp_needs_update = true;
-                        let hardware = detect_hardware_for_llamacpp();
-                        if let Ok(url) = get_llamacpp_download_url(&hardware) {
-                            llamacpp_download_url = Some(url);
-                        }
-                    }
-                }
-                Err(_) => {
-                    llamacpp_local_version = Some("unknown".to_string());
-                }
-            }
+    if llamacpp_installed {
+        llamacpp_local_version = Some(match get_llamacpp_version(app.clone()).await {
+            Ok(local_ver) => local_ver,
+            Err(_) => "unknown".to_string(),
+        });
+    } else {
+        llamacpp_needs_update = true;
+        let hardware = detect_hardware_for_llamacpp();
+        if let Ok(url) = get_llamacpp_download_url(&hardware) {
+            llamacpp_download_url = Some(url);
         }
     }
 
@@ -437,12 +555,12 @@ pub async fn check_update(app: tauri::AppHandle) -> Result<UpdateCheckResult, Ap
 
     Ok(UpdateCheckResult {
         has_update,
-        remote_version: update_info.version,
+        remote_version: release.version,
         current_version,
-        download_url,
-        changelog_url,
+        download_url: release.download_url,
+        changelog_url: Some(release.changelog_url),
         llamacpp_needs_update,
-        llamacpp_remote_version,
+        llamacpp_remote_version: None,
         llamacpp_local_version,
         llamacpp_download_url,
         vc_redist_installed,
@@ -967,12 +1085,114 @@ async fn install_llamacpp_from_url(app: tauri::AppHandle, url: String) -> Result
 
 #[cfg(test)]
 mod tests {
-    use super::{app_update_file_name, is_deb_installer_path};
+    use super::{
+        app_update_file_name, is_deb_installer_path, normalize_release_version,
+        release_changelog_url, select_gitcode_release, select_release_asset,
+    };
+    use crate::common::GitCodeRelease;
     use std::path::Path;
+
+    fn fixture_releases() -> Vec<GitCodeRelease> {
+        serde_json::from_str(
+            r#"[
+                {
+                    "tag_name": "v0.9.3-beta.1",
+                    "prerelease": true,
+                    "assets": [
+                        {"name": "ADM_0.9.3-beta.1_x64-setup.exe", "browser_download_url": "https://gitcode.com/x/ADM_0.9.3-beta.1_x64-setup.exe"}
+                    ]
+                },
+                {
+                    "tag_name": "v0.9.1",
+                    "prerelease": false,
+                    "assets": [
+                        {"name": "ADM_0.9.1_aarch64.dmg", "browser_download_url": "https://gitcode.com/x/ADM_0.9.1_aarch64.dmg"},
+                        {"name": "ADM_0.9.1_amd64.deb", "browser_download_url": "https://gitcode.com/x/ADM_0.9.1_amd64.deb"},
+                        {"name": "ADM_0.9.1_x64-setup.exe", "browser_download_url": "https://gitcode.com/x/ADM_0.9.1_x64-setup.exe"},
+                        {"name": "v0.9.1.zip", "browser_download_url": "https://gitcode.com/x/v0.9.1.zip"}
+                    ]
+                },
+                {
+                    "tag_name": "v0.9.2",
+                    "prerelease": false,
+                    "assets": [
+                        {"name": "adm-go-0.9.2-windows-amd64.exe", "browser_download_url": "https://gitcode.com/x/adm-go-0.9.2-windows-amd64.exe"},
+                        {"name": "ADM_0.9.2_aarch64.dmg", "browser_download_url": "https://gitcode.com/x/ADM_0.9.2_aarch64.dmg"},
+                        {"name": "ADM_0.9.2_amd64.AppImage", "browser_download_url": "https://gitcode.com/x/ADM_0.9.2_amd64.AppImage"},
+                        {"name": "ADM_0.9.2_amd64.deb", "browser_download_url": "https://gitcode.com/x/ADM_0.9.2_amd64.deb"},
+                        {"name": "ADM_0.9.2_x64-setup.exe", "browser_download_url": "https://gitcode.com/x/ADM_0.9.2_x64-setup.exe"}
+                    ]
+                },
+                {
+                    "tag_name": "nightly",
+                    "prerelease": false,
+                    "assets": []
+                }
+            ]"#,
+        )
+        .expect("fixture json")
+    }
+
+    #[test]
+    fn normalizes_release_tag_versions() {
+        assert_eq!(
+            normalize_release_version("v0.9.1"),
+            Some("0.9.1".to_string())
+        );
+        assert_eq!(
+            normalize_release_version("0.9.1"),
+            Some("0.9.1".to_string())
+        );
+        assert_eq!(
+            normalize_release_version("V1.2.3"),
+            Some("1.2.3".to_string())
+        );
+        assert_eq!(normalize_release_version("v"), None);
+        assert_eq!(normalize_release_version("nightly"), None);
+        assert_eq!(normalize_release_version("v0.9.1/../x"), None);
+    }
+
+    #[test]
+    fn selects_highest_stable_release() {
+        let releases = fixture_releases();
+        let (version, release) = select_gitcode_release(&releases).expect("release");
+        assert_eq!(version, "0.9.2");
+        assert_eq!(release.tag_name, "v0.9.2");
+        assert_eq!(
+            release_changelog_url(&release.tag_name),
+            "https://gitcode.com/AutoDeployModel/adm/releases/tag/v0.9.2"
+        );
+    }
+
+    #[test]
+    fn selects_adm_platform_asset_and_skips_adm_go() {
+        let releases = fixture_releases();
+        let (_, release) = select_gitcode_release(&releases).expect("release");
+        assert_eq!(
+            select_release_asset(release, "windows", "x86_64", false).map(|a| a.name.as_str()),
+            Some("ADM_0.9.2_x64-setup.exe")
+        );
+        assert_eq!(
+            select_release_asset(release, "macos", "aarch64", false).map(|a| a.name.as_str()),
+            Some("ADM_0.9.2_aarch64.dmg")
+        );
+        assert_eq!(
+            select_release_asset(release, "linux", "x86_64", false).map(|a| a.name.as_str()),
+            Some("ADM_0.9.2_amd64.deb")
+        );
+        assert_eq!(
+            select_release_asset(release, "linux", "x86_64", true).map(|a| a.name.as_str()),
+            Some("ADM_0.9.2_amd64.AppImage")
+        );
+        assert!(select_release_asset(release, "plan9", "x86_64", false).is_none());
+    }
 
     #[test]
     fn file_name_contains_version() {
-        let name = app_update_file_name("https://adm.tuduoduo.top/ADM_x64-setup.exe", "0.6.5");
+        let name = app_update_file_name(
+            "https://gitcode.com/AutoDeployModel/adm/releases/download/v0.9.2/ADM_x64-setup.exe",
+            "0.6.5",
+        );
         assert!(name.starts_with("ADM-0.6.5-"), "got {}", name);
         assert!(name.ends_with("ADM_x64-setup.exe"), "got {}", name);
     }

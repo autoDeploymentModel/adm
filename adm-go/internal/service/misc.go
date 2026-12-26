@@ -177,26 +177,121 @@ type UpdateService struct{}
 
 func NewUpdateService() *UpdateService { return &UpdateService{} }
 
-type updateManifest struct {
-	Version         string          `json:"version"`
-	LlamacppVersion string          `json:"llamacppVersion"`
-	Windows         *platformUpdate `json:"windows"`
-	Mac             *platformUpdate `json:"mac"`
-	Linux           *platformUpdate `json:"linux"`
+const (
+	gitcodeReleasesAPI  = "https://api.gitcode.com/api/v5/repos/AutoDeployModel/adm/releases?per_page=20"
+	gitcodeReleasesPage = "https://gitcode.com/AutoDeployModel/adm/releases"
+)
+
+type gitcodeReleaseAsset struct {
+	Name               string `json:"name"`
+	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
-type platformUpdate struct {
-	AppURL  string `json:"appUrl"`
-	Content string `json:"content"`
+type gitcodeRelease struct {
+	TagName    string                `json:"tag_name"`
+	Prerelease bool                  `json:"prerelease"`
+	Assets     []gitcodeReleaseAsset `json:"assets"`
+}
+
+func normalizeReleaseVersion(tag string) string {
+	tag = strings.TrimSpace(tag)
+	if len(tag) > 0 && (tag[0] == 'v' || tag[0] == 'V') {
+		tag = tag[1:]
+	}
+	if tag == "" || tag[0] < '0' || tag[0] > '9' {
+		return ""
+	}
+	for i := 0; i < len(tag); i++ {
+		c := tag[i]
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == '_' {
+			continue
+		}
+		return ""
+	}
+	return tag
+}
+
+func selectGitCodeRelease(releases []gitcodeRelease) (string, *gitcodeRelease) {
+	var bestVersion string
+	var best *gitcodeRelease
+	for i := range releases {
+		rel := &releases[i]
+		if rel.Prerelease {
+			continue
+		}
+		version := normalizeReleaseVersion(rel.TagName)
+		if version == "" {
+			continue
+		}
+		if best == nil || compareVersion(version, bestVersion) > 0 {
+			bestVersion = version
+			best = rel
+		}
+	}
+	return bestVersion, best
+}
+
+func gitcodeReleasePageURL(tag string) string {
+	return gitcodeReleasesPage + "/tag/" + strings.TrimSpace(tag)
+}
+
+func selectAdmGoAsset(assets []gitcodeReleaseAsset, goos, goarch string, preferAppImage bool) *gitcodeReleaseAsset {
+	var exts []string
+	switch goos {
+	case "windows":
+		exts = []string{".exe"}
+	case "darwin":
+		exts = []string{".dmg", ".pkg"}
+	default:
+		if preferAppImage {
+			exts = []string{".appimage", ".deb"}
+		} else {
+			exts = []string{".deb", ".appimage"}
+		}
+	}
+	archTokens := []string{strings.ToLower(goarch)}
+	if goarch == "arm64" {
+		archTokens = append(archTokens, "aarch64")
+	}
+	for _, ext := range exts {
+		for i := range assets {
+			asset := &assets[i]
+			name := strings.ToLower(strings.TrimSpace(asset.Name))
+			rawURL := strings.TrimSpace(asset.BrowserDownloadURL)
+			if !strings.HasPrefix(name, "adm-go-") || !strings.HasPrefix(rawURL, "https://") {
+				continue
+			}
+			if !strings.HasSuffix(name, ext) || !strings.Contains(name, "-"+goos+"-") {
+				continue
+			}
+			matchedArch := false
+			for _, token := range archTokens {
+				if token != "" && strings.Contains(name, token) {
+					matchedArch = true
+					break
+				}
+			}
+			if !matchedArch {
+				continue
+			}
+			return asset
+		}
+	}
+	return nil
 }
 
 func (u *UpdateService) CheckUpdate() (map[string]any, error) {
-	manifestURL := strings.TrimSpace(os.Getenv("ADM_GO_UPDATE_URL"))
-	if manifestURL == "" {
-		manifestURL = "https://adm.tuduoduo.top/update-adm-go.json"
+	endpoint := strings.TrimSpace(os.Getenv("ADM_GO_UPDATE_URL"))
+	if endpoint == "" {
+		endpoint = gitcodeReleasesAPI
 	}
+	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("检查更新失败: %w", err)
+	}
+	req.Header.Set("User-Agent", "ADM-Go-Updater/"+config.Version)
 	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Get(manifestURL)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("检查更新失败: %w", err)
 	}
@@ -204,50 +299,39 @@ func (u *UpdateService) CheckUpdate() (map[string]any, error) {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("检查更新失败: HTTP %d", resp.StatusCode)
 	}
-	var manifest updateManifest
-	if err := json.NewDecoder(resp.Body).Decode(&manifest); err != nil {
-		return nil, fmt.Errorf("解析更新清单失败: %w", err)
+	var releases []gitcodeRelease
+	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
+		return nil, fmt.Errorf("解析更新信息失败: %w", err)
+	}
+	version, release := selectGitCodeRelease(releases)
+	if release == nil {
+		return nil, fmt.Errorf("未找到可用的正式版本")
 	}
 	localLlama := u.llamacppLocalVersion()
 	result := map[string]any{
 		"has_update":              false,
 		"current_version":         config.Version,
-		"remote_version":          manifest.Version,
+		"remote_version":          version,
 		"download_url":            "",
 		"changelog_url":           "",
-		"llamacpp_needs_update":   manifest.LlamacppVersion != "" && compareVersion(manifest.LlamacppVersion, localLlama) > 0,
+		"llamacpp_needs_update":   localLlama == "未安装",
 		"llamacpp_local_version":  localLlama,
-		"llamacpp_remote_version": manifest.LlamacppVersion,
+		"llamacpp_remote_version": "",
 		"llamacpp_download_url":   "",
 		"vc_redist_installed":     platform.CheckVCRedist(),
-	}
-	var pu *platformUpdate
-	switch runtime.GOOS {
-	case "windows":
-		pu = manifest.Windows
-	case "darwin":
-		pu = manifest.Mac
-	default:
-		pu = manifest.Linux
 	}
 	if url, err := u.llamacppDownloadURL(); err == nil {
 		result["llamacpp_download_url"] = url
 	}
-	hasUpdate := false
-	if pu != nil && compareVersion(manifest.Version, config.Version) > 0 {
-		hasUpdate = strings.TrimSpace(os.Getenv("ADM_GO_UPDATE_URL")) != "" || isAdmGoArtifact(pu.AppURL)
+	if compareVersion(version, config.Version) > 0 {
+		asset := selectAdmGoAsset(release.Assets, runtime.GOOS, runtime.GOARCH, os.Getenv("APPIMAGE") != "")
+		if asset != nil {
+			result["has_update"] = true
+			result["download_url"] = asset.BrowserDownloadURL
+			result["changelog_url"] = gitcodeReleasePageURL(release.TagName)
+		}
 	}
-	if hasUpdate && pu != nil {
-		result["download_url"] = pu.AppURL
-		result["changelog_url"] = pu.Content
-	}
-	result["has_update"] = hasUpdate
 	return result, nil
-}
-
-func isAdmGoArtifact(raw string) bool {
-	lower := strings.ToLower(raw)
-	return strings.Contains(lower, "adm-go") || strings.Contains(lower, "admgo") || strings.Contains(lower, "adm_go")
 }
 
 func isSafeUpdateURL(raw string) bool {

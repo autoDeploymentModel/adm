@@ -3,6 +3,8 @@
 > **2026-12-26 后续变更（Wails 升级到 v3.2.0，已落地）**：Wails 运行时（`adm-go/go.mod`）、本机 `wails3` CLI 与 CI 的 `WAILS_VERSION`（根 `.github/workflows/build.yml`）由 v3.1.0 升到 v3.2.0，`SystemService.GetDesktopRuntimeVersion` 返回 `wails/v3.2.0`，`adm-go/README.md` 同步更新。原因：v3.2.0 修复页面拉取慢时大事件丢失（`run_complete` 等长事件）、退出时未同步销毁全部窗口、托盘更新图标后丢失 tooltip、单实例锁未在退出开头释放、窗口居中抢焦点等问题并包含安全修复。`wails3 generate bindings` 产物与 v3.1.0 逐字节一致；`DisableOverscroll` / `DisableBounce` 等变更选项本项目未使用，业务代码无需适配。本地开发需重装 CLI：`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0`。
 
 > **2026-12 后续变更（页面分工，已落地）**：Agent / 统计 / 技能管理 / 云端模型继续走 admAgent 服务端 API；首页 / 设置改为桌面端配置并保存到 `config.json`（`load_settings` / `save_settings`，字段 `launch_params` / `theme` / `language`，缺省 `ctx_size=128000`、`theme="vscode"`、`language="zh"`；未知旧字段保留），唯一例外是设置 → 网络代理仍走服务端 `PATCH /v1/settings` 的 `agent.proxy`。`SettingsService` 恢复 `LoadSettings` / `SaveSettings` 并保留本机 `SetDebugLogging`；工作目录、Agent 开关、模型、调试日志、技能映射等仍走 `/v1/settings*`。`main.go` 后台 `WarmDaemon` 保留，但仅当 `config.json` 仍含旧 Agent 字段时才 `POST /v1/settings/import`（`source:"adm-go"`，幂等）。前端共享 `src/settings.js`：`loadDesktopSettings` / `patchDesktopSettings` 走桌面 IPC，`loadSettings` / `patchSettings` 走服务端；启动顺序与错误横幅见 `doc/desktop/frontend-architecture.md`。
+>
+> **2026-12-26 后续变更（更新源切到 GitCode Releases，已落地）**：`check_update` 不再请求 `https://adm.tuduoduo.top/update-adm-go.json`，改拉 GitCode Releases API `https://api.gitcode.com/api/v5/repos/AutoDeployModel/adm/releases?per_page=20`（15s 超时），跳过 `prerelease`、按 tag 去 `v` 后的版本号取最高正式版；从同一 Release 资产中按 `adm-go-<ver>-<platform>-<arch>.<ext>` 选当前平台/架构（前缀严格 `adm-go-`，不会误选 `ADM_*` 安装包，Windows `.exe` / macOS `.dmg`、`.pkg` / Linux `.deb`，有 `APPIMAGE` 环境变量时优先 `.AppImage`）；`changelog_url` 指向 GitCode Release 页面。`ADM_GO_UPDATE_URL` 改为覆盖该 Releases API 地址。不再从清单读取 `llamacppVersion`：仅未安装 llama-server 时 `llamacpp_needs_update=true`，`llamacpp_remote_version` 为空字符串，已安装不做版本比较自动升级（走设置页「重新安装」）。与 Tauri 版 `check_update` 行为对齐。
 
 > 状态：**待审核**（v0.1，2026-12-06）
 > 目标仓库：`F:/trae/adm/adm-go`（已并入 `adm` 仓库，作为 `adm-go/` 子目录）
@@ -167,7 +169,7 @@ Agent 视图内部模块（全部需要行为对齐）：
 | 用途 | 地址 |
 | --- | --- |
 | 远程模型清单 | `https://adm.tuduoduo.top/model.json` |
-| 更新清单 | `https://adm.tuduoduo.top/update-adm-go.json`（ADM-Go 专用清单） |
+| 更新清单 | GitCode Releases API `https://api.gitcode.com/api/v5/repos/AutoDeployModel/adm/releases?per_page=20`（原 `update-adm-go.json` 已弃用） |
 | 技能商店 | `https://adm.tuduoduo.top/skills.json` |
 | llama.cpp macOS | `https://adm.tuduoduo.top/llamacpp/macos.tar.gz` |
 | llama.cpp Linux | `https://adm.tuduoduo.top/llamacpp/ubuntu-vulkan.tar.gz` |
@@ -464,7 +466,7 @@ adm-go/
 | `ILinkService` | 微信登录/桥接/跟随 | 附录 A `ilink::*` |
 | `SkillService` | 技能商店/安装/卸载/列表 | 附录 A `skills::*` |
 | `LogService` | 结构化日志、日志目录、清空、诊断 | `DebugLog*`、`OpenDesktopLogDir`、`OpenServerLogDir`、`ClearAllLogs`、`ExportDiagnostics` |
-| `UpdateService` | update.json、应用升级、llama.cpp 安装 | `CheckUpdate`、`DownloadAppUpdate`、`InstallAppUpdate`、`DownloadAndExtractLlamaCpp`、`ReinstallLlamaCpp` |
+| `UpdateService` | GitCode Releases 更新检查、应用升级、llama.cpp 安装 | `CheckUpdate`、`DownloadAppUpdate`、`InstallAppUpdate`、`DownloadAndExtractLlamaCpp`、`ReinstallLlamaCpp` |
 | `BridgeService` | 旧命令兼容门面 | `Invoke(command string, args map[string]any) (any, error)` |
 
 服务约定：
@@ -715,7 +717,7 @@ adm-go/
 
 **应用更新**
 
-- `check_update`：拉 `update.json`（15s 超时），比较版本；返回 `{has_update,current_version,remote_version,download_url,changelog_url,llamacpp_* ,vc_redist_installed}`；
+- `check_update`：拉 GitCode Releases API（`gitcodeReleasesAPI`，15s 超时，UA `ADM-Go-Updater/<version>`；`ADM_GO_UPDATE_URL` 可覆盖该地址），跳过 `prerelease`、按 `tag_name` 去前导 `v` 后用 `compareVersion` 取最高正式版；返回 `{has_update,current_version,remote_version,download_url,changelog_url,llamacpp_* ,vc_redist_installed}`。当前平台资产按 `adm-go-` 前缀 + `-<goos>-` + 架构（`amd64` / `arm64` / `aarch64`）+ 后缀选（Windows `.exe`、macOS `.dmg` / `.pkg`、Linux 默认 `.deb` 优先、`APPIMAGE` 非空时 `.AppImage` 优先），只接受 https；版本更高且找到资产才置 `has_update=true` 并填 `download_url`/`changelog_url`（`https://gitcode.com/AutoDeployModel/adm/releases/tag/<tag>`）。GitCode API 无需鉴权，只在启动 3s 与手动检查时请求，不轮询；
 - 启动 3s 后静默检查；`adm_skip_update_version` 逻辑保留在前端，Go 只提供数据；
 - 下载：`<数据根>/updates/ADM-Go-<version>-<filename>`，带版本号；下载前清理其它版本残留；断点续传；事件 `app-update-progress`；
 - 安装：
@@ -726,7 +728,7 @@ adm-go/
 
 **llama.cpp 安装/升级**
 
-- `check_update` 同时检查 `llamacppVersion`；
+- 不再有远程 `llamacppVersion`：`llamacpp_needs_update` 仅当 `llamacppLocalVersion()` 为 `未安装` 时为 true（首次安装仍自动弹下载），`llamacpp_remote_version` 返回空字符串；已安装不做版本比较自动升级，升级走设置页「重新安装」；
 - 下载地址按平台/硬件：macOS `macos.tar.gz`；Linux `ubuntu-vulkan.tar.gz`；Windows CUDA12 / Vulkan；
 - 事件 `llamacpp-download-progress {status: downloading/extracting/done, progress}`；
 - `reinstall_llamacpp`：先删 `llamacpp/` 再复用下载/解压；
@@ -766,22 +768,25 @@ adm-go/
 
 见 2.4；实现时事件名与 payload 字段由 `internal/service` 常量统一，禁止散落字符串。
 
-### 6.4 `update.json`
+### 6.4 GitCode Releases API（原 `update.json` 已弃用）
 
-沿用现有结构：
+`check_update` 直接解析 GitCode Releases 列表响应（数组，字段 `tag_name` / `prerelease` / `assets[{name,browser_download_url}]`）：
 
 ```json
-{
-  "version": "0.8.7",
-  "llamacppVersion": "bxxxx",
-  "admAgentVersion": "x.y.z",
-  "windows": { "appUrl": "...", "content": "https://..." },
-  "mac": { "appUrl": "...", "content": "..." },
-  "linux": { "appUrl": "...", "content": "..." }
-}
+[
+  {
+    "tag_name": "v0.9.2",
+    "prerelease": false,
+    "assets": [
+      {"name": "ADM_0.9.2_x64-setup.exe", "browser_download_url": "https://gitcode.com/AutoDeployModel/adm/releases/download/v0.9.2/ADM_0.9.2_x64-setup.exe"},
+      {"name": "adm-go-0.9.2-windows-amd64.exe", "browser_download_url": "https://gitcode.com/AutoDeployModel/adm/releases/download/v0.9.2/adm-go-0.9.2-windows-amd64.exe"}
+    ]
+  }
+]
 ```
 
-ADM-Go 建议使用独立清单（D4），但字段结构保持一致，便于复用 `check_update` 实现。
+- 发布版本号 = `tag_name` 去前导 `v`；跳过 `prerelease=true` 与非数字开头/含非法字符的 tag；同一 Release 混有 ADM 与 ADM-Go 资产，ADM-Go 只匹配 `adm-go-` 前缀；
+- 旧 `https://adm.tuduoduo.top/update-adm-go.json` 不再读取，`llamacppVersion` 字段随之取消；Tauri 版同样改走 GitCode Releases API（见 `doc/desktop/rust-backend.md`）。
 
 ### 6.5 日志
 
@@ -856,8 +861,8 @@ ADM-Go 建议使用独立清单（D4），但字段结构保持一致，便于�
 
 - 版本号唯一来源是根目录 `version.go` 的 `Version`：`common:build:frontend` 先跑 `scripts/sync-version.mjs` 写入 `build/config.yml` / `Info.plist` / `windows/info.json` / `nfpm.yaml`，本地与 CI 走同一条链路；并入 `adm` 仓库后 CI 由 `adm` 推送 `v*` tag 触发，Release tag 与 `src-tauri/tauri.conf.json` 对齐，ADM-Go 版本仍取 `version.go`（`create-release` 输出 `adm_go_version`）并用于资产命名 `adm-go-{version}-{platform}-{arch}`，不再校验 tag 与 `version.go` 一致；
 - ADM-Go 使用独立版本号（建议从 `0.1.0` 或与 ADM 对齐的 `0.8.7-go.1`，见 D6）；
-- 独立更新清单 `update-adm-go.json`（D4），避免把 Tauri 版安装包当成 ADM-Go 升级包；
-- 未配置独立清单前，`check_update` 应返回“当前通道未启用”，不得回退到 ADM 的 `update.json`。
+- 更新通道（D4 后续调整）：ADM 与 ADM-Go 共用 GitCode 同一个 Release，按资产名分流——ADM 命中 `ADM_*`，ADM-Go 只命中 `adm-go-*`，避免把 Tauri 版安装包当成 ADM-Go 升级包；
+- 不再读取 `update-adm-go.json`；找不到当前平台 `adm-go-*` 资产时 `check_update` 不提示更新（不得回退到 `ADM_*`）。
 
 ---
 
@@ -983,7 +988,7 @@ ADM-Go 建议使用独立清单（D4），但字段结构保持一致，便于�
 | R5 | macOS 文件剪贴板需 cgo/ObjC | 中/中 | 最小 cgo 文件；M0 先验证；失败则改用纯 syscall/AppleScript 兜底 |
 | R6 | sidecar 在安装包中的路径不一致 | 中/高 | 运行时多候选解析；三平台安装包冒烟；CI 检查产物 |
 | R7 | Linux 托盘不可用导致无法退出 | 中/高 | 托盘失败降级为“关闭即退出”；启动日志记录 |
-| R8 | 更新通道指向错误产品 | 中/高 | 独立 `update-adm-go.json`；未配置时禁用升级 |
+| R8 | 更新通道指向错误产品 | 中/高 | GitCode Release 内按资产名前缀分流（`ADM_*` / `adm-go-*`）；选不到 `adm-go-*` 时不提示更新 |
 | R9 | 与 ADM 同时运行导致端口/数据竞争 | 低/中 | 独立单实例 ID；文档提示不要同时运行；数据锁沿用 |
 | R10 | 微信 Go SDK 与 Rust crate 行为差异 | 中/中 | 固定 SDK 版本；针对 -14/24h/context_token/重连写适配测试 |
 | R11 | 大事件/事件顺序导致 run_complete 丢失 | 低/高 | 保留前端 15s 兜底；20 万字符截断；Wails v3 有界存储 |
@@ -1000,7 +1005,7 @@ ADM-Go 建议使用独立清单（D4），但字段结构保持一致，便于�
 | D1 | Wails 基线版本 | 锁定 v3.1.x 的精确 tag（M0 验证后定），不用 nightly | v3.0.0（更保守） |
 | D2 | 前端策略 | 镜像 `../src` + 注入 shim（零改动） | 复制后 patch `index.html`；重写视图 |
 | D3 | 数据目录 | Windows 默认 exe 目录（与 Tauri 规则一致），只有安装到同一目录才天然共享；用 `ADM_GO_DATA_DIR` 指向 ADM 数据目录（如 `%LOCALAPPDATA%\ADM`）实现共享，或指向独立目录隔离 | 完全独立数据根 |
-| D4 | 更新通道 | 独立 `adm-go-update.json` + 独立安装包；未配置前禁用升级 | 复用 ADM `update.json`（不推荐，会装错产品） |
+| D4 | 更新通道 | GitCode Release 同 Release 按资产名前缀分流（`ADM_*` / `adm-go-*`）+ 独立安装包；2026-12-26 调整 | 独立清单 `update-adm-go.json`（已弃用，会装错产品） |
 | D5 | Linux 基线 | GTK4 + WebKitGTK 6.0（Wails v3 默认） | 强制 GTK3 构建 |
 | D6 | 产品版本 | 独立版本线（建议 `0.1.0` 起），窗口标题仍为 `ADM` | 与 ADM 同版本号（`0.8.7`） |
 | D7 | 微信实现 | 官方 Go SDK `corespeed-io/wechatbot/golang` | Rust helper sidecar；自研协议 |
@@ -1025,7 +1030,7 @@ ADM-Go 建议使用独立清单（D4），但字段结构保持一致，便于�
 | `get_llamacpp_version` | `SystemService.GetLlamaCppVersion` | `llama-server --version` |
 | `check_vc_redist` | `SystemService.CheckVCRedist` | Windows DLL 实检 |
 | `check_llamacpp_runtime` | `SystemService.CheckLlamaCppRuntime` | Linux Vulkan 提示 |
-| `check_update` | `UpdateService.CheckUpdate` | update.json + llama.cpp 版本 |
+| `check_update` | `UpdateService.CheckUpdate` | GitCode Releases API + 当前平台资产选择（llama.cpp 仅判断未安装） |
 | `download_and_extract_llamacpp` | `UpdateService.DownloadAndExtractLlamaCpp` | 下载/解压/进度 |
 | `reinstall_llamacpp` | `UpdateService.ReinstallLlamaCpp` | 删目录再安装 |
 | `download_app_update` | `UpdateService.DownloadAppUpdate` | 断点续传 + 进度 |
@@ -1237,7 +1242,7 @@ ADM-Go 建议使用独立清单（D4），但字段结构保持一致，便于�
 - **模型崩溃自动重启**
   - `ModelService` 保存最近一次启动参数；进程在就绪窗口后崩溃时，按 10 分钟节流自动重启一次；先发 `model-crashed {auto_restart:true}`，重启失败发 `model-error`；应用退出或处于就绪探测窗口内不自动重启。
 - **应用自升级**
-  - `check_update` 默认读取 `https://adm.tuduoduo.top/update-adm-go.json`，保留原有 ADM-Go 产物校验；可用 `ADM_GO_UPDATE_URL` 覆盖清单地址。
+  - `check_update` 改读 GitCode Releases API（`ADM_GO_UPDATE_URL` 覆盖该地址），按 `adm-go-*` 资产选择当前平台/架构；不再读取 `update-adm-go.json`。
   - `download_app_update` 支持 HTTPS/本机地址、扩展名白名单、下载进度 `app-update-progress`、`.part` 临时文件与完整性校验；`install_app_update` 在 Windows/macOS/Linux 拉起安装包，deb 走 `pkexec --disable-internal-agent env DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades --no-install-recommends <deb>`（输出写 `<包名>.install.log`，等退出码，失败返回 `sudo apt install` 指引与日志尾段，成功后退出应用），详见 5.11。
 - 打包：Windows NSIS 安装包 `bin/ADM-Go-amd64-installer.exe` 构建成功，已通过 `ARG_WAILS_ADMAGENT_BINARY` 打入 `admAgent.exe`。
 - 测试：`go test ./internal/... . -count=1` 全绿（config/agent/service/main 单测）。
@@ -1247,7 +1252,7 @@ ADM-Go 建议使用独立清单（D4），但字段结构保持一致，便于�
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
 | 微信 iLink | 基本完成 | 已接入官方 Go SDK `corespeed-io/wechatbot/golang v0.4.0`；登录/二维码/配对码/桥接/跟随/解绑已实现，CDP 实测 `waiting_scan` 状态与二维码返回；真实扫码后的消息回投待人工验收 |
-| 应用自升级 | 已完成 | 默认清单为 `update-adm-go.json`，保留 ADM-Go 产物校验并支持 `ADM_GO_UPDATE_URL` 覆盖；下载/进度/安装链路已实现，真实发布包待冒烟 |
+| 应用自升级 | 已完成 | 更新源已切到 GitCode Releases API（按 `adm-go-*` 资产选择，支持 `ADM_GO_UPDATE_URL` 覆盖）；下载/进度/安装链路已实现，真实发布包待冒烟 |
 | 诊断导出 | 占位 | 待接 `admAgent diagnose` |
 | LSP 修复命令 | 占位 | 主路径已由服务端 `/v1/lsp/fix` 承担，旧命令仅保留兼容 |
 | 模型崩溃自动重启 | 已完成 | 已实现 10 分钟节流自动拉起；重启前 `model-crashed.auto_restart=true`，失败回 `model-error` |
@@ -1305,7 +1310,7 @@ ADM_GO_DEBUG=1 ./bin/ADM-Go.exe
 ## 审核问题（确认结果）
 
 1. **D3 数据目录：已确认，可以共享**。Windows 默认 exe 目录（与 Tauri 规则一致），macOS/Linux 使用 ADM 同款用户数据目录；可用 `ADM_GO_DATA_DIR` 指向 ADM 数据根共享，或指向独立目录隔离。
-2. **D4 更新通道：已确认**。清单为 `https://adm.tuduoduo.top/update-adm-go.json`，可用 `ADM_GO_UPDATE_URL` 覆盖。
+2. **D4 更新通道：已确认，2026-12-26 调整为 GitCode Releases**（原 `https://adm.tuduoduo.top/update-adm-go.json` 已弃用）；`ADM_GO_UPDATE_URL` 改为覆盖 GitCode Releases API 地址。
 3. **D6 版本号：按 `0.1.0` 独立版本线执行**，待最终确认是否与 ADM 对齐。
 4. **D8 文案：已确认改为 Wails 版本**。运行时由兼容层替换设置页“Tauri 版本”文案，命令名仍保留 `get_tauri_version`。
 5. **前端策略：已确认**。使用“镜像 `../src` + `tauri-compat.js` shim”，不重写页面。

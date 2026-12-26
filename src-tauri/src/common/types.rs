@@ -144,22 +144,21 @@ pub struct WorkDirEntry {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
-pub struct PlatformUpdate {
-    #[serde(rename = "appUrl")]
-    pub app_url: String,
-    pub content: String,
+pub struct GitCodeReleaseAsset {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub browser_download_url: String,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
-pub struct UpdateInfo {
-    pub version: String,
-    #[serde(rename = "llamacppVersion")]
-    pub llamacpp_version: Option<String>,
-    pub windows: Option<PlatformUpdate>,
-    #[serde(rename = "mac")]
-    pub mac_os: Option<PlatformUpdate>,
-
-    pub linux: Option<PlatformUpdate>,
+pub struct GitCodeRelease {
+    #[serde(default)]
+    pub tag_name: String,
+    #[serde(default)]
+    pub prerelease: bool,
+    #[serde(default)]
+    pub assets: Vec<GitCodeReleaseAsset>,
 }
 
 #[derive(Serialize, Clone)]

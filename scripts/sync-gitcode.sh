@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
+
+# GITCODE_TOKEN=*****  pnpm gitcode:sync    必须设置 GITCODE_TOKEN
 set -euo pipefail
 
 GITHUB_API="${GITHUB_API:-https://api.github.com}"
-GITEE_API="${GITEE_API:-https://gitee.com/api/v5}"
+GITCODE_API="${GITCODE_API:-https://api.gitcode.com/api/v5}"
 GITHUB_REPO="${GITHUB_REPO:-autoDeploymentModel/adm}"
-GITEE_REPO="${GITEE_REPO:-autoDeployModel/adm}"
-GITEE_MAX_ASSET_MB="${GITEE_MAX_ASSET_MB:-100}"
-GITEE_TOKEN="${GITEE_TOKEN:-}"
+GITCODE_REPO="${GITCODE_REPO:-AutoDeployModel/adm}"
+GITCODE_MAX_ASSET_MB="${GITCODE_MAX_ASSET_MB:-0}"
+GITCODE_TOKEN="${GITCODE_TOKEN:-}"
 GITHUB_TOKEN="${GITHUB_TOKEN:-}"
 GITHUB_GIT_URL="${GITHUB_GIT_URL:-}"
-GITEE_GIT_URL="${GITEE_GIT_URL:-}"
+GITCODE_GIT_URL="${GITCODE_GIT_URL:-}"
 REPO_ROOT="$(pwd)"
 TMP_DIR=""
 
@@ -24,32 +26,32 @@ cleanup() {
 trap cleanup EXIT
 
 info() {
-  printf '[sync-gitee] %s\n' "$*"
+  printf '[sync-gitcode] %s\n' "$*"
 }
 
 die() {
-  printf '[sync-gitee] 错误: %s\n' "$*" >&2
+  printf '[sync-gitcode] 错误: %s\n' "$*" >&2
   exit 1
 }
 
 usage() {
   cat <<'USAGE'
-用法: scripts/sync-gitee.sh [版本或标签]
+用法: scripts/sync-gitcode.sh [版本或标签]
 
 不带参数时同步 GitHub 仓库最新已发布的 Release；传入 v0.9.1 或 0.9.1 时同步对应版本。
-脚本会：把对应 tag 推到 Gitee 远程、在 Gitee 创建或更新同名 Release（正文原样同步）、
-逐个下载 GitHub Release 资产并通过 Gitee API 上传为发行版附件。
+脚本会：把对应 tag 推到 GitCode 远程、在 GitCode 创建或更新同名 Release（正文原样同步）、
+逐个下载 GitHub Release 资产并经 GitCode 附件上传地址写入发行版附件。
 
 环境变量:
-  GITEE_TOKEN         必填，Gitee 私人令牌（设置 -> 安全设置 -> 私人令牌，勾选 projects 权限）
-  GITHUB_TOKEN        可选，GitHub 令牌（避免 API 限流，访问私有仓库时必填）
-  GITHUB_REPO         默认 autoDeploymentModel/adm，格式 owner/repo
-  GITEE_REPO          默认 autoDeployModel/adm，格式 owner/repo
-  GITEE_MAX_ASSET_MB  默认 100（Gitee 免费仓库单附件上限），0 表示不限制；超限附件跳过并在结尾列出
-  GITEE_GIT_URL       推送 tag 的 Gitee 地址，默认取当前仓库 gitee.com 远程，否则 git@gitee.com:<GITEE_REPO>.git
-  GITHUB_GIT_URL      拉取 tag 的 GitHub 地址，默认取当前仓库 github.com 远程，否则 https://github.com/<GITHUB_REPO>.git
-  GITEE_API           默认 https://gitee.com/api/v5
-  GITHUB_API          默认 https://api.github.com
+  GITCODE_TOKEN         必填，GitCode 个人访问令牌（https://gitcode.com/setting/token-classic）
+  GITHUB_TOKEN          可选，GitHub 令牌（避免 API 限流，访问私有仓库时必填）
+  GITHUB_REPO           默认 autoDeploymentModel/adm，格式 owner/repo
+  GITCODE_REPO          默认 AutoDeployModel/adm，格式 owner/repo
+  GITCODE_MAX_ASSET_MB  默认 0（不限制），超过该大小的附件跳过并在结尾列出
+  GITCODE_GIT_URL       推送 tag 的 GitCode 地址，默认取当前仓库 gitcode.com 远程，否则 git@gitcode.com:<GITCODE_REPO>.git
+  GITHUB_GIT_URL        拉取 tag 的 GitHub 地址，默认取当前仓库 github.com 远程，否则 https://github.com/<GITHUB_REPO>.git
+  GITCODE_API           默认 https://api.gitcode.com/api/v5
+  GITHUB_API            默认 https://api.github.com
 USAGE
 }
 
@@ -75,8 +77,8 @@ api_error_text() {
     const fs = require("fs");
     try {
       const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-      const text = data && (data.message || data.error || data.error_description)
-        ? (data.message || data.error || data.error_description)
+      const text = data && (data.error_message || data.message || data.error || data.error_description)
+        ? (data.error_message || data.message || data.error || data.error_description)
         : JSON.stringify(data);
       process.stdout.write(String(text).slice(0, 300));
     } catch (err) {
@@ -98,24 +100,37 @@ github_get() {
     curl -sS -L -o "$out_file" -w '%{http_code}' \
       -H "Accept: application/vnd.github+json" \
       -H "X-GitHub-Api-Version: 2022-11-28" \
-      -H "User-Agent: adm-sync-gitee" \
+      -H "User-Agent: adm-sync-gitcode" \
       -H "Authorization: Bearer $GITHUB_TOKEN" \
       "$GITHUB_API$api_path" || true
   else
     curl -sS -L -o "$out_file" -w '%{http_code}' \
       -H "Accept: application/vnd.github+json" \
       -H "X-GitHub-Api-Version: 2022-11-28" \
-      -H "User-Agent: adm-sync-gitee" \
+      -H "User-Agent: adm-sync-gitcode" \
       "$GITHUB_API$api_path" || true
   fi
 }
 
-gitee_get() {
+gitcode_get() {
   local api_path="$1"
   local out_file="$2"
-  curl -sS -G -o "$out_file" -w '%{http_code}' \
-    --data-urlencode "access_token=$GITEE_TOKEN" \
-    "$GITEE_API$api_path" || true
+  shift 2
+  local data_args=()
+  local item
+  for item in "$@"; do
+    data_args+=(--data-urlencode "$item")
+  done
+  if [ "${#data_args[@]}" -gt 0 ]; then
+    curl -sS -G -o "$out_file" -w '%{http_code}' \
+      --data-urlencode "access_token=$GITCODE_TOKEN" \
+      "${data_args[@]}" \
+      "$GITCODE_API$api_path" || true
+  else
+    curl -sS -G -o "$out_file" -w '%{http_code}' \
+      --data-urlencode "access_token=$GITCODE_TOKEN" \
+      "$GITCODE_API$api_path" || true
+  fi
 }
 
 find_remote_url() {
@@ -140,6 +155,29 @@ resolve_tag_commit() {
   printf '%s' "$sha"
 }
 
+release_payload() {
+  local mode="$1"
+  local out_file="$2"
+  node -e '
+    const fs = require("fs");
+    const read = (path) => fs.readFileSync(path, "utf8");
+    const payload = {
+      name: read(process.argv[2]),
+      body: read(process.argv[3]),
+      release_status: read(process.argv[4]),
+    };
+    if (process.argv[1] === "create") {
+      payload.tag_name = read(process.argv[5]);
+      payload.target_commitish = read(process.argv[6]);
+    }
+    fs.writeFileSync(process.argv[7], JSON.stringify(payload));
+  ' "$mode" release_name.txt release_body.txt release_status.txt tag_name.txt commit_sha.txt "$out_file"
+}
+
+if [ "${1:-}" = "--" ]; then
+  shift
+fi
+
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   usage
   exit 0
@@ -151,10 +189,10 @@ for cmd in git curl node; do
   command -v "$cmd" >/dev/null 2>&1 || die "缺少依赖命令: $cmd"
 done
 
-[ -n "$GITEE_TOKEN" ] || die "请设置环境变量 GITEE_TOKEN（Gitee 私人令牌，勾选 projects 权限）"
+[ -n "$GITCODE_TOKEN" ] || die "请设置环境变量 GITCODE_TOKEN（GitCode 个人访问令牌）"
 
-case "$GITEE_MAX_ASSET_MB" in
-  ''|*[!0-9]*) die "GITEE_MAX_ASSET_MB 必须是整数（0 表示不限制）" ;;
+case "$GITCODE_MAX_ASSET_MB" in
+  ''|*[!0-9]*) die "GITCODE_MAX_ASSET_MB 必须是整数（0 表示不限制）" ;;
 esac
 
 git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "请在 git 仓库内运行本脚本"
@@ -165,25 +203,25 @@ fi
 if [ -z "$GITHUB_GIT_URL" ]; then
   GITHUB_GIT_URL="https://github.com/$GITHUB_REPO.git"
 fi
-if [ -z "$GITEE_GIT_URL" ]; then
-  GITEE_GIT_URL="$(find_remote_url 'gitee\.com')"
+if [ -z "$GITCODE_GIT_URL" ]; then
+  GITCODE_GIT_URL="$(find_remote_url 'gitcode\.com')"
 fi
-if [ -z "$GITEE_GIT_URL" ]; then
-  GITEE_GIT_URL="git@gitee.com:$GITEE_REPO.git"
+if [ -z "$GITCODE_GIT_URL" ]; then
+  GITCODE_GIT_URL="git@gitcode.com:$GITCODE_REPO.git"
 fi
 
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/adm-sync-gitee.XXXXXX")"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/adm-sync-gitcode.XXXXXX")"
 cd "$TMP_DIR"
 
-info "校验 Gitee 仓库与令牌：$GITEE_REPO"
-code=$(gitee_get "/repos/$GITEE_REPO" preflight.json)
+info "校验 GitCode 仓库与令牌：$GITCODE_REPO"
+code=$(gitcode_get "/repos/$GITCODE_REPO" preflight.json)
 if [ "$code" = "401" ] || [ "$code" = "403" ]; then
-  die "GITEE_TOKEN 无效或无权限（HTTP $code）：$(api_error_text preflight.json)"
+  die "GITCODE_TOKEN 无效或无权限（HTTP $code）：$(api_error_text preflight.json)"
 fi
 if [ "$code" = "404" ]; then
-  die "Gitee 仓库不存在或无权访问：$GITEE_REPO"
+  die "GitCode 仓库不存在或无权访问：$GITCODE_REPO"
 fi
-[ "$code" = "200" ] || die "访问 Gitee 仓库失败（HTTP $code）：$(api_error_text preflight.json)"
+[ "$code" = "200" ] || die "访问 GitCode 仓库失败（HTTP $code）：$(api_error_text preflight.json)"
 
 TARGET="${1:-}"
 if [ -n "$TARGET" ]; then
@@ -264,81 +302,73 @@ fi
 LOCAL_TAG_COMMIT=$(git -C "$REPO_ROOT" rev-parse "refs/tags/$TAG^{commit}")
 [ "$LOCAL_TAG_COMMIT" = "$COMMIT_SHA" ] || die "本地 tag $TAG 指向 $LOCAL_TAG_COMMIT，与 GitHub 上的 $COMMIT_SHA 不一致"
 LOCAL_TAG_OBJECT=$(git -C "$REPO_ROOT" rev-parse "refs/tags/$TAG")
-if ! REMOTE_TAG_OBJECT=$(git -C "$REPO_ROOT" ls-remote "$GITEE_GIT_URL" "refs/tags/$TAG" 2>/dev/null | awk 'NR == 1 { print $1 }'); then
-  die "无法访问 Gitee 仓库：$GITEE_GIT_URL"
+if ! REMOTE_TAG_OBJECT=$(git -C "$REPO_ROOT" ls-remote "$GITCODE_GIT_URL" "refs/tags/$TAG" 2>/dev/null | awk 'NR == 1 { print $1 }'); then
+  die "无法访问 GitCode 仓库：$GITCODE_GIT_URL"
 fi
 if [ -n "$REMOTE_TAG_OBJECT" ]; then
   if [ "$REMOTE_TAG_OBJECT" = "$LOCAL_TAG_OBJECT" ]; then
-    info "Gitee 已存在 tag $TAG，跳过推送"
+    info "GitCode 已存在 tag $TAG，跳过推送"
   else
-    die "Gitee 已存在指向其他提交的 tag $TAG，脚本不会强制覆盖，请先手动处理"
+    die "GitCode 已存在指向其他提交的 tag $TAG，脚本不会强制覆盖，请先手动处理"
   fi
 else
-  info "推送 tag $TAG 到 Gitee"
-  if ! push_output=$(git -C "$REPO_ROOT" push "$GITEE_GIT_URL" "refs/tags/$TAG:refs/tags/$TAG" 2>&1); then
-    die "推送 tag $TAG 到 Gitee 失败：$push_output"
+  info "推送 tag $TAG 到 GitCode"
+  if ! push_output=$(git -C "$REPO_ROOT" push "$GITCODE_GIT_URL" "refs/tags/$TAG:refs/tags/$TAG" 2>&1); then
+    die "推送 tag $TAG 到 GitCode 失败：$push_output"
   fi
 fi
 
 printf '%s' "$TAG" > tag_name.txt
 printf '%s' "$RELEASE_NAME" > release_name.txt
 printf '%s' "$RELEASE_BODY" > release_body.txt
-BODY_FORM_FIELD="body@release_body.txt"
-if [ -z "$RELEASE_BODY" ]; then
-  BODY_FORM_FIELD="body="
-fi
-
-info "查询 Gitee Release：$TAG"
-code=$(gitee_get "/repos/$GITEE_REPO/releases/tags/$(urlencode "$TAG")" gitee_release.json)
-RELEASE_ID=""
-if [ "$code" = "200" ]; then
-  RELEASE_ID=$(jget gitee_release.json id || true)
-fi
-if [ -n "$RELEASE_ID" ]; then
-  info "更新 Gitee Release（id=$RELEASE_ID）"
-  code=$(curl -sS -X PATCH -o gitee_release.json -w '%{http_code}' \
-    --data-urlencode "access_token=$GITEE_TOKEN" \
-    --data-urlencode "tag_name@tag_name.txt" \
-    --data-urlencode "name@release_name.txt" \
-    --data-urlencode "$BODY_FORM_FIELD" \
-    --data-urlencode "prerelease=$PRERELEASE" \
-    "$GITEE_API/repos/$GITEE_REPO/releases/$RELEASE_ID" || true)
-  [ "$code" = "200" ] || die "更新 Gitee Release 失败（HTTP $code）：$(api_error_text gitee_release.json)"
+printf '%s' "$COMMIT_SHA" > commit_sha.txt
+if [ "$PRERELEASE" = "true" ]; then
+  RELEASE_STATUS="pre"
 else
-  if [ "$code" != "200" ] && [ "$code" != "404" ]; then
-    die "查询 Gitee Release 失败（HTTP $code）：$(api_error_text gitee_release.json)"
-  fi
-  info "创建 Gitee Release：$TAG"
-  code=$(curl -sS -X POST -o gitee_release.json -w '%{http_code}' \
-    --data-urlencode "access_token=$GITEE_TOKEN" \
-    --data-urlencode "tag_name@tag_name.txt" \
-    --data-urlencode "name@release_name.txt" \
-    --data-urlencode "$BODY_FORM_FIELD" \
-    --data-urlencode "prerelease=$PRERELEASE" \
-    --data-urlencode "target_commitish=$COMMIT_SHA" \
-    "$GITEE_API/repos/$GITEE_REPO/releases" || true)
-  [ "$code" = "201" ] || die "创建 Gitee Release 失败（HTTP $code）：$(api_error_text gitee_release.json)"
-  RELEASE_ID=$(jget gitee_release.json id || true)
+  RELEASE_STATUS="latest"
 fi
-[[ "$RELEASE_ID" =~ ^[0-9]+$ ]] || die "Gitee Release 响应缺少有效 id"
+printf '%s' "$RELEASE_STATUS" > release_status.txt
 
-page=1
-: > attaches.tsv
-while :; do
-  code=$(gitee_get "/repos/$GITEE_REPO/releases/$RELEASE_ID/attach_files?per_page=100&page=$page&direction=desc" att_files_page.json)
-  [ "$code" = "200" ] || die "获取 Gitee Release 附件列表失败（HTTP $code）：$(api_error_text att_files_page.json)"
-  page_count=$(node -e '
-    const fs = require("fs");
-    const list = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-    const rows = (Array.isArray(list) ? list : []).map((file) => [file.id, String(file.name).replace(/[\t\r\n]/g, " "), file.size].join("\t"));
-    if (rows.length) fs.appendFileSync(process.argv[2], rows.join("\n") + "\n");
-    process.stdout.write(String(rows.length));
-  ' att_files_page.json attaches.tsv)
-  if [ "$page_count" -lt 100 ]; then
-    break
+info "查询 GitCode Release：$TAG"
+code=$(gitcode_get "/repos/$GITCODE_REPO/releases/tags/$(urlencode "$TAG")" gitcode_release.json)
+if [ "$code" = "200" ]; then
+  info "更新 GitCode Release：$TAG"
+  release_payload update update_release.json
+  code=$(curl -sS -X PATCH -o gitcode_release.json -w '%{http_code}' \
+    -H "Content-Type: application/json" \
+    --data-binary @update_release.json \
+    "$GITCODE_API/repos/$GITCODE_REPO/releases/$(urlencode "$TAG")?access_token=$(urlencode "$GITCODE_TOKEN")" || true)
+  [ "$code" = "200" ] || die "更新 GitCode Release 失败（HTTP $code）：$(api_error_text gitcode_release.json)"
+else
+  if [ "$code" != "404" ]; then
+    die "查询 GitCode Release 失败（HTTP $code）：$(api_error_text gitcode_release.json)"
   fi
-  page=$((page + 1))
-done
+  info "创建 GitCode Release：$TAG"
+  release_payload create create_release.json
+  code=$(curl -sS -X POST -o gitcode_release.json -w '%{http_code}' \
+    -H "Content-Type: application/json" \
+    --data-binary @create_release.json \
+    "$GITCODE_API/repos/$GITCODE_REPO/releases?access_token=$(urlencode "$GITCODE_TOKEN")" || true)
+  case "$code" in
+    200|201) ;;
+    *) die "创建 GitCode Release 失败（HTTP $code）：$(api_error_text gitcode_release.json)" ;;
+  esac
+fi
+
+code=$(gitcode_get "/repos/$GITCODE_REPO/releases/tags/$(urlencode "$TAG")" gitcode_release.json)
+[ "$code" = "200" ] || die "读取 GitCode Release 失败（HTTP $code）：$(api_error_text gitcode_release.json)"
+RESPONSE_TAG=$(jget gitcode_release.json tag_name || true)
+[ "$RESPONSE_TAG" = "$TAG" ] || die "GitCode Release 响应的 tag_name 异常：${RESPONSE_TAG:-空}"
+
+: > attaches.tsv
+node -e '
+  const fs = require("fs");
+  const release = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  const rows = (release.assets || [])
+    .filter((asset) => asset.type === "attach")
+    .map((asset) => [asset.id, String(asset.name).replace(/[\t\r\n]/g, " "), asset.size].join("\t"));
+  if (rows.length) process.stdout.write(rows.join("\n") + "\n");
+' gitcode_release.json > attaches.tsv
 
 node -e '
   const fs = require("fs");
@@ -359,13 +389,13 @@ while IFS="$(printf '\t')" read -r name size api_url browser_url; do
   [ -n "$name" ] || continue
   index=$((index + 1))
   size_mb=$(awk -v s="$size" 'BEGIN { printf "%.1f", s / 1048576 }')
-  if [ "$GITEE_MAX_ASSET_MB" -gt 0 ]; then
+  if [ "$GITCODE_MAX_ASSET_MB" -gt 0 ]; then
     case "$size" in
       ''|*[!0-9]*) ;;
       *)
-        max_bytes=$((GITEE_MAX_ASSET_MB * 1024 * 1024))
+        max_bytes=$((GITCODE_MAX_ASSET_MB * 1024 * 1024))
         if [ "$size" -gt "$max_bytes" ]; then
-          info "跳过 $name（${size_mb}MB 超过 GITEE_MAX_ASSET_MB=${GITEE_MAX_ASSET_MB}）"
+          info "跳过 $name（${size_mb}MB 超过 GITCODE_MAX_ASSET_MB=${GITCODE_MAX_ASSET_MB}）"
           skipped=$((skipped + 1))
           if [ -z "$skipped_names" ]; then
             skipped_names="$name"
@@ -388,7 +418,7 @@ while IFS="$(printf '\t')" read -r name size api_url browser_url; do
     fi
     info "删除大小不一致的旧附件：$name"
     code=$(curl -sS -X DELETE -o delete_attach.json -w '%{http_code}' \
-      "$GITEE_API/repos/$GITEE_REPO/releases/$RELEASE_ID/attach_files/$existing_id?access_token=$(urlencode "$GITEE_TOKEN")" || true)
+      "$GITCODE_API/repos/$GITCODE_REPO/releases/$(urlencode "$TAG")/attach_files/$existing_id?access_token=$(urlencode "$GITCODE_TOKEN")" || true)
     [ "$code" = "204" ] || die "删除旧附件 $name 失败（HTTP $code）：$(api_error_text delete_attach.json)"
   fi
   local_name="asset_${index}.bin"
@@ -414,29 +444,79 @@ while IFS="$(printf '\t')" read -r name size api_url browser_url; do
     rm -f "$local_name"
     continue
   fi
-  info "上传到 Gitee：$name"
+  info "上传到 GitCode：$name"
+  printf '%s' "$name" > upload_file_name.txt
+  code=$(gitcode_get "/repos/$GITCODE_REPO/releases/$(urlencode "$TAG")/upload_url" upload_url.json "file_name@upload_file_name.txt")
+  if [ "$code" != "200" ]; then
+    info "获取上传地址失败（HTTP $code）：$name - $(api_error_text upload_url.json)"
+    failed=$((failed + 1))
+    rm -f "$local_name"
+    continue
+  fi
+  : > upload_url.txt
+  : > upload_headers.cfg
   node -e '
     const fs = require("fs");
-    const escaped = process.argv[2].replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
-    fs.writeFileSync(process.argv[1], "form = \"file=@" + process.argv[3] + ";filename=" + escaped + ";type=application/octet-stream\"\n");
-  ' upload.cfg "$name" "$local_name"
-  code=$(curl -sS -K upload.cfg -o upload_attach.json -w '%{http_code}' \
-    -F "access_token=$GITEE_TOKEN" \
-    "$GITEE_API/repos/$GITEE_REPO/releases/$RELEASE_ID/attach_files" || true)
+    const info = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    const url = String(info.url || "");
+    if (!url) process.exit(0);
+    fs.writeFileSync(process.argv[2], url);
+    const escape = (value) => String(value).replace(/\\/g, "\\\\").replace(/"/g, "\\\"").replace(/[\r\n]/g, "");
+    const lines = Object.entries(info.headers || {}).map(([key, value]) => "header = \"" + escape(key) + ": " + escape(value) + "\"");
+    fs.writeFileSync(process.argv[3], lines.join("\n") + (lines.length ? "\n" : ""));
+  ' upload_url.json upload_url.txt upload_headers.cfg
+  upload_url=$(cat upload_url.txt)
+  if [ -z "$upload_url" ]; then
+    info "上传地址响应缺少 url：$name - $(api_error_text upload_url.json)"
+    failed=$((failed + 1))
+    rm -f "$local_name"
+    continue
+  fi
+  code=$(curl -sS -X PUT -H "Expect:" -K upload_headers.cfg -T "$local_name" -o upload_response.txt -w '%{http_code}' "$upload_url" || true)
   rm -f "$local_name"
-  if [ "$code" = "201" ]; then
+  case "$code" in
+    200|201|204) ;;
+    *)
+      info "上传失败（HTTP $code）：$name - $(api_error_text upload_response.txt)"
+      failed=$((failed + 1))
+      continue
+      ;;
+  esac
+  printf '%s' "$name" > verify_name.txt
+  printf '%s' "$size" > verify_size.txt
+  verified=0
+  attempt=0
+  while [ "$attempt" -lt 10 ]; do
+    code=$(gitcode_get "/repos/$GITCODE_REPO/releases/tags/$(urlencode "$TAG")" verify_release.json)
+    if [ "$code" = "200" ] && node -e '
+      const fs = require("fs");
+      const release = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      const name = fs.readFileSync(process.argv[2], "utf8");
+      const size = fs.readFileSync(process.argv[3], "utf8");
+      const hit = (release.assets || []).some((asset) =>
+        asset.type === "attach" && asset.name === name && String(asset.size) === size
+      );
+      process.exit(hit ? 0 : 1);
+    ' verify_release.json verify_name.txt verify_size.txt; then
+      verified=1
+      break
+    fi
+    attempt=$((attempt + 1))
+    sleep 1
+  done
+  if [ "$verified" = "1" ]; then
     uploaded=$((uploaded + 1))
     info "上传成功：$name"
   else
-    info "上传失败（HTTP $code）：$name - $(api_error_text upload_attach.json)"
+    info "上传后未在 Release 附件中确认：$name"
     failed=$((failed + 1))
   fi
 done < assets.tsv
 
-info "同步完成：tag=$TAG，Gitee Release id=$RELEASE_ID"
-info "Gitee Releases 页面：https://gitee.com/$GITEE_REPO/releases"
+info "同步完成：tag=$TAG"
+info "GitCode Releases 页面：https://gitcode.com/$GITCODE_REPO/releases"
 info "附件结果：新上传 $uploaded，已存在跳过 $kept，超限跳过 $skipped，失败 $failed"
 if [ "$skipped" -gt 0 ]; then
-  info "因超过 ${GITEE_MAX_ASSET_MB}MB 未上传：$skipped_names"
+  info "因超过 ${GITCODE_MAX_ASSET_MB}MB 未上传：$skipped_names"
 fi
 [ "$failed" -eq 0 ] || die "有 $failed 个附件同步失败"

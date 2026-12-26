@@ -1173,6 +1173,9 @@
 
       const localVer = escHtml(result.llamacpp_local_version || "未安装");
       const remoteVer = escHtml(result.llamacpp_remote_version || "");
+      const remoteVerItem = remoteVer
+        ? `<div class="info-item"><div class="info-label">${t("最新版本")}</div><div class="info-value">${remoteVer}</div></div>`
+        : "";
       const downloadUrl = result.llamacpp_download_url;
 
       if (!downloadUrl) {
@@ -1212,7 +1215,7 @@
         <div class="update-desc">${isNotInstalled ? t("首次使用需要安装 LLamaCPP 运行库") : t("检测到 LLamaCPP 运行库需要更新")}</div>
         <div class="update-info-row">
           <div class="info-item"><div class="info-label">${t("当前版本")}</div><div class="info-value">${localVer}</div></div>
-          <div class="info-item"><div class="info-label">${t("最新版本")}</div><div class="info-value">${remoteVer}</div></div>
+          ${remoteVerItem}
         </div>
         ${warningHtml}
         <div class="llamacpp-progress-bar"><div class="llamacpp-progress-fill" id="llamacpp-progress-fill" style="width: 0%"></div></div>
