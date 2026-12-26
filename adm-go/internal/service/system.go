@@ -43,7 +43,7 @@ func (s *SystemService) GetAppVersion() string {
 }
 
 func (s *SystemService) GetDesktopRuntimeVersion() string {
-	return "wails/v3.1.0"
+	return "wails/v3.2.0"
 }
 
 func (s *SystemService) GetLlamaCppVersion() (string, error) {

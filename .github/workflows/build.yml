@@ -328,7 +328,7 @@ jobs:
         working-directory: adm-go
     env:
       GO_VERSION: '1.26.x'
-      WAILS_VERSION: v3.1.0
+      WAILS_VERSION: v3.2.0
       VERSION: ${{ needs.create-release.outputs.adm_go_version }}
       ADM_GO_UPSTREAM_SRC: ${{ github.workspace }}/src
     steps:

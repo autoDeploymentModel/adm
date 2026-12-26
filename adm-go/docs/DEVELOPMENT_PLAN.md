@@ -1,5 +1,7 @@
 # ADM-Go 开发方案（Wails v3 桌面端 1:1 复刻）
 
+> **2026-12-26 后续变更（Wails 升级到 v3.2.0，已落地）**：Wails 运行时（`adm-go/go.mod`）、本机 `wails3` CLI 与 CI 的 `WAILS_VERSION`（根 `.github/workflows/build.yml`）由 v3.1.0 升到 v3.2.0，`SystemService.GetDesktopRuntimeVersion` 返回 `wails/v3.2.0`，`adm-go/README.md` 同步更新。原因：v3.2.0 修复页面拉取慢时大事件丢失（`run_complete` 等长事件）、退出时未同步销毁全部窗口、托盘更新图标后丢失 tooltip、单实例锁未在退出开头释放、窗口居中抢焦点等问题并包含安全修复。`wails3 generate bindings` 产物与 v3.1.0 逐字节一致；`DisableOverscroll` / `DisableBounce` 等变更选项本项目未使用，业务代码无需适配。本地开发需重装 CLI：`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0`。
+
 > **2026-12 后续变更（页面分工，已落地）**：Agent / 统计 / 技能管理 / 云端模型继续走 admAgent 服务端 API；首页 / 设置改为桌面端配置并保存到 `config.json`（`load_settings` / `save_settings`，字段 `launch_params` / `theme` / `language`，缺省 `ctx_size=128000`、`theme="vscode"`、`language="zh"`；未知旧字段保留），唯一例外是设置 → 网络代理仍走服务端 `PATCH /v1/settings` 的 `agent.proxy`。`SettingsService` 恢复 `LoadSettings` / `SaveSettings` 并保留本机 `SetDebugLogging`；工作目录、Agent 开关、模型、调试日志、技能映射等仍走 `/v1/settings*`。`main.go` 后台 `WarmDaemon` 保留，但仅当 `config.json` 仍含旧 Agent 字段时才 `POST /v1/settings/import`（`source:"adm-go"`，幂等）。前端共享 `src/settings.js`：`loadDesktopSettings` / `patchDesktopSettings` 走桌面 IPC，`loadSettings` / `patchSettings` 走服务端；启动顺序与错误横幅见 `doc/desktop/frontend-architecture.md`。
 
 > 状态：**待审核**（v0.1，2026-12-06）

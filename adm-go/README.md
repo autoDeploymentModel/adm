@@ -10,7 +10,7 @@ ADM 桌面端的 Wails v3 实现。目标是与现有 Tauri 版 ADM **页面、�
 
 已进入实现阶段（M0–M2 基础链路可运行）：
 
-- Wails v3.1.0 桌面壳 + 原生前端镜像 + Tauri 兼容 shim；
+- Wails v3.2.0 桌面壳 + 原生前端镜像 + Tauri 兼容 shim；
 - 设置、模型列表、云端模型、技能商店、Agent 视图（sidecar / SSE / workspace）可用；
 - 本地 `llama-server` 启动/停止、`admAgent` sidecar、项目记忆、附件、日志、llama.cpp 安装已接入；
 - Docker 模型、微信 iLink、应用自升级、模型崩溃自动重启仍为占位/待移植。
