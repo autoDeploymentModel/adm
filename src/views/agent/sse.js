@@ -234,7 +234,11 @@ function onSSEEventReceived(event) {
   }
   if (evType0 === "run_complete") {
     var doneInner = (rawData0.payload || {}).payload || {};
-    log.info("ui.run", "ui.run_complete", "Agent run completed", { ok: !doneInner.error, error_code: doneInner.error ? "unknown" : "", incomplete_todos: doneInner.incomplete_todos || 0 }, { ws: eventWsId, session: doneInner.session_id, run: doneInner.run_id });
+    var runCancelled = !!(doneInner.cancelled || (doneInner.error && classifyError(doneInner.error) === ERROR_CANCEL));
+    var runErrorCode = "";
+    if (runCancelled) runErrorCode = "cancelled";
+    else if (doneInner.error) runErrorCode = classifyError(doneInner.error);
+    log.info("ui.run", "ui.run_complete", "Agent run completed", { ok: !runCancelled && !doneInner.error, error_code: runErrorCode, incomplete_todos: doneInner.incomplete_todos || 0 }, { ws: eventWsId, session: doneInner.session_id, run: doneInner.run_id });
   }
 
 

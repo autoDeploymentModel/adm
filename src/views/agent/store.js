@@ -423,7 +423,7 @@ class Store {
   cancelRun(wsId, sessionId) {
     var ws = this.workspaces.get(wsId);
     if (!ws) return;
-    _log("warn", "STORE", "cancelRun ws=" + wsId.slice(0, 8) + (sessionId ? " session=" + sessionId.slice(0, 8) : " (全工作区)"));
+    _log("debug", "STORE", "cancelRun ws=" + wsId.slice(0, 8) + (sessionId ? " session=" + sessionId.slice(0, 8) : " (全工作区)"));
     if (sessionId) {
       ws.runs.delete(sessionId);
       ws.queued.delete(sessionId);
