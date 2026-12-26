@@ -7,7 +7,7 @@ info:
   description: "ADM-GO"
   copyright: "(c) 2026 ADM"
   comments: "ADM-Go"
-  version: "0.0.7"
+  version: "0.9.1"
 
 dev_mode:
   root_path: .
