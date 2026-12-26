@@ -15,6 +15,9 @@ GITCODE_GIT_URL="${GITCODE_GIT_URL:-}"
 REPO_ROOT="$(pwd)"
 TMP_DIR=""
 
+export GIT_TERMINAL_PROMPT=0
+export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20}"
+
 cleanup() {
   if [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT" ]; then
     cd "$REPO_ROOT" 2>/dev/null || true
@@ -50,6 +53,7 @@ usage() {
   GITCODE_MAX_ASSET_MB  默认 0（不限制），超过该大小的附件跳过并在结尾列出
   GITCODE_GIT_URL       推送 tag 的 GitCode 地址，默认取当前仓库 gitcode.com 远程，否则 git@gitcode.com:<GITCODE_REPO>.git
   GITHUB_GIT_URL        拉取 tag 的 GitHub 地址，默认取当前仓库 github.com 远程，否则 https://github.com/<GITHUB_REPO>.git
+  GIT_SSH_COMMAND       非交互 ssh 命令，默认 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20
   GITCODE_API           默认 https://api.gitcode.com/api/v5
   GITHUB_API            默认 https://api.github.com
 USAGE
@@ -134,8 +138,8 @@ gitcode_get() {
 }
 
 find_remote_url() {
-  local pattern="$1"
-  git -C "$REPO_ROOT" config --get-regexp '^remote\..*\.url$' 2>/dev/null | awk -v pattern="$pattern" '$2 ~ pattern { print $2; exit }' || true
+  local needle="$1"
+  git -C "$REPO_ROOT" config --get-regexp '^remote\..*\.url$' 2>/dev/null | awk -v needle="$needle" 'index($2, needle) { print $2; exit }' || true
 }
 
 resolve_tag_commit() {
@@ -198,13 +202,13 @@ esac
 git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "请在 git 仓库内运行本脚本"
 
 if [ -z "$GITHUB_GIT_URL" ]; then
-  GITHUB_GIT_URL="$(find_remote_url 'github\.com')"
+  GITHUB_GIT_URL="$(find_remote_url 'github.com')"
 fi
 if [ -z "$GITHUB_GIT_URL" ]; then
   GITHUB_GIT_URL="https://github.com/$GITHUB_REPO.git"
 fi
 if [ -z "$GITCODE_GIT_URL" ]; then
-  GITCODE_GIT_URL="$(find_remote_url 'gitcode\.com')"
+  GITCODE_GIT_URL="$(find_remote_url 'gitcode.com')"
 fi
 if [ -z "$GITCODE_GIT_URL" ]; then
   GITCODE_GIT_URL="git@gitcode.com:$GITCODE_REPO.git"
@@ -302,9 +306,10 @@ fi
 LOCAL_TAG_COMMIT=$(git -C "$REPO_ROOT" rev-parse "refs/tags/$TAG^{commit}")
 [ "$LOCAL_TAG_COMMIT" = "$COMMIT_SHA" ] || die "本地 tag $TAG 指向 $LOCAL_TAG_COMMIT，与 GitHub 上的 $COMMIT_SHA 不一致"
 LOCAL_TAG_OBJECT=$(git -C "$REPO_ROOT" rev-parse "refs/tags/$TAG")
-if ! REMOTE_TAG_OBJECT=$(git -C "$REPO_ROOT" ls-remote "$GITCODE_GIT_URL" "refs/tags/$TAG" 2>/dev/null | awk 'NR == 1 { print $1 }'); then
-  die "无法访问 GitCode 仓库：$GITCODE_GIT_URL"
+if ! REMOTE_TAG_LISTING=$(git -C "$REPO_ROOT" ls-remote "$GITCODE_GIT_URL" "refs/tags/$TAG" 2>&1); then
+  die "无法访问 GitCode 仓库：$GITCODE_GIT_URL（$(printf '%s' "$REMOTE_TAG_LISTING" | tail -n 1)）"
 fi
+REMOTE_TAG_OBJECT=$(printf '%s\n' "$REMOTE_TAG_LISTING" | awk -v ref="refs/tags/$TAG" '$2 == ref { print $1 }')
 if [ -n "$REMOTE_TAG_OBJECT" ]; then
   if [ "$REMOTE_TAG_OBJECT" = "$LOCAL_TAG_OBJECT" ]; then
     info "GitCode 已存在 tag $TAG，跳过推送"
