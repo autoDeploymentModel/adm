@@ -57,3 +57,4 @@ pi
 # Vertex AI 代理：本地服务账号密钥与签名缓存
 scripts/vertex-sa.json
 scripts/.vertex-thought-signature.cache
+llmPool

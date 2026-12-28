@@ -81,6 +81,7 @@
 - `admAgent/` — Go TUI（Bubbletea / lipgloss / ultraviolet）+ 共享后端 server；HTTP API 见 `doc/server/server-api.md`
 - `src/` + `src-tauri/` — Tauri 桌面端：vanilla JS 前端、Rust 后端
 - `adm-go/` — Wails v3 桌面端（Go）：前端由 `src/` 镜像生成，Go 服务与 Tauri Rust 后端按行为对齐；打包配置在 `adm-go/build/`
+- `llmPool/` — 独立 Go 服务（OpenAI 兼容多密钥池网关 + 内嵌 Web 管理后台），文档在 `llmPool/docs/`
 - `adm-binaries/` — 二进制仓库（编译产物直写；`pnpm agent:push` 覆盖远端，CI 自动 checkout）
 - `website/` — 营销网站；`scripts/` — 仓库级工具脚本（Go 专用脚本在 `admAgent/scripts/`）
 
