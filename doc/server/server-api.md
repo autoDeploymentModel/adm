@@ -98,6 +98,7 @@ GUI 客户端通过 `GET /v1/workspaces/{id}/events` 订阅 Server-Sent Events�
 - 响应头：`Content-Type: text/event-stream`、`Cache-Control: no-cache`、`Connection: keep-alive`
 - 每个事件格式：`data: {"JSON"}\n\n`
 - **写超时**：每条事件的写/`Flush` 都设 30s deadline（`sseWriteTimeout`）。写失败或 `Flush` 失败即结束该流并摘除挂载客户端，不会无限阻塞在 `Fprintf` 上。客户端崩死、休眠、socket 缓冲打满这些情况靠这条兜底，之前没有 deadline 时 handler 会永久挂住，`DetachClient` 永不执行，工作区留下一个幽灵挂载客户端。
+- **message 事件过滤与节流**：客户端通过 `POST /v1/workspaces/{id}/current-session` 设置当前会话后，服务端只向该 SSE 流推送该会话的 `message` 事件（其余丢弃，跳过数记入服务端 `sse.stream.detach` 的 `filtered`）；未设置当前会话时不过滤（兼容旧客户端）。`message` 事件是整条消息快照，流式更新按 120ms 防抖合并后发送，终态/结构变化（消息完成、工具调用开始/结束、推理结束）立即发送。切换会话请先完成 `current-session` 请求再拉取消息。
 
 ### 事件信封结构
 
@@ -1126,7 +1127,7 @@ POST /v1/workspaces/{id}/agent/sessions/{sid}/undo
 - 目标轮没有文件快照（该轮没改文件 / 已被保留窗口淘汰 / 目录不是 git 仓库）时退化为**只回滚对话**：消息被删，文件原样保留。anchor 必须是本会话真实存在的 user 消息，否则返回 `ErrNothingToUndo`（防止按时间戳兜底删错行）。
 - 成功后该 anchor 及其之后的所有快照一并丢弃（`Snapshotter.RemoveFrom`）：工作树已经回到更早的状态，保留更新的快照会让后续撤销复活已回滚的文件。
 - 同工作目录还有 run 在飞时返回错误拒绝（`ErrUndoConcurrentSession`），因为回滚是整仓库的。
-- 每个会话保留的每轮快照数 = `options.undo_checkpoints`（默认 10，上限 100，`internal/undo` `DefaultMaxCheckpoints`）；淘汰会写日志 `Undo checkpoint evicted: retention window full`。
+- 每个会话保留的每轮快照数 = `options.undo_checkpoints`（默认 10，上限 100，`internal/undo` `DefaultMaxCheckpoints`）；淘汰会写 info 日志 `Undo checkpoint evicted: retention window full`。
 - 桌面端每个对话容器上的撤销按钮调一次本接口（带 `anchor`），客户端实现见 `src/views/agent/undo.js`。
 
 ---

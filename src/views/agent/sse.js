@@ -103,12 +103,33 @@ function hasCompletedDecisionResult(messages) {
 
 function verifyDecisionRun(sessionId, mode) {
   if (!S.currentConvId) return;
+  if (!mode || mode === "text") return;
   var sameSession = sessionId === S.currentConvId;
   refreshMessages().then(function() {
-    if (sameSession && mode && mode !== "text" && S.currentConvId === sessionId && !hasCompletedDecisionResult(S.messages)) {
+    if (sameSession && S.currentConvId === sessionId && !hasCompletedDecisionResult(S.messages)) {
       showWarning(_t("模型未返回有效的 Choice / Bool / Score 决策结果，请重试或切换普通对话"));
     }
   });
+}
+
+function runCompleteGapReason(sessionId, actualData, prevRunStats) {
+  if (!sessionId || sessionId !== S.currentConvId) return "";
+  var messageId = actualData && actualData.message_id;
+  if (messageId && !S.messages.some(function(m) { return m && m.id === messageId; })) {
+    return "missing_message";
+  }
+  if (prevRunStats && prevRunStats.sessionId === sessionId) {
+    var seen = prevRunStats.seenMsgIds || {};
+    if (Object.keys(seen).length === 0) return "no_messages_seen";
+  }
+  return "";
+}
+
+function refreshMessagesOnGap(sessionId, actualData, prevRunStats) {
+  var reason = runCompleteGapReason(sessionId, actualData, prevRunStats);
+  if (!reason) return;
+  log.debug("ui.sse", "ui.sse.gap_refresh", "Refreshing messages after SSE gap", { reason: reason }, sseTrace(S.activeWsId, sessionId, actualData && actualData.run_id));
+  refreshMessages();
 }
 
 
@@ -164,8 +185,12 @@ function scheduleRunCompleteFallbackCheck(wsId, sessionId, runId) {
     if (!S.isSending) updateStatusBar("ready", null, S.contextUsage.used);
 
     refreshConversationMeta(sessionId);
-    if (S.currentConvId === sessionId) verifyDecisionRun(sessionId, fallbackDecisionMode);
-    else refreshMessages();
+    if (S.currentConvId === sessionId) {
+      if (fallbackDecisionMode && fallbackDecisionMode !== "text") verifyDecisionRun(sessionId, fallbackDecisionMode);
+      else refreshMessages();
+    } else {
+      refreshMessages();
+    }
     refreshAgentInfo();
   }, RUN_COMPLETE_FALLBACK_DELAY_MS);
 }
@@ -591,8 +616,13 @@ function onRunCompleteSSEEvent(ev, ctx) {
     var completedStats = ctx.prevRunStats;
     var completedDecisionSession = sid || (completedStats && completedStats.sessionId) || "";
     var completedDecisionMode = completedStats && completedStats.sessionId === completedDecisionSession ? completedStats.decisionMode : null;
-    if (action.kind === "ok") verifyDecisionRun(completedDecisionSession, completedDecisionMode);
-    else refreshMessages();
+    if (action.kind !== "ok") {
+      refreshMessages();
+    } else if (completedDecisionMode && completedDecisionMode !== "text") {
+      verifyDecisionRun(completedDecisionSession, completedDecisionMode);
+    } else {
+      refreshMessagesOnGap(completedDecisionSession, actualData, completedStats);
+    }
   }
 }
 

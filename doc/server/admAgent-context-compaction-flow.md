@@ -53,11 +53,12 @@
 | 输入上限 guard | `cw × 70%`；`cw ≤ 65536` 时 `62%` | `agent.go:568` `contextLimit` |
 | 压缩阈值 | `options.max_summarize_tokens` > 0 用它；否则同 guard | `agent.go:929` `summarizeLimit` |
 | 等效窗口 | 配置阈值反解成窗口（`阈值/ratio`，超过真实 `cw` 则夹到 `cw`），让所有派生量跟着阈值走 | `agent.go:943` `sizingContext` |
-| 压缩落点 | `(guard − 固定开销) × 0.85` | `agent.go:184` `compactionTargetBudget` |
-| 固定开销 | 工具 schema + 系统提示 + 提示前缀 + 项目记忆 | `agent.go:3339` `fixedRequestOverhead` |
-| 保留尾部预算 | `min(落点 − 2×摘要上限 − 开销/20, 可用预算 − 2×摘要上限 − 保留工作窗口)`，下限 512 | `agent.go:335` `recentTailBudget` |
-| 保留工作窗口 | `min(25k, 可用预算/2)` | `agent.go:361` `reservedWorkWindow` |
-| 保留消息条数 | `cw/8192` 夹到 `[4,12]`，再被 `(guard−开销)/4096` 夹（下限 2）；**再**按 token 预算从新到旧截断 | `agent.go:235` / `agent.go:282` |
+| 压缩落点 | `((guard / estimate_scale) − 固定开销) × 0.85`（raw 估算口径；scale=1 时等同于 `(guard − 固定开销) × 0.85`） | `agent.go` `compactionTargetBudget` / `rawBudgetFromProvider` |
+| 固定开销 | 工具 schema + 系统提示 + 提示前缀 + 项目记忆 | `agent.go` `fixedRequestOverhead` |
+| 估算偏差 estimate_scale | 每会话用实测 `prompt_tokens ÷ 未锚定估算` 学比值（仅 >1.02 记录、与旧值取均值、上限 1.6，未测量按 1）；所有压缩预算按 `providerToken / estimate_scale` 折回 raw 估算域再和 `messageTokenCount` 比较 | `agent.go` `recordEstimateScale` / `estimateScaleFor` / `rawBudgetFromProvider` |
+| 保留尾部预算 | `min(落点 − 2×摘要上限/scale − 开销/20, 可用预算 − 2×摘要上限/scale − 保留工作窗口)`，下限 512（均为 raw 估算口径） | `agent.go` `recentTailBudget` |
+| 保留工作窗口 | `min(可用预算/2, 25k/scale)`（raw 估算口径） | `agent.go` `reservedWorkWindow` |
+| 保留消息条数 | `cw/8192` 夹到 `[4,12]`，再被 `(guard/scale−开销)/4096` 夹（下限 2）；**再**按 token 预算从新到旧截断 | `agent.go` `deriveKeepRecent` / `deriveKeepRecentCount` |
 | 摘要输出上限 | `cw × 5%`，夹到 `[512, 3072]`；`cw ≥ 128000` 时上限 6144 | `agent.go:481` |
 | 工具结果上限 | `cw × 3%`，夹到 `[512, 2000]`；`≥128k` 时 3000 | `agent.go:504` |
 | 入口压缩阈值 | `cw × 6%`，夹到 `[2000, 12000]` | `agent.go:534` |
@@ -73,6 +74,8 @@
 | 手动召回 | `range` 20 条/页、`expand` ≤5 条、单条上限 `recallRefEntryTokens`=1200、总预算 2000 | `recall_tool.go:20-41` |
 
 > 落点 0.85 与"尾部预算自己也要留工作窗口"是两处刻意错位的保险：压缩完必须落在 guard 之下**足够远**，否则每一步都重新撞线（本地模型实测每次压缩 15–70s）。
+>
+> 预算换算的坑：落点/尾预算/clamp/截断阈值全部用 `messageTokenCount`（raw 估算）计数，而守卫检查 `estimatePostSummarizePromptTokens` 会把 `(postHistory + fixedOverhead) × estimate_scale` 与 `committedGuardLimit(cw)` 比。`estimate_scale` 学到 >1 后（实测 1.4–1.6），若这些预算仍按 provider token 直接当 raw 用，就会出现"raw 62,821 ≤ 落点 100,463 判定达标，乘 1.528 后 189,227 > 179,200 却撞 guard"的假达标（scale > 1.11 即可触发）。因此所有预算是先 `rawBudgetFromProvider(providerToken, scale)` 折到 raw 估算域再用于比较（`truncateOversizedKeptMessages` / `clampContextUnderLimit` 的 `textCap` 也按 scale 折算）。
 
 ---
 
@@ -93,8 +96,8 @@
 
 `agent_loop_llm.go:561-643`：
 
-1. 组装 `committedTokens`：提示前缀 + 系统提示 + 项目记忆 + 全部历史消息 + nudges + **工具 schema** + 本步召回块。
-2. 用上一步 provider 返回的真实 `anchoredInput` 做锚定：`anchoredInput + 增量 + nudges 增量 + 召回增量`，取 `max(重算值, 锚定值)`——锚定只能抬高估计，不会被 char/4 的低估骗出"虚假余量"。
+1. 组装 `committedTokens`：提示前缀 + 系统提示 + 项目记忆 + 全部历史消息（`llmMessageTokenCount`，含正文/Reasoning/文本 Content/ToolCall.Input）+ nudges + 尾部块（`AttachmentHint`、续跑原 prompt）+ **工具 schema** + 本步召回块。
+2. 用上一步 provider 返回的真实 `anchoredInput` 做锚定：`anchoredInput + 增量 + nudges 增量 + 尾部块增量 + 召回增量`，取 `max(重算值, 锚定值)`——锚定只能抬高估计，不会被 char/4 的低估骗出"虚假余量"。启动首步的锚定基准由 `initialAnchoredInput(sessionID, contextTokens, messages, resumed)` 决定：续跑（`summarizeResumes > 0`）直接以 `ContextTokens` 为基（`summarizeInto` 已把它设为压缩后历史的下一请求估算，不能再加 `crossTurnAnchorCompensation`）；手动 `/summarize` 后由 `markCompactionEstimate` 标记 pending，只补尾部最后一条消息；其余情况才 `ContextTokens + crossTurnAnchorCompensation(messages)`；首次拿到实测 usage 后 `clearCompactionEstimate`。
 3. 若 `committedTokens > summarizeLimit(cw)`：
    - `shouldSummarize = true`；
    - `noteGuardTrip(sessionID, stepIdx+1)` 记录"撞线前跑了几步"；
@@ -198,22 +201,22 @@
 
 重新读取工作上下文并按 `messageTokenCount`（正文 + reasoning + **全部 ToolResult 正文** + **ToolCall.Input** + 内联文本附件）累计；若仍高于落点水位：
 
-1. 找单条超过 `outlierMessageTokens = max(落点/4, 2×工具结果上限)` 的消息（跳过 index 0 摘要、user 消息、摘要消息）；
+1. 找单条超过 `outlierMessageTokens = max(落点/4, 2×工具结果上限/scale)` 的消息（跳过 index 0 摘要、user 消息、摘要消息）；
 2. 先把原文写进 Rail 3：`Manager.ArchiveOriginal`（`Turn=-1`，可 `query` 不可 `#N` 寻址）；
-3. 确定性截断正文（`clipMiddleToTokens`，保留首尾）、reasoning（保头部）、工具结果（`truncateToolOutputDeterministically`）；
+3. 确定性截断正文（`clipMiddleToTokens`，保留首尾）、reasoning（保头部）、工具结果（`truncateToolOutputDeterministically`），截断上限 `textCap = deriveToolResultMaxTokens(cw)/scale` 与 provider 口径一致；
 4. `messages.Update` 落库、重算 token，落到目标水位即停；日志 `Agent: truncated an oversized message kept verbatim instead of re-compacting`（before/after/threshold/target）。
 
 它替代"对同一个超大输出再跑一次两档压缩"：摘要替换的是旧历史，而这条消息在保留尾部，重压一次也不会变小。
 
 ### 步骤 12：压缩后兜底裁剪（`clampContextUnderLimit`）
 - 重新读取工作上下文，累计 token。
-- 目标水位 = `compactionTargetBudget − max(1024, 固定开销/20)`（落点而不是 guard，留出工作窗口）。
+- 目标水位 = `compactionTargetBudget − max(1024, 固定开销/20)`（落点而不是 guard，留出工作窗口；预算已按 `estimate_scale` 折回 raw 估算域，和步骤 13 的 scaled 闭包检查同域）。
 - 仍超 → 从**最旧的可丢消息组**（跳过摘要、所有 user 消息；保护最后一个完整消息组）开始：assistant tool_call 与其后连续 tool results 视为一个原子组，整组先 `ArchiveOriginal` 归档（Rail 3，可 `query`），再通过 `message.Service.MarkCompressedBatch` 在单个 SQLite 事务中整组 `MarkCompressed`（全成或全败；失败时整组保持未压缩、`tokens`/`msgs` 不变），直到落点之下。旧实现只保护最后一条消息并逐条丢弃，可能删掉 assistant tool_call 却留下 tool result（或少见反向），下一次 `preparePrompt` 就会把真实结果当 orphan 删除；无可用预算时退化到 `guard/4`。
 - 注意：这一步丢的是"保留下来的近尾"里的旧消息，**已经被摘要覆盖**，但**未单独归档**（见 §9 风险 R3）。
 
 ### 步骤 13：重算计数 + 闭包检查
-- `currentSession.ContextTokens` / `PromptTokens` 用 `estimatePostSummarizePromptTokens`（存活历史 + 工具 schema + 系统提示 + 前缀 + 项目记忆）重算——**不能**用摘要调用自身的输入量。
-- 闭包检查：若 `ContextTokens > committedGuardLimit(cw)` → `markCompactionOverGuard`，记一条 error 日志（带 `next_request_tokens/limit/target/recent_kept/recent_tokens/old_compressed`）。
+- `currentSession.ContextTokens` / `PromptTokens` 用 `estimatePostSummarizePromptTokens`（存活历史 + 工具 schema + 系统提示 + 前缀 + 项目记忆，按会话 `estimateScaleFor` 缩放）重算——**不能**用摘要调用自身的输入量。`recordEstimateScale` 的 `freshTokens` 与这里同口径（`llmMessageTokenCount`，补齐 Reasoning 与 ToolCall.Input）；结果语义是“压缩后历史下一请求的整份估算（已含最后一条消息）”，所以后续锚定不得再叠跨轮补偿（见 §3.2 的 `initialAnchoredInput`）。
+- 闭包检查：若 `ContextTokens > committedGuardLimit(cw)` → `markCompactionOverGuard`，记一条 error 日志（带 `next_request_tokens/limit/target/recent_kept/recent_tokens/old_compressed/estimate_scale`）。
 - `sessions.Save` 落库（含 `SummaryMessageID`、`EstimatedUsage`）。
 
 ### 步骤 14：交还控制权 / 重排队
@@ -283,7 +286,7 @@ user    = 被动召回块（Rail 3，ephemeral，不落库）
 ## 8. 观测点（排查时先看这些日志）
 
 `Agent: layered summarize complete` 一行带全部关键量：
-`recent_kept / old_compressed / prev_summaries_carried / ancient_tier / mid_tier / recent_tokens / post_history_tokens / schema_tokens / fixed_overhead / summary_chars / anchors_chars / facts_chars / carry_budget / tail_budget / tail_budget_limited / guard_limit / context_tokens`（`agent.go:2350`）。
+`recent_kept / old_compressed / prev_summaries_carried / ancient_tier / mid_tier / recent_tokens / post_history_tokens / schema_tokens / fixed_overhead / summary_chars / anchors_chars / facts_chars / carry_budget / tail_budget / tail_budget_limited / guard_limit / context_tokens`（`summarizeInto` 末尾的 slog 与 `context.compact.end` 同源，后者经 `compactionEndStats.attrs()` 输出 `tokens_before / tokens_after / tiers / recent_kept / old_compressed / summary_chars / anchors_chars / facts_chars / estimate_scale / post_history_tokens / fixed_overhead / tail_budget / tail_budget_limited / guard_limit`——`anchors_chars/facts_chars/estimate_scale` 必须取真实变量，旧实现写死 0/0/1）。
 
 其他：
 - `Loop guard summarize trigger`（step / committed / limit / cw）
@@ -423,16 +426,20 @@ user    = 被动召回块（Rail 3，ephemeral，不落库）
 
 | 问题（实测证据） | 状态 | 代码 |
 | --- | --- | --- |
-| 压缩后落点估算偏低：est 19567 vs 实测 23150（+18%，落在 guard 93%，只剩 1650 token，日志却报工作窗口 6420） | 已实施 | `sessionAgent.recordEstimateScale` / `estimateScaleFor`：每步用"实测 `prompt_tokens` ÷ 未锚定估算"学习偏差（仅 >1.02 才记录、上限 1.6）；`estimatePostSummarizePromptTokens` 按会话缩放；摘要日志新增 `estimate_scale` |
+| 压缩后落点估算偏低：est 19567 vs 实测 23150（+18%，落在 guard 93%，只剩 1650 token，日志却报工作窗口 6420）；后续日志又见 scale 长期顶到 1.6、续跑首步 `est_input_tokens` 比实测高 29.5% | 已实施 | `sessionAgent.recordEstimateScale` / `estimateScaleFor`：每步用"实测 `prompt_tokens` ÷ 未锚定估算"学习偏差（仅 >1.02 才记录、上限 1.6）；`freshTokens` 与 `estimatePostSummarizePromptTokens` 统一走 `llmMessageTokenCount`（含 Reasoning 与 ToolCall.Input），不再重复放大；`summarizeInto` 的 `ContextTokens` 已是压缩后下一请求估算，续跑经 `initialAnchoredInput` 不再叠 `crossTurnAnchorCompensation`，手动 `/summarize` 用 `markCompactionEstimate` 标记后只补尾部最后一条消息并在首次实测 usage 后 `clearCompactionEstimate`；摘要日志与 `context.compact.end` 同源输出真实 `anchors_chars/facts_chars/estimate_scale` 以及 `post_history_tokens/fixed_overhead/tail_budget/tail_budget_limited/guard_limit` |
 | 假压缩标记：`[compressed tool output, ~3012→3012 tokens]` 没减字数仍标 compressed，还多跑一次 LLM | 已实施 | `compressionReduces` + `toolCompressionMinGainPct = 90`：抽象结果未缩到原 90% 以下即按失败返回，调用方回退确定性截断；**调用方同样做收益判定**（单行 dump 无 middle 可抽象时 `compressToolResult` 原样返回，实测由 `~3012→3012` 变为 `~3012→1207`） |
 | 压缩打断本轮后模型只回 "OK" 即结束整轮（6 轮任务只做了 1 轮） | 已实施 | 恢复轮（`call.summarizeResumes > 0`）× 本轮尚未用工具 × 短文本（≤60 字符、无换行）→ `resumeContinuationNudge` 推一次继续，不再走"叙述性回答结束"分支（每轮最多一次） |
 | 保留尾部可能以 assistant/tool 开头（其 user 消息已被压缩），wire 上 summary(assistant) 紧跟 assistant(tool_call) | 已实施 | `alignTailBoundary`：尾部起点回退到所属 user 消息（最多回看 `tailBoundaryScanLimit = 8` 条；不越过 `startCompress`，保证仍有可压缩区间） |
+| 压缩后仍以 `provider_context_overflow` 结束 turn（日志实测：第二次压缩 raw post-history 62,821 ≤ 落点 100,463 判定达标，但 estimate_scale=1.528 时 `(62,821+61,008)×1.528=189,227 > 179,200`；随后 `truncateOversizedKeptMessages`/`clampContextUnderLimit` 因 raw 比较直接跳过） | 已实施（2026-12-28） | `rawBudgetFromProvider(tokens, scale)`：`usableRequestBudget` / `compactionTargetBudget` / `workWindowAfterCompaction` / `contextWindowShortfall` / `deriveKeepRecent` / `deriveKeepRecentCount` / `recentTailBudget` / `reservedWorkWindow` / `outlierMessageTokens` / `truncateOversizedKeptMessages` / `clampContextUnderLimit` 全部接受会话 `estimateScaleFor(sessionID)`；`Summarize` 在入口取一次 `scale` 并透传，`carryBudget` 的摘要上限与 `textCap` 同样按 scale 折算；`layered summarize complete` / 闭包 error 日志补 `estimate_scale` |
+
+新增单测：`internal/agent/compaction_scale_budget_test.go`（`TestCompactionBudgetsApplyEstimateScale` / `TestClampContextUnderLimitAppliesEstimateScale` / `TestTruncateOversizedKeptMessagesAppliesEstimateScale` / `TestSummarizeLandsUnderGuardWithEstimateScale`）；既有预算/拦截测试全部以 `scale=1` 显式传入并保持原行为。
 
 新增单测：`internal/agent/compaction_resume_test.go`（尾部边界对齐、假完成判定、估算校准与钳制、压缩收益判定）。
 
 补充行为变化：
 
-- 压缩后的 `context_tokens` 会按学到的估算偏差放大（最多 1.6×）：小窗口下压缩可能更早触发，但落点更接近目标，不再"压完一次就又被守卫顶到"。
+- 压缩后的 `context_tokens` 会按学到的估算偏差放大（最多 1.6×）：小窗口下压缩可能更早触发，但落点更接近目标，不再"压完一次就又被守卫顶到"；估算口径补齐 Reasoning/ToolCall.Input 后，该偏差应回落到真实分词器/线格式差异（实测样本约 1.13×），不再因漏项长期顶格 1.6。
+- 压缩预算（落点 / 尾部预算 / clamp 水位 / outlier 阈值 / 截断上限 / 保留条数）现在与 `estimate_scale` 同口径：按 `providerToken / scale` 折到 raw 估算域。scale > 1 的会话（常见于第三方/provider 分词器偏大）压缩后 raw 历史会比以前更短，但不会再出现"raw 达标、scaled 仍撞 guard"的 `provider_context_overflow` 硬结束。
 - `summarize` 恢复轮若模型只回 "OK"/"完成" 这类短句，会被再推一次继续；只有真实调用工具或给出完整回答才会结束本轮。
 
 ---

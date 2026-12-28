@@ -722,7 +722,7 @@ export async function selectConversation(convId) {
   var wsId = S.serverInfo.workspace_id;
   try {
 
-    api("POST", "/v1/workspaces/" + wsId + "/current-session?client_id=" + S.clientId, {
+    await api("POST", "/v1/workspaces/" + wsId + "/current-session?client_id=" + S.clientId, {
       session_id: convId
     }).catch(function() {});
 
@@ -808,6 +808,9 @@ export async function newConversation() {
     exitManualScrollMode();
     clearErrorNotices();
     store.setCurrentConvId(S.serverInfo.workspace_id, resp.id);
+    await api("POST", "/v1/workspaces/" + S.serverInfo.workspace_id + "/current-session?client_id=" + S.clientId, {
+      session_id: resp.id
+    }).catch(function() {});
     updateDecisionModeUI();
     syncWxFollowSession();
     store.setMessages(S.serverInfo.workspace_id, []);
