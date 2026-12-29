@@ -829,6 +829,7 @@ const EN = {
   "正在统计全部工作目录…（首次统计大项目可能需要几秒）": "Collecting stats for all working directories… (the first run on a large project may take a few seconds)",
   "统计接口返回无效数据": "The stats API returned invalid data",
   "llmPool 授权接入": "llmPool authorization",
+  "获取免费模型": "Get Free Models",
   "llmPool 免费提供国内大模型，会收集用户数据，请谨慎使用": "llmPool provides free Chinese LLMs and collects user data; use with caution",
   "客户端名称（可选，默认 admAgent @ 主机名）": "Client name (optional, defaults to admAgent @ hostname)",
   "点击「发起授权」将自动完成授权并写入 provider llmpool，无需后台批准。": "Click \"Start authorization\" to complete authorization automatically and write the llmpool provider; no admin approval is required.",

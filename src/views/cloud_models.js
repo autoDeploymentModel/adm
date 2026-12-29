@@ -536,7 +536,7 @@ const template = `
     <div class="cloud-provider-list" id="cloud-provider-list"></div>
     <button class="cloud-add-btn" id="cloud-add-btn">${icon("plus", 14)} ${_t("添加云端模型")}</button>
     <div class="cloud-llmpool-entry" id="cloud-llmpool-entry">
-      <button class="cloud-btn cloud-btn-secondary cloud-llmpool-btn" id="cloud-llmpool-btn">${icon("cloud", 14)} <span>${_t("llmPool 授权接入")}</span></button>
+      <button class="cloud-btn cloud-btn-secondary cloud-llmpool-btn" id="cloud-llmpool-btn">${icon("cloud", 14)} <span>${_t("获取免费模型")}</span></button>
       <div class="cloud-llmpool-hint">${_t("llmPool 免费提供国内大模型，会收集用户数据，请谨慎使用")}</div>
     </div>
   </div>
