@@ -29,15 +29,15 @@ const (
 )
 
 type Logger struct {
-	mu           sync.Mutex
-	file         *os.File
-	path         string
-	debugEnabled bool
-	maxBytes     int64
-	boot         string
-	pid          int
-	seq          uint64
-	size         int64
+	mu       sync.Mutex
+	file     *os.File
+	path     string
+	level    Level
+	maxBytes int64
+	boot     string
+	pid      int
+	seq      uint64
+	size     int64
 }
 
 var defaultLogger *Logger
@@ -68,7 +68,7 @@ func InitAt(path string) error {
 }
 
 func newLogger(path string, maxBytes int64) (*Logger, error) {
-	l := &Logger{path: path, maxBytes: maxBytes, boot: newBootID(), pid: os.Getpid()}
+	l := &Logger{path: path, maxBytes: maxBytes, boot: newBootID(), pid: os.Getpid(), level: Info}
 	if err := l.open(); err != nil {
 		return nil, err
 	}
@@ -245,10 +245,35 @@ func (l *Logger) rotateLocked() {
 	l.size = 0
 }
 
+func levelRank(level Level) int {
+	switch level {
+	case Debug:
+		return 0
+	case Info:
+		return 1
+	case Warn:
+		return 2
+	case Error:
+		return 3
+	default:
+		return 1
+	}
+}
+
 func (l *Logger) SetDebugEnabled(enabled bool) {
+	target := Warn
+	if enabled {
+		target = Debug
+	}
 	l.mu.Lock()
-	l.debugEnabled = enabled
+	old := l.level
+	if old == target {
+		l.mu.Unlock()
+		return
+	}
+	l.level = target
 	l.mu.Unlock()
+	Emit(Warn, "log.level", "log.level.change", "Log level changed", map[string]any{"from": old, "to": target, "source": "config"}, nil)
 }
 
 func (l *Logger) ensureOpen() bool {
@@ -264,7 +289,7 @@ func (l *Logger) ensureOpen() bool {
 func (l *Logger) emit(level Level, comp, evt, msg string, attrs, trace map[string]any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if level == Debug && !l.debugEnabled {
+	if levelRank(level) < levelRank(l.level) {
 		return
 	}
 	if !l.ensureOpen() {

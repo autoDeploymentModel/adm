@@ -2,6 +2,8 @@
 
 > 状态：**已实施（P0/P1/P2 主链路）**。
 >
+> 后续变更见 [admAgent-log-noise-reduction-plan.md](admAgent-log-noise-reduction-plan.md)（2026-12-29：`Emit` 级别门控、HTTP 访问日志问题导向、`route` 模板保留、`permission.check` 降回 debug、桌面端阈值对齐）。
+>
 > 后续实施与现行契约见 [`doc/conventions.md`](../conventions.md)、[`doc/server/admAgent-server.md`](../server/admAgent-server.md)、[`doc/desktop/rust-backend.md`](../desktop/rust-backend.md) 与 [`doc/reference/admAgent-log-schema.json`](../reference/admAgent-log-schema.json)；本文件保留为原始决策记录。
 >
 > 范围：`admAgent/`（Go server / TUI）+ ADM 桌面端（`src-tauri/` + `src/`）。

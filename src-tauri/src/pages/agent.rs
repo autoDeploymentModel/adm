@@ -1942,13 +1942,8 @@ pub async fn agent_http_request(
     }
     let started = std::time::Instant::now();
 
-    let is_get = method.eq_ignore_ascii_case("GET");
     let req = crate::common::logging::new_id("r");
-    let level = if is_get {
-        crate::common::logging::Level::Debug
-    } else {
-        crate::common::logging::Level::Info
-    };
+    let level = crate::common::logging::Level::Debug;
     let request_bytes = body
         .as_ref()
         .map(|b| serde_json::to_vec(b).map(|v| v.len()).unwrap_or(0))

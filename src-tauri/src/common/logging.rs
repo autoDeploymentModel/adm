@@ -152,6 +152,9 @@ pub fn boot() -> String {
 pub fn set_level(level: Level) {
     if let Some(logger) = LOGGER.get() {
         let old = current_level();
+        if old == level {
+            return;
+        }
         logger.level.store(level as u8, Ordering::Relaxed);
         let _ = emit(
             Level::Warn,

@@ -1010,10 +1010,7 @@ func (m *Manager) HTTPRequest(method, path string, body any) (any, error) {
 	reqID := logging.NewID("r")
 	route := logging.RouteForLog(path)
 	reqTrace := map[string]any{"req": reqID}
-	level := logging.Info
-	if method == http.MethodGet {
-		level = logging.Debug
-	}
+	level := logging.Debug
 	var requestBytes int
 	if body != nil {
 		if raw, err := json.Marshal(body); err == nil {

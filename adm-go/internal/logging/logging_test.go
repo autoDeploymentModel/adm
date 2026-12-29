@@ -177,3 +177,42 @@ func TestLoggerReopensAfterFailedRuntimeRotation(t *testing.T) {
 		t.Fatalf("expected the entry to be written after reopening, got %v", entries)
 	}
 }
+
+func TestSetDebugEnabledThresholdAndDedup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "adm-desktop.jsonl")
+	l, err := newLogger(path, logFileMaxBytes)
+	if err != nil {
+		t.Fatalf("newLogger: %v", err)
+	}
+	defer closeLogger(t, l)
+	oldDefault := defaultLogger
+	defaultLogger = l
+	defer func() { defaultLogger = oldDefault }()
+
+	l.SetDebugEnabled(false)
+	l.SetDebugEnabled(false)
+	l.emit(Info, "desktop.http", "desktop.http.response", "hidden info at warn", nil, nil)
+	l.emit(Debug, "desktop.http", "desktop.http.request", "hidden debug at warn", nil, nil)
+	l.emit(Warn, "desktop.http", "desktop.http.response", "visible warn", nil, nil)
+	l.SetDebugEnabled(true)
+	l.SetDebugEnabled(true)
+	l.emit(Debug, "desktop.http", "desktop.http.request", "visible debug", nil, nil)
+	l.emit(Info, "desktop.http", "desktop.http.response", "visible info", nil, nil)
+
+	entries := readLogLines(t, path)
+	var msgs []string
+	for _, e := range entries {
+		msgs = append(msgs, fmt.Sprint(e["msg"]))
+	}
+	want := []string{"Log level changed", "visible warn", "Log level changed", "visible debug", "visible info"}
+	if strings.Join(msgs, "|") != strings.Join(want, "|") {
+		t.Fatalf("msgs = %v, want %v", msgs, want)
+	}
+	if entries[0]["from"] != "info" || entries[0]["to"] != "warn" {
+		t.Fatalf("first level change = %v", entries[0])
+	}
+	if entries[2]["from"] != "warn" || entries[2]["to"] != "debug" {
+		t.Fatalf("second level change = %v", entries[2])
+	}
+}

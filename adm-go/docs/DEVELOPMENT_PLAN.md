@@ -800,6 +800,8 @@ adm-go/
 - 运行中轮转：每 20MB 在写入前轮转（`adm-desktop.jsonl.1`–`.3` 三份备份），启动时也检查一次；旧实现只在进程启动时改名且只留一份 `.1`，长驻进程可无限增长（2026-12-18 实测 22MB+ 仍在写）。每条事件补齐 schema v1 必需字段 `v/proc="adm-desktop"/pid/boot(uuid)/seq`；JS 批量日志（`DebugLogBatch`）把嵌套 `attrs/trace` 展平并保留 `origin/doc/ui_seq`（`origin=ui` 时 schema 要求 `doc`）。
 - 2026-12-26 与 ADM 对齐：`HTTPRequest` 现在发 `x-adm-req-id` 并写 `desktop.http.request/response`（`req/method/route/status/dur_ms/bytes` + `trace.req`；GET=debug、其它=info，4xx=warn、5xx=error、传输失败=warn；`logging.RouteForLog` 把动态段规范为 `{id}/{sid}/{key}/{job_id}/{lsp}`，不记原始 path）；SSE 日志补 `attempt`、非 2xx 的 `http_status` 断开、`desktop.sse.reconnect`；`desktop.server.spawn` 补 `arg_count/known_flags/args_hash`；sidecar stdout/stderr 改 `logging.Emit(... "sidecar","raw.line", sensitive=true, line_hash/excerpt/origin=sidecar)`（不再用 debug 级别且会绕过敏感过滤的旧 `raw.line`）。前端目录由 `scripts/sync-frontend.mjs` 从 `src/` 镜像生成，所有 UI 日志改名/降噪自动同步。
 
+- 2026-12-29 日志降噪与 ADM 对齐：`Logger` 引入阈值级别（`newLogger` 默认 info；`SetDebugEnabled(false)`→warn、`true`→debug），`emit` 按阈值过滤（此前只拦 debug，关闭调试日志后 info 仍落盘），`SetDebugEnabled` 在同级别时不写 `log.level.change`、切换时写一条 `log.level.change`（`from/to/source=config`）；`HTTPRequest` 的 `desktop.http.request/response` 成功请求统一 debug（4xx=warn、5xx=error、传输失败=warn 不变）。与 ADM（Rust）`submit` 的阈值语义与 `set_level` 去重保持一致。
+
 ---
 
 ## 7. 构建、打包与发布

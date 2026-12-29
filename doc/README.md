@@ -75,6 +75,7 @@ doc/
 | [admAgent-prefix-budget-plan.md](plans/admAgent-prefix-budget-plan.md) | P0 + P1 已落地；P2 / P3 未做 | 服务端 | 固定前缀瘦身与预算守卫：系统提示词 / 工具目录 / 前缀预算常量 / `TestPrefixBudget` |
 | [admAgent-eval-harness-plan.md](plans/admAgent-eval-harness-plan.md) | 已实现（P0 + P1） | 服务端 | agent 运行时行为 eval 方案：`admAgent eval` 子命令、fixture、判分器与基线（改 eval 时仍需同步本文，见 `AGENTS.md`） |
 | [admAgent-ai-logging-plan.md](plans/admAgent-ai-logging-plan.md) | 已实施（P0 / P1 / P2 主链路） | 服务端 + 桌面端 | 双 JSONL 文件日志系统实施规格：`adm-desktop.jsonl` / `admAgent.jsonl` |
+| [admAgent-log-noise-reduction-plan.md](plans/admAgent-log-noise-reduction-plan.md) | 已实施（P0 + P1，2026-12-29） | 服务端 + 桌面端 | 日志降噪与可排查性优化：`Emit` 级别门控、HTTP 访问日志问题导向、`route` 脱敏修复、`permission.check` 降级、桌面端对齐 |
 | [admAgent-lsp-managed-runtime-plan.md](plans/admAgent-lsp-managed-runtime-plan.md) | P0 核心 / SSE 进度 / P1 单主过滤 / Node 托管已落地；离线 pack、API token 未完成 | 服务端（桌面消费 API） | LSP 运行时托管与打包方案、默认白名单、托管 runtime、验收标准 |
 | [admAgent-parallel-sessions-file-guards.md](plans/admAgent-parallel-sessions-file-guards.md) | 已实现（P0–P3） | 服务端 | 同目录多会话并行的写保护：undo 并发保护、按路径写锁、写前跨会话提示、读后校验 / 内容指纹 |
 | [admAgent-undo-anchor-plan.md](plans/admAgent-undo-anchor-plan.md) | P1 / P2 已落地；P3 不做 | 服务端 + 桌面端 | 撤销能力：每轮撤销 / 跨轮撤销（`anchor`）、快照保留窗口 `options.undo_checkpoints`、非 git 目录限制 |
