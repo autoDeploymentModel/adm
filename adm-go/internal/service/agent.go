@@ -257,6 +257,47 @@ func (s *AgentService) DeleteCloudProvider(key string) (map[string]any, error) {
 	return map[string]any{"key": key, "success": true}, nil
 }
 
+func (s *AgentService) LLMPoolAuthStart(input map[string]any) (any, error) {
+	if err := s.ensureServer(); err != nil {
+		return nil, err
+	}
+	baseURL, _ := input["base_url"].(string)
+	name, _ := input["name"].(string)
+	return s.agent.HTTPRequest(http.MethodPost, "/v1/config/llmpool/authorize", map[string]any{
+		"base_url": baseURL,
+		"name":     name,
+	})
+}
+
+func (s *AgentService) LLMPoolAuthStatus(flowID string) (any, error) {
+	if err := s.ensureServer(); err != nil {
+		return nil, err
+	}
+	flowID = strings.TrimSpace(flowID)
+	if flowID == "" {
+		return nil, fmt.Errorf("flow_id 不能为空")
+	}
+	return s.agent.HTTPRequest(http.MethodGet, "/v1/config/llmpool/authorize/"+flowID, nil)
+}
+
+func (s *AgentService) LLMPoolAuthCancel(flowID string) (any, error) {
+	if err := s.ensureServer(); err != nil {
+		return nil, err
+	}
+	flowID = strings.TrimSpace(flowID)
+	if flowID == "" {
+		return nil, fmt.Errorf("flow_id 不能为空")
+	}
+	return s.agent.HTTPRequest(http.MethodPost, "/v1/config/llmpool/authorize/"+flowID+"/cancel", nil)
+}
+
+func (s *AgentService) LLMPoolAuthRevoke() (any, error) {
+	if err := s.ensureServer(); err != nil {
+		return nil, err
+	}
+	return s.agent.HTTPRequest(http.MethodPost, "/v1/config/llmpool/revoke", nil)
+}
+
 func (s *AgentService) ProbeModelsEndpoint(baseURL, apiKey string) ([]string, error) {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if base == "" {

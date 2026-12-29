@@ -901,7 +901,7 @@ GET /v1/workspaces/{id}/agent
 }
 ```
 
-> `model` 是 `config.ModelInfo`，窗口/输出键已统一为 `ctx_size` / `output_tokens` / `provider_max_output_tokens`；`context_window` / `default_max_tokens` / `max_output_tokens` 只在服务端从旧版 admAgent.json 读入该模型时作为**遗留字段**一并出现（内置 `admAgent/auto-model` 等内存构造的模型只有新键）。客户端读取窗口时必须新键优先、旧键兜底（桌面端见 `src/views/agent/utils.js` 的 `modelContextWindow`）。
+> `model` 是 `config.ModelInfo`，窗口/输出键已统一为 `ctx_size` / `output_tokens` / `provider_max_output_tokens`；`context_window` / `default_max_tokens` / `max_output_tokens` 只在服务端从旧版 admAgent.json 读入该模型时作为**遗留字段**一并出现。客户端读取窗口时必须新键优先、旧键兜底（桌面端见 `src/views/agent/utils.js` 的 `modelContextWindow`）。
 
 | 字段 | 类型 | 说明 |
 |------|------|------|

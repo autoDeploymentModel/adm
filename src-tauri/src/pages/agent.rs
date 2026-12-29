@@ -326,6 +326,64 @@ pub async fn update_cloud_provider(
     Ok(serde_json::json!({ "key": key, "success": true }))
 }
 
+#[derive(Deserialize)]
+pub struct LLMPoolAuthInput {
+    pub base_url: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[tauri::command]
+pub async fn llmpool_auth_start(
+    app: tauri::AppHandle,
+    input: LLMPoolAuthInput,
+) -> Result<serde_json::Value, AppError> {
+    let client = ensure_agent_server_process(&app).await?;
+    let body = serde_json::json!({
+        "base_url": input.base_url,
+        "name": input.name,
+    });
+    agent_config_request(&client, "POST", "/v1/config/llmpool/authorize", Some(body)).await
+}
+
+#[tauri::command]
+pub async fn llmpool_auth_status(
+    app: tauri::AppHandle,
+    flow_id: String,
+) -> Result<serde_json::Value, AppError> {
+    let client = ensure_agent_server_process(&app).await?;
+    agent_config_request(
+        &client,
+        "GET",
+        &format!("/v1/config/llmpool/authorize/{}", flow_id),
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn llmpool_auth_cancel(
+    app: tauri::AppHandle,
+    flow_id: String,
+) -> Result<serde_json::Value, AppError> {
+    let client = ensure_agent_server_process(&app).await?;
+    agent_config_request(
+        &client,
+        "POST",
+        &format!("/v1/config/llmpool/authorize/{}/cancel", flow_id),
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn llmpool_auth_revoke(
+    app: tauri::AppHandle,
+) -> Result<serde_json::Value, AppError> {
+    let client = ensure_agent_server_process(&app).await?;
+    agent_config_request(&client, "POST", "/v1/config/llmpool/revoke", None).await
+}
+
 #[derive(Serialize, Deserialize, Default)]
 pub struct McpServerView {
     pub name: String,

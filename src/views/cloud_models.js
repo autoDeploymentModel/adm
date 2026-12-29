@@ -33,11 +33,17 @@ const state = {
 
   closeTimer: null,
 
+  llmpoolFlowId: null,
+  llmpoolPollTimer: null,
+  llmpoolSeq: 0,
+
   loadError: "",
 };
 
 
 let toastTimer = null;
+
+const LLMPOOL_BASE_URL = "https://math.kuda520.com";
 
 const template = `
 <style>
@@ -63,6 +69,24 @@ const template = `
   .cloud-models-header {
     flex-shrink: 0;
     padding: 20px 0 12px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .cloud-models-header-main {
+    min-width: 0;
+  }
+
+  .cloud-llmpool-btn {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    margin-top: 2px;
+    white-space: nowrap;
   }
 
   .cloud-models-title {
@@ -207,6 +231,104 @@ const template = `
   }
 
   .cloud-add-btn:hover { background: rgba(var(--c-accent-rgb), 0.16); }
+
+  .cloud-llmpool-success {
+    display: none;
+    padding: 8px 0 2px;
+  }
+
+  .cloud-llmpool-success.show { display: block; }
+
+  .cloud-llmpool-success-icon {
+    width: 56px;
+    height: 56px;
+    margin: 4px auto 12px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(34, 197, 94, 0.14);
+    border: 1px solid rgba(34, 197, 94, 0.4);
+    color: #22c55e;
+  }
+
+  .cloud-llmpool-success-title {
+    text-align: center;
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--c-text-hi);
+  }
+
+  .cloud-llmpool-success-desc {
+    margin-top: 6px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--c-text-3);
+    line-height: 1.6;
+  }
+
+  .cloud-llmpool-success-card {
+    margin-top: 14px;
+    padding: 12px 14px;
+    border: 1px solid var(--c-border);
+    border-radius: 8px;
+    background: var(--c-bg);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .cloud-llmpool-success-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .cloud-llmpool-success-label {
+    flex-shrink: 0;
+    color: var(--c-text-3);
+  }
+
+  .cloud-llmpool-success-value {
+    color: var(--c-text);
+    text-align: right;
+    word-break: break-all;
+  }
+
+  .cloud-llmpool-models {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    justify-content: flex-end;
+  }
+
+  .cloud-llmpool-model-chip {
+    padding: 1px 7px;
+    border-radius: 4px;
+    background: rgba(var(--c-accent-rgb), 0.14);
+    color: var(--c-accent);
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  .cloud-llmpool-success-note {
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--c-text-3);
+    text-align: center;
+    line-height: 1.6;
+  }
+
+  .cloud-llmpool-success-actions {
+    margin-top: 14px;
+  }
+
+  .cloud-llmpool-success-actions .cloud-btn {
+    width: 100%;
+  }
 
   .cloud-dialog-overlay {
     display: none;
@@ -391,8 +513,11 @@ const template = `
 <div id="cloud-models-root">
   <div class="cloud-models-page">
     <div class="cloud-models-header">
-      <div class="cloud-models-title">${_t("云端模型管理")}</div>
-      <div class="cloud-models-desc">${_t("管理 OpenAI 兼容接口的云端模型（写入 admAgent.json 的 providers）；添加后可在 Agent 对话页的模型下拉中切换使用。")}</div>
+      <div class="cloud-models-header-main">
+        <div class="cloud-models-title">${_t("云端模型管理")}</div>
+        <div class="cloud-models-desc">${_t("管理 OpenAI 兼容接口的云端模型（写入 admAgent.json 的 providers）；添加后可在 Agent 对话页的模型下拉中切换使用。")}</div>
+      </div>
+      <button class="cloud-btn cloud-btn-secondary cloud-llmpool-btn" id="cloud-llmpool-btn">${icon("cloud", 14)} <span>${_t("llmPool 授权接入")}</span></button>
     </div>
     <div class="cloud-provider-list" id="cloud-provider-list"></div>
     <button class="cloud-add-btn" id="cloud-add-btn">${icon("plus", 14)} ${_t("添加云端模型")}</button>
@@ -437,6 +562,48 @@ const template = `
         <div class="cloud-dialog-actions">
           <button class="cloud-btn cloud-btn-secondary" id="cloud-confirm-cancel">${_t("取消")}</button>
           <button class="cloud-btn cloud-btn-danger" id="cloud-confirm-ok">${_t("删除")}</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cloud-dialog-overlay" id="cloud-llmpool-overlay">
+    <div class="cloud-dialog">
+      <div class="cloud-dialog-header">
+        <span class="cloud-dialog-title" id="cloud-llmpool-title">${_t("llmPool 授权接入")}</span>
+        <button class="cloud-dialog-close" id="cloud-llmpool-close" title="${_t("关闭")}">${icon("x", 16)}</button>
+      </div>
+      <div class="cloud-dialog-body">
+        <div id="cloud-llmpool-form">
+          <input type="text" class="cloud-input" id="cloud-llmpool-name" placeholder="${_t("客户端名称（可选，默认 admAgent @ 主机名）")}">
+          <div class="cloud-hint" id="cloud-llmpool-hint"></div>
+          <div class="cloud-msg" id="cloud-llmpool-msg"></div>
+          <div class="cloud-dialog-actions">
+            <button class="cloud-btn cloud-btn-primary" id="cloud-llmpool-start">${_t("发起授权")}</button>
+          </div>
+        </div>
+        <div class="cloud-llmpool-success" id="cloud-llmpool-success">
+          <div class="cloud-llmpool-success-icon">${icon("check", 30)}</div>
+          <div class="cloud-llmpool-success-title">${_t("授权成功")}</div>
+          <div class="cloud-llmpool-success-desc">${_t("已自动完成授权并写入 provider llmpool")}</div>
+          <div class="cloud-llmpool-success-card">
+            <div class="cloud-llmpool-success-row">
+              <span class="cloud-llmpool-success-label">Provider</span>
+              <span class="cloud-llmpool-success-value" id="cloud-llmpool-succ-provider"></span>
+            </div>
+            <div class="cloud-llmpool-success-row">
+              <span class="cloud-llmpool-success-label">Base URL</span>
+              <span class="cloud-llmpool-success-value" id="cloud-llmpool-succ-baseurl"></span>
+            </div>
+            <div class="cloud-llmpool-success-row">
+              <span class="cloud-llmpool-success-label">${_t("可用模型")}</span>
+              <span class="cloud-llmpool-models" id="cloud-llmpool-succ-models"></span>
+            </div>
+          </div>
+          <div class="cloud-llmpool-success-note">${_t("在 Agent 对话页的模型下拉中选择 llmpool/<模型名> 即可使用。")}</div>
+          <div class="cloud-dialog-actions cloud-llmpool-success-actions">
+            <button class="cloud-btn cloud-btn-primary" id="cloud-llmpool-done">${_t("完成")}</button>
+          </div>
         </div>
       </div>
     </div>
@@ -506,10 +673,21 @@ async function refreshProviders() {
 }
 
 
+function hasLLMPoolProvider() {
+  return state.providers.some(function(p) { return p && p.key === "llmpool"; });
+}
+
+function syncLLMPoolEntry() {
+  var btn = document.getElementById("cloud-llmpool-btn");
+  if (!btn) return;
+  btn.style.display = hasLLMPoolProvider() ? "none" : "";
+}
+
 function renderList() {
   var container = document.getElementById("cloud-provider-list");
   if (!container) return;
   container.innerHTML = "";
+  syncLLMPoolEntry();
 
   if (state.loadError) {
     renderLoadError(container);
@@ -536,24 +714,37 @@ function renderList() {
 
     var card = document.createElement("div");
     card.className = "cloud-provider-card";
+    var actionsHtml = p.key === "llmpool"
+      ? '<button class="cloud-action-btn danger" data-act="revoke">' + _t("撤销授权") + "</button>"
+      : '<button class="cloud-action-btn" data-act="edit">' + _t("修改") + "</button>" +
+        '<button class="cloud-action-btn danger" data-act="delete">' + _t("删除") + "</button>";
     card.innerHTML =
       '<div class="cloud-card-header">' +
         '<span class="cloud-card-name">' + escapeHtml(p.name || p.key) +
           (isActive ? '<span class="cloud-card-badge">' + _t("当前使用") + "</span>" : "") +
         "</span>" +
-        '<span class="cloud-card-actions">' +
-          '<button class="cloud-action-btn" data-act="edit">' + _t("修改") + "</button>" +
-          '<button class="cloud-action-btn danger" data-act="delete">' + _t("删除") + "</button>" +
-        "</span>" +
+        '<span class="cloud-card-actions">' + actionsHtml + "</span>" +
       "</div>" +
       '<div class="cloud-card-detail">' + detail + "</div>";
 
-    card.querySelector('[data-act="edit"]').addEventListener("click", function() {
-      openEditDialog(p);
-    });
-    card.querySelector('[data-act="delete"]').addEventListener("click", function() {
-      askDelete(p);
-    });
+    var editBtn = card.querySelector('[data-act="edit"]');
+    if (editBtn) {
+      editBtn.addEventListener("click", function() {
+        openEditDialog(p);
+      });
+    }
+    var revokeBtn = card.querySelector('[data-act="revoke"]');
+    if (revokeBtn) {
+      revokeBtn.addEventListener("click", function() {
+        askLLMPoolRevoke(p);
+      });
+    }
+    var deleteBtn = card.querySelector('[data-act="delete"]');
+    if (deleteBtn) {
+      deleteBtn.addEventListener("click", function() {
+        askDelete(p);
+      });
+    }
     container.appendChild(card);
   });
 }
@@ -1047,27 +1238,43 @@ async function submitModel() {
 
 
 
-let pendingDelete = null;
+let pendingConfirm = null;
 
-
-
-
-function askDelete(p) {
-  pendingDelete = p;
-  var text = document.getElementById("cloud-confirm-text");
-  if (text) text.textContent = _t("确定删除云端模型「") + (p.name || p.key) + _t("」？");
+function openConfirm(action, p, text, okLabel) {
+  pendingConfirm = { action: action, provider: p };
+  var textEl = document.getElementById("cloud-confirm-text");
+  if (textEl) textEl.textContent = text;
+  var okBtn = document.getElementById("cloud-confirm-ok");
+  if (okBtn) okBtn.textContent = okLabel;
   document.getElementById("cloud-confirm-overlay").classList.add("show");
 }
 
+function askDelete(p) {
+  openConfirm("delete", p, _t("确定删除云端模型「") + (p.name || p.key) + _t("」？"), _t("删除"));
+}
+
+function askLLMPoolRevoke(p) {
+  openConfirm("revoke", p, _t("确定撤销 llmPool 授权？撤销后将立即吊销 llmPool 中的客户端令牌，并移除本地的 llmpool provider。"), _t("撤销授权"));
+}
+
 function closeConfirm() {
-  pendingDelete = null;
+  pendingConfirm = null;
   document.getElementById("cloud-confirm-overlay").classList.remove("show");
 }
 
-async function doDelete() {
-  var p = pendingDelete;
-  pendingDelete = null;
+async function doConfirm() {
+  var pending = pendingConfirm;
+  pendingConfirm = null;
   document.getElementById("cloud-confirm-overlay").classList.remove("show");
+  if (!pending) return;
+  if (pending.action === "revoke") {
+    await doLLMPoolRevoke(pending.provider);
+    return;
+  }
+  await doDelete(pending.provider);
+}
+
+async function doDelete(p) {
   if (!p) return;
   if (isActiveProvider(p.key)) {
     var check = checkCloudModelSwitch("local", "Local Model", localContextWindow());
@@ -1087,9 +1294,230 @@ async function doDelete() {
   }
 }
 
+function llmpoolRevokeErrorDetail(e) {
+  var text = String(e || "");
+  var idx = text.indexOf("{");
+  if (idx === -1) return "";
+  try {
+    var data = JSON.parse(text.slice(idx));
+    if (data && typeof data.message === "string") return data.message;
+  } catch (_) {}
+  return "";
+}
+
+async function doLLMPoolRevoke(p) {
+  if (!p) return;
+  if (isActiveProvider(p.key)) {
+    var check = checkCloudModelSwitch("local", "Local Model", localContextWindow());
+    if (!check.ok) {
+      showToast(check.notice, true);
+      return;
+    }
+  }
+  try {
+    await invoke("llmpool_auth_revoke");
+    var deactivated = await deactivateIfActive(p.key);
+    await refreshProviders();
+    if (!deactivated) return;
+    showToast(_t("已撤销 llmPool 授权"), false);
+  } catch (e) {
+    var detail = llmpoolRevokeErrorDetail(e);
+    showToast(_t("撤销授权失败: ") + (detail || friendlyError(e)), true);
+  }
+}
+
+
+function llmpoolMsg(text, isError) {
+  var el = document.getElementById("cloud-llmpool-msg");
+  if (!el) return;
+  el.textContent = text || "";
+  el.style.color = isError ? "#ef4444" : "";
+}
+
+function llmpoolShowStep(step) {
+  var formEl = document.getElementById("cloud-llmpool-form");
+  var successEl = document.getElementById("cloud-llmpool-success");
+  var titleEl = document.getElementById("cloud-llmpool-title");
+  if (formEl) formEl.style.display = step === "success" ? "none" : "";
+  if (successEl) successEl.classList.toggle("show", step === "success");
+  if (titleEl) titleEl.textContent = step === "success" ? _t("授权成功") : _t("llmPool 授权接入");
+}
+
+function renderLLMPoolSuccess(data) {
+  var provider = (data && data.provider) || {};
+  var providerEl = document.getElementById("cloud-llmpool-succ-provider");
+  if (providerEl) {
+    providerEl.textContent = (provider.name || "llmPool") + " · " + (provider.key || "llmpool");
+  }
+  var baseEl = document.getElementById("cloud-llmpool-succ-baseurl");
+  if (baseEl) baseEl.textContent = provider.base_url || (data && data.base_url) || "";
+  var modelsEl = document.getElementById("cloud-llmpool-succ-models");
+  if (!modelsEl) return;
+  modelsEl.replaceChildren();
+  var models = provider.models || [];
+  if (!models.length) {
+    var empty = document.createElement("span");
+    empty.className = "cloud-llmpool-success-value";
+    empty.textContent = _t("暂无可用模型（请检查 llmPool 通道配置）");
+    modelsEl.appendChild(empty);
+    return;
+  }
+  models.forEach(function(m) {
+    var chip = document.createElement("span");
+    chip.className = "cloud-llmpool-model-chip";
+    chip.textContent = m.id;
+    modelsEl.appendChild(chip);
+  });
+}
+
+function stopLLMPoolPoll() {
+  if (state.llmpoolPollTimer !== null) {
+    clearTimeout(state.llmpoolPollTimer);
+    state.llmpoolPollTimer = null;
+  }
+}
+
+function resetLLMPoolDialog() {
+  stopLLMPoolPoll();
+  state.llmpoolSeq++;
+  state.llmpoolFlowId = null;
+  llmpoolShowStep("form");
+  var startBtn = document.getElementById("cloud-llmpool-start");
+  if (startBtn) {
+    startBtn.disabled = false;
+    startBtn.textContent = _t("发起授权");
+  }
+  llmpoolMsg("", false);
+}
+
+function openLLMPoolDialog() {
+  if (hasLLMPoolProvider()) {
+    showToast(_t("已授权 llmPool，如需重新授权请先撤销授权"), true);
+    return;
+  }
+  resetLLMPoolDialog();
+  var hint = document.getElementById("cloud-llmpool-hint");
+  if (hint) {
+    hint.textContent = _t("点击「发起授权」将自动完成授权并写入 provider llmpool，无需后台批准。");
+  }
+  document.getElementById("cloud-llmpool-overlay").classList.add("show");
+}
+
+function closeLLMPoolDialog() {
+  var flowId = state.llmpoolFlowId;
+  var pending = state.llmpoolPollTimer !== null;
+  resetLLMPoolDialog();
+  document.getElementById("cloud-llmpool-overlay").classList.remove("show");
+  if (pending && flowId) {
+    invoke("llmpool_auth_cancel", { flowId: flowId }).catch(function() {});
+  }
+}
+
+function scheduleLLMPoolPoll(seq, delay) {
+  stopLLMPoolPoll();
+  state.llmpoolPollTimer = setTimeout(function() { pollLLMPoolAuth(seq); }, delay || 300);
+}
+
+async function pollLLMPoolAuth(seq) {
+  state.llmpoolPollTimer = null;
+  if (seq !== state.llmpoolSeq || !state.llmpoolFlowId) return;
+  var res;
+  try {
+    res = await invoke("llmpool_auth_status", { flowId: state.llmpoolFlowId });
+  } catch (e) {
+    if (seq !== state.llmpoolSeq) return;
+    llmpoolMsg(_t("查询授权状态失败: ") + e, true);
+    scheduleLLMPoolPoll(seq);
+    return;
+  }
+  if (seq !== state.llmpoolSeq) return;
+  if (!res || !res.state) {
+    scheduleLLMPoolPoll(seq);
+    return;
+  }
+  if (res.state === "pending") {
+    llmpoolMsg(_t("正在自动完成授权…"), false);
+    scheduleLLMPoolPoll(seq);
+    return;
+  }
+  if (res.state === "authorized") {
+    stopLLMPoolPoll();
+    state.llmpoolFlowId = null;
+    var startBtn = document.getElementById("cloud-llmpool-start");
+    if (startBtn) {
+      startBtn.disabled = false;
+      startBtn.textContent = _t("发起授权");
+    }
+    await load();
+    renderLLMPoolSuccess(res);
+    llmpoolShowStep("success");
+    showToast(_t("llmPool 授权成功"), false);
+    return;
+  }
+  state.llmpoolFlowId = null;
+  var btn = document.getElementById("cloud-llmpool-start");
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = _t("发起授权");
+  }
+  var text = "";
+  if (res.state === "denied") text = _t("授权被拒绝");
+  else if (res.state === "expired") text = _t("授权已过期，请重新发起授权");
+  else if (res.state === "canceled") text = _t("授权已取消");
+  else text = res.message || _t("授权失败");
+  llmpoolMsg(text, true);
+}
+
+async function startLLMPoolAuth() {
+  var nameInput = $input("cloud-llmpool-name");
+  var name = ((nameInput && nameInput.value) || "").trim();
+  if (hasLLMPoolProvider()) {
+    llmpoolMsg(_t("已授权 llmPool，如需重新授权请先撤销授权"), true);
+    return;
+  }
+  var oldFlow = state.llmpoolFlowId;
+  var seq = ++state.llmpoolSeq;
+  stopLLMPoolPoll();
+  state.llmpoolFlowId = null;
+  llmpoolMsg(_t("正在向 llmPool 发起授权…"), false);
+  var startBtn = document.getElementById("cloud-llmpool-start");
+  if (startBtn) {
+    startBtn.disabled = true;
+    startBtn.textContent = _t("授权中…");
+  }
+  if (oldFlow) invoke("llmpool_auth_cancel", { flowId: oldFlow }).catch(function() {});
+  var res;
+  try {
+    res = await invoke("llmpool_auth_start", { input: { base_url: LLMPOOL_BASE_URL, name: name } });
+  } catch (e) {
+    if (seq !== state.llmpoolSeq) return;
+    if (startBtn) {
+      startBtn.disabled = false;
+      startBtn.textContent = _t("发起授权");
+    }
+    llmpoolMsg(_t("发起授权失败: ") + e, true);
+    return;
+  }
+  if (seq !== state.llmpoolSeq) return;
+  state.llmpoolFlowId = (res && res.flow_id) || null;
+  if (!state.llmpoolFlowId) {
+    if (startBtn) {
+      startBtn.disabled = false;
+      startBtn.textContent = _t("发起授权");
+    }
+    llmpoolMsg(_t("授权响应异常"), true);
+    return;
+  }
+  llmpoolMsg(_t("正在自动完成授权…"), false);
+  scheduleLLMPoolPoll(seq, 200);
+}
 
 function bindEvents() {
   document.getElementById("cloud-add-btn").addEventListener("click", openAddDialog);
+  document.getElementById("cloud-llmpool-btn").addEventListener("click", openLLMPoolDialog);
+  document.getElementById("cloud-llmpool-close").addEventListener("click", closeLLMPoolDialog);
+  document.getElementById("cloud-llmpool-start").addEventListener("click", startLLMPoolAuth);
+  document.getElementById("cloud-llmpool-done").addEventListener("click", closeLLMPoolDialog);
   document.getElementById("cloud-model-close").addEventListener("click", closeDialog);
   document.getElementById("cloud-model-submit").addEventListener("click", submitModel);
 
@@ -1114,7 +1542,7 @@ function bindEvents() {
   });
   document.getElementById("cloud-confirm-close").addEventListener("click", closeConfirm);
   document.getElementById("cloud-confirm-cancel").addEventListener("click", closeConfirm);
-  document.getElementById("cloud-confirm-ok").addEventListener("click", doDelete);
+  document.getElementById("cloud-confirm-ok").addEventListener("click", doConfirm);
 }
 
 export default {
@@ -1136,6 +1564,12 @@ export default {
     state.fetchSeq++;
     if (state.closeTimer !== null) { clearTimeout(state.closeTimer); state.closeTimer = null; }
     if (toastTimer !== null) { clearTimeout(toastTimer); toastTimer = null; }
+    if (state.llmpoolFlowId && state.llmpoolPollTimer !== null) {
+      invoke("llmpool_auth_cancel", { flowId: state.llmpoolFlowId }).catch(function() {});
+    }
+    stopLLMPoolPoll();
+    state.llmpoolFlowId = null;
+    state.llmpoolSeq++;
     document.removeEventListener("mousedown", onModelIdDocMouseDown);
     document.removeEventListener("scroll", onModelIdViewportChange, true);
     window.removeEventListener("resize", onModelIdViewportChange);

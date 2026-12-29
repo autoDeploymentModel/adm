@@ -86,7 +86,7 @@
 | `#/list` | `views/model_list.js` | 模型类型 TAB（text/vision/image/tts/asr）、远程清单+缓存、本地模型扫描、分片 `.part` 进度、下载/删除、启动/停止、llama.cpp 安装/升级/重装、Docker 模型部署/启停/取消/删除、WebUI 打开、内存可用性校验 | `fetch_model_list`、`get_cached_model_list`、`scan_local_models`、`download_model`、`start_model`、`docker_*`、`check_update` |
 | `#/agent` | `views/agent.js` + `agent/*` | 工作区选择/新增/默认/删除、会话列表分页、消息按轮懒渲染、流式输出、Markdown、工具卡片、推理折叠、决策模式、权限确认、Skill 选择、MCP/LSP 面板、模型/推理强度、附件/PDF 分批、项目记忆、手动压缩、撤销、大纲、Todo、微信跟随、自动续跑、状态栏 | `agent_http_request`、`agent_subscribe_events`、`start/stop_agent_server`、`create/switch_workspace`、`read/update_project_memory`、`check_git_repo`、附件/剪贴板命令 |
 | `#/settings` | `views/settings.js` | 模型启动参数、多卡模式、外观主题、语言、微信 Bot 绑定/二维码/配对码/活动、网络代理、版本信息、重新安装 llama.cpp、检查更新、关于 | `load/save_settings`、`get_*_version`、`start_ilink_login` 等、`reinstall_llamacpp` |
-| `#/cloud` | `views/cloud_models.js` | 云端 Provider 列表、添加/编辑/删除、Base URL/API Key/模型 ID/上下文/图片能力、`/models` 探测、激活模型、热同步服务端 | `list/add/update/delete_cloud_provider`、`probe_models_endpoint`、`agent_http_request` |
+| `#/cloud` | `views/cloud_models.js` | 云端 Provider 列表、添加/编辑/删除、Base URL/API Key/模型 ID/上下文/图片能力、`/models` 探测、激活模型、热同步服务端；llmPool 授权接入（自动授权弹窗 + 独立授权成功视图；已授权后隐藏接入入口，llmpool 卡片仅显示「撤销授权」） | `list/add/update/delete_cloud_provider`、`llmpool_auth_start/status/cancel/revoke`、`probe_models_endpoint`、`agent_http_request` |
 | `#/skills` | `views/skills.js` | 技能商店/我的技能、搜索、商店安装、本地 ZIP 上传、安装位置（全局/项目）、卸载、查看 SKILL.md、安装来源 | `fetch_skill_store`、`install_skill`、`install_skill_from_zip`、`uninstall_skill`、`list_installed_skills` |
 | `#/stats` | `views/stats.js` | 底部栏「统计」（技能管理右侧）：综合总汇（对话轮次 / 累计用时 / 工具调用 / 估算 Token）、Token 构成条、近 30 天趋势、常用工具 Top 6、按项目列表（排序 / 展开详情）、刷新（`?force=1`）与错误态重试；排序存服务端 `desktop.ui.stats_sort` | `agent_http_request`（`GET /v1/settings`、`GET|PATCH /v1/settings` 的排序写入、`GET /v1/stats/overview`）；无新增命令 |
 | 壳层 | `index.html` | 硬件栏（CPU/内存/GPU 多卡下拉）、底部导航、托盘、单实例、全局更新弹窗、模型生命周期提示、路由拦截、全局错误日志、主题变量 | `get_system_info`、`check_update`、`download_app_update`、`install_app_update`、`get_platform_*` |
@@ -375,6 +375,10 @@ export async function dispatch(cmd, args) {
 | 旧命令 | 前端传入 | Go 绑定调用 |
 | --- | --- | --- |
 | `add_cloud_provider` | `{ input: {...} }` | `Cloud.AddCloudProvider(a.input)` |
+| `llmpool_auth_start` | `{ input: { base_url, name } }` | `Agent.LLMPoolAuthStart(a.input)` |
+| `llmpool_auth_status` | `{ flowId }` | `Agent.LLMPoolAuthStatus(a.flowId)` |
+| `llmpool_auth_cancel` | `{ flowId }` | `Agent.LLMPoolAuthCancel(a.flowId)` |
+| `llmpool_auth_revoke` | 无参数 | `Agent.LLMPoolAuthRevoke()` |
 | `update_cloud_provider` | `{ key, input: {...} }` | `Cloud.UpdateCloudProvider(a.key, a.input)` |
 | `add_mcp_server` | `{ input: {...} }` | `Mcp.AddMcpServer(a.input)` |
 | `update_mcp_server` | `{ originalName, input }` | `Mcp.UpdateMcpServer(a.originalName, a.input)` |

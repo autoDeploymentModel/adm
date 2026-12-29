@@ -189,6 +189,15 @@ func (b *BridgeService) Invoke(command string, args map[string]any) (any, error)
 		return b.agent.UpdateCloudProvider(str(args, "key"), input)
 	case "delete_cloud_provider":
 		return b.agent.DeleteCloudProvider(str(args, "key"))
+	case "llmpool_auth_start":
+		input := mapArg(args, "input")
+		return b.agent.LLMPoolAuthStart(input)
+	case "llmpool_auth_status":
+		return b.agent.LLMPoolAuthStatus(str(args, "flowId"))
+	case "llmpool_auth_cancel":
+		return b.agent.LLMPoolAuthCancel(str(args, "flowId"))
+	case "llmpool_auth_revoke":
+		return b.agent.LLMPoolAuthRevoke()
 	case "probe_models_endpoint":
 		return b.agent.ProbeModelsEndpoint(str(args, "baseUrl"), str(args, "apiKey"))
 	case "list_mcp_servers":

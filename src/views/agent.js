@@ -17,7 +17,7 @@ import { setupSSEListener, cancelScheduledLoadTools, cancelRunCompleteFallback, 
 import { loadTools, activateToolsTab } from "./agent/tools.js";
 import { switchModel, refreshServerProviders, resolveAgentModel, updateModelDropdown, updateModelBtn, refreshAgentInfo, setAddCloudModelHandler } from "./agent/model.js";
 import { enableAutoCompact, updateWorkspaceSelector, toggleWorkDirDropdown, closeWorkDirDropdown, validateWorkDirs } from "./agent/workspace.js";
-import { showSettings, hideSettings, updateSettingsUI, renderVisionModelSelect, BUILTIN_VISION_KEY } from "./agent/settings_dialog.js";
+import { showSettings, hideSettings, updateSettingsUI, renderVisionModelSelect } from "./agent/settings_dialog.js";
 import { addPendingFiles, parseUriListPaths, addPastedPaths, looksLikeFilePath } from "./agent/attach.js";
 import { bindSkillSelectorEvents, initSkillSelector, clearAttachedSkillsAfterSend } from "./agent/skill_selector.js";
 import { bindCompactBtnEvents } from "./agent/compact.js";
@@ -553,7 +553,7 @@ function bindEvents() {
     if (tempVal !== null && (!Number.isFinite(tempVal) || tempVal < 0 || tempVal > 1)) {
       tempVal = typeof S.settings.agent_temperature === "number" ? S.settings.agent_temperature : null;
     }
-    var vision = $input("settings-vision-model").value || BUILTIN_VISION_KEY;
+    var vision = $input("settings-vision-model").value || "";
     var allowAll = $input("settings-allow-all-tools").checked;
     var lsp = $input("settings-lsp-enabled").checked;
     var browserEnabled = $input("settings-browser-enabled").checked;
@@ -562,7 +562,8 @@ function bindEvents() {
     var debugLogging = $input("settings-debug-logging").checked;
 
     var agentPatch = {};
-    if (vision !== (S.settings.agent_vision_model || BUILTIN_VISION_KEY)) agentPatch.vision_model = vision;
+    var prevVision = S.settings.agent_vision_model || "";
+    if (vision !== prevVision) agentPatch.vision_model = vision === "" ? null : vision;
     if (allowAll !== (S.settings.agent_allow_all_tools === true)) agentPatch.allow_all_tools = allowAll;
     if (lsp !== (S.settings.agent_lsp_enabled === true)) agentPatch.lsp_enabled = lsp;
     if (browserEnabled !== (S.settings.agent_browser_enabled === true)) agentPatch.browser_enabled = browserEnabled;
