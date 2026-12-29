@@ -959,52 +959,53 @@ function alignMessagesInContainer(container, items, allowDecision, decisionCardK
     var key = String(msg.id || ("idx" + msgIdx));
     var el = existing[key];
     if (el) delete existing[key];
-    var sig = msgSignature(msg);
-
-
-
     var decisionState = decisionCardKey || null;
-    if (el && el._admSig === sig && el._admDecisionKey === decisionState) {
+    if (!(el && el._admMsgRef === msg && el._admDecisionKey === decisionState)) {
+      var sig = msgSignature(msg);
+      if (el && el._admSig === sig && el._admDecisionKey === decisionState) {
 
-    } else if (el && tryAppendMessageParts(el, msg, callResultMap, allowDecision, decisionCardKey) &&
-               updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKey)) {
-
-
-      el._admSig = sig;
-      el._admDecisionKey = decisionState;
-    } else if (el && updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKey)) {
-      el._admSig = sig;
-      el._admDecisionKey = decisionState;
-    } else {
-      var fresh = buildMessageNode(msg, key, callResultMap, allowDecision, decisionCardKey);
-      if (!fresh) { if (el) el.remove(); return; }
-       (fresh)._admSig = sig;
-       (fresh)._admDecisionKey = decisionState;
-      if (el) {
+      } else if (el && tryAppendMessageParts(el, msg, callResultMap, allowDecision, decisionCardKey) &&
+                 updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKey)) {
 
 
-        var openKeys = {};
-        el.querySelectorAll("details[data-key][open]").forEach(function(d) {
-          if (!d.classList.contains("msg-reasoning")) {
-            openKeys[d.getAttribute("data-key")] = true;
-          }
-        });
+        el._admSig = sig;
+        el._admDecisionKey = decisionState;
+      } else if (el && updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKey)) {
+        el._admSig = sig;
+        el._admDecisionKey = decisionState;
+      } else {
+        var fresh = buildMessageNode(msg, key, callResultMap, allowDecision, decisionCardKey);
+        if (!fresh) { if (el) el.remove(); return; }
+         (fresh)._admSig = sig;
+         (fresh)._admDecisionKey = decisionState;
+        if (el) {
 
-         (fresh)._admDetailsState =  (el)._admDetailsState;
-        if ( (el)._admDetailsState) {
-          fresh.querySelectorAll("details.msg-reasoning[data-key]").forEach(function(d) {
-            var us =  (el)._admDetailsState[d.getAttribute("data-key")];
-            if (us !== undefined) {
-               (d).open = us;
 
-              if (us) ensureReasoningBody(d);
+          var openKeys = {};
+          el.querySelectorAll("details[data-key][open]").forEach(function(d) {
+            if (!d.classList.contains("msg-reasoning")) {
+              openKeys[d.getAttribute("data-key")] = true;
             }
           });
+
+           (fresh)._admDetailsState =  (el)._admDetailsState;
+          if ( (el)._admDetailsState) {
+            fresh.querySelectorAll("details.msg-reasoning[data-key]").forEach(function(d) {
+              var us =  (el)._admDetailsState[d.getAttribute("data-key")];
+              if (us !== undefined) {
+                 (d).open = us;
+
+                if (us) ensureReasoningBody(d);
+              }
+            });
+          }
+          fresh.querySelectorAll("details[data-key]").forEach(function(d) { if (openKeys[d.getAttribute("data-key")])  (d).open = true; });
+          el.replaceWith(fresh);
         }
-        fresh.querySelectorAll("details[data-key]").forEach(function(d) { if (openKeys[d.getAttribute("data-key")])  (d).open = true; });
-        el.replaceWith(fresh);
+        el = fresh;
       }
-      el = fresh;
+      var refEl = (el);
+      refEl._admMsgRef = msg;
     }
     var expected = container.children[pos];
     if (expected !== el) container.insertBefore(el, expected || null);
@@ -1016,6 +1017,8 @@ function alignMessagesInContainer(container, items, allowDecision, decisionCardK
 
   container.querySelectorAll("details.msg-tool-call[data-call-id]").forEach(function(det) {
     var rp = callResultMap[det.getAttribute("data-call-id")] || null;
+    if (det._admResultRef === rp) return;
+    det._admResultRef = rp;
     var sec = det.querySelector(":scope > .msg-tool-result-content");
     var summary = det.firstElementChild;
     if (rp && rp.data) {
@@ -1283,18 +1286,28 @@ function updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKe
         break;
       case "tool_call":
         var ts = pe.firstElementChild;
+        var rp = map[String(d.id)] || null;
+        var peRef = (pe);
         if (ts) {
-          var rp = map[String(d.id)] || null;
           var failed = !!(rp && rp.data && rp.data.is_error);
           var retryable = failed && toolRetryHint(rp.data);
-          ts.innerHTML = iconSummary("wrench", (d.name || "tool") + toolStatusSuffix(d.finished !== false, failed, retryable));
+          var summaryHtml = iconSummary("wrench", (d.name || "tool") + toolStatusSuffix(d.finished !== false || !!rp, failed, retryable));
+          if (peRef._admSummaryHtml !== summaryHtml) {
+            ts.innerHTML = summaryHtml;
+            peRef._admSummaryHtml = summaryHtml;
+          }
           if (failed) ts.style.color = toolStatusColor(retryable);
         }
 
         var ti = pe.querySelector(":scope > .msg-tool-input");
         if (ti) {
-          try { ti.textContent = _t("输入: ") + JSON.stringify(JSON.parse(d.input || "{}"), null, 2); }
-          catch (_) { ti.textContent = _t("输入: ") + (d.input || ""); }
+          var tiRef = (ti);
+          var rawInput = d.input || "";
+          if (tiRef._admInputRaw !== rawInput) {
+            tiRef._admInputRaw = rawInput;
+            try { ti.textContent = _t("输入: ") + JSON.stringify(JSON.parse(rawInput || "{}"), null, 2); }
+            catch (_) { ti.textContent = _t("输入: ") + rawInput; }
+          }
         }
 
         var sec = pe.querySelector(":scope > .msg-tool-result-content");

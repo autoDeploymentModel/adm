@@ -27,17 +27,22 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
+fn claim_exit_cleanup(state: &AppState) -> bool {
+    !state
+        .app_exiting
+        .swap(true, std::sync::atomic::Ordering::SeqCst)
+}
+
 pub(crate) fn cleanup_processes(app: &tauri::AppHandle) {
     let state = app.state::<AppState>();
+    if !claim_exit_cleanup(&state) {
+        return;
+    }
 
     let _start_guard = state
         .model_start_lock
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-
-    state
-        .app_exiting
-        .store(true, std::sync::atomic::Ordering::SeqCst);
 
     let pid_opt = state.running_process.lock().ok().and_then(|l| *l);
     if let Some(pid) = pid_opt {
@@ -305,4 +310,16 @@ pub fn run() {
             cleanup_processes(app_handle);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claim_exit_cleanup_runs_only_once() {
+        let state = AppState::new();
+        assert!(claim_exit_cleanup(&state));
+        assert!(!claim_exit_cleanup(&state));
+    }
 }
