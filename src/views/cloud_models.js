@@ -79,14 +79,29 @@ const template = `
     min-width: 0;
   }
 
+  .cloud-llmpool-entry {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+
   .cloud-llmpool-btn {
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     padding: 8px 14px;
-    margin-top: 2px;
     white-space: nowrap;
+  }
+
+  .cloud-llmpool-hint {
+    font-size: 12px;
+    color: var(--c-text-3);
+    line-height: 1.6;
+    text-align: center;
   }
 
   .cloud-models-title {
@@ -217,7 +232,7 @@ const template = `
     flex-shrink: 0;
     width: 100%;
     padding: 10px 12px;
-    margin-bottom: 16px;
+    margin-bottom: 12px;
     border-radius: 8px;
     border: 1px dashed var(--c-accent);
     background: rgba(var(--c-accent-rgb), 0.08);
@@ -517,10 +532,13 @@ const template = `
         <div class="cloud-models-title">${_t("云端模型管理")}</div>
         <div class="cloud-models-desc">${_t("管理 OpenAI 兼容接口的云端模型（写入 admAgent.json 的 providers）；添加后可在 Agent 对话页的模型下拉中切换使用。")}</div>
       </div>
-      <button class="cloud-btn cloud-btn-secondary cloud-llmpool-btn" id="cloud-llmpool-btn">${icon("cloud", 14)} <span>${_t("llmPool 授权接入")}</span></button>
     </div>
     <div class="cloud-provider-list" id="cloud-provider-list"></div>
     <button class="cloud-add-btn" id="cloud-add-btn">${icon("plus", 14)} ${_t("添加云端模型")}</button>
+    <div class="cloud-llmpool-entry" id="cloud-llmpool-entry">
+      <button class="cloud-btn cloud-btn-secondary cloud-llmpool-btn" id="cloud-llmpool-btn">${icon("cloud", 14)} <span>${_t("llmPool 授权接入")}</span></button>
+      <div class="cloud-llmpool-hint">${_t("llmPool 免费提供国内大模型，会收集用户数据，请谨慎使用")}</div>
+    </div>
   </div>
 
   
@@ -678,9 +696,9 @@ function hasLLMPoolProvider() {
 }
 
 function syncLLMPoolEntry() {
-  var btn = document.getElementById("cloud-llmpool-btn");
-  if (!btn) return;
-  btn.style.display = hasLLMPoolProvider() ? "none" : "";
+  var entry = document.getElementById("cloud-llmpool-entry");
+  if (!entry) return;
+  entry.style.display = hasLLMPoolProvider() ? "none" : "";
 }
 
 function renderList() {
