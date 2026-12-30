@@ -1985,7 +1985,17 @@ function updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKe
           break;
         }
 
-        scheduleMarkdownText(pe, d.text || "");
+        var rawText = d.text || "";
+        if (!String(rawText).trim()) {
+          cancelScheduledMarkdown(pe);
+          var emptyRef =  (pe);
+          if (pe.firstChild) pe.textContent = "";
+          emptyRef._admMdText = "";
+          emptyRef._admMdFence = false;
+          emptyRef._admMdPlain = false;
+          break;
+        }
+        scheduleMarkdownText(pe, rawText);
         break;
       case "reasoning":
 
