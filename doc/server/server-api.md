@@ -1389,6 +1389,26 @@ PATCH 写配置并重载工作区配置快照；`enabled` 实际变化时会调�
 
 ---
 
+### 5.8 刷新 llmPool Provider 模型
+
+```
+POST /v1/config/llmpool/refresh
+```
+
+仅接受本机（loopback）请求，无请求体。读取 `providers.llmpool` 的 `base_url` / `api_key` 请求 llmPool `/v1/models`（3s 超时），按返回刷新已有模型元数据（`ctx_size` / `provider_max_output_tokens` / `supports_images`）并追加新模型（已有但这次未返回的模型保留，空列表不改配置）；有变化时写回 `admAgent.json` 的 `providers.llmpool.models`、重载工作区配置并刷新已初始化 coordinator 的活模型（`UpdateModels`）。未授权 llmPool 时幂等返回 `changed:false`；llmPool 不可达或令牌失效返回 `200`、`changed:false` 且不改配置（`refresh_error` 带错误文案，10s 失败冷却内直接复用上次错误）；自动刷新属 best-effort，不用 5xx 避免桌面日志噪声。桌面端在云端模型页挂载/窗口聚焦、Agent 页启动/窗口聚焦/打开模型下拉、切换工作目录时调用。
+
+**响应** `200 OK`（`configMutationResult`）：
+
+```json
+{
+  "revision": 44,
+  "changed": true,
+  "reload_errors": []
+}
+```
+
+---
+
 ## 6. LSP 接口
 
 ### 6.1 列出 LSP 客户端
@@ -2358,3 +2378,4 @@ GUI 准备退出或升级：
 | 72 | POST | `/v1/settings/workdirs/validate` | 校验并移除失效工作目录 |
 | 73 | PUT | `/v1/clients/{client_id}/lease` | 注册/续期客户端租约 |
 | 74 | GET | `/v1/stats/overview` | 统计总览（全部工作目录聚合；`?force=1` 强制重算） |
+| 75 | POST | `/v1/config/llmpool/refresh` | 刷新 llmPool provider 模型元数据 |

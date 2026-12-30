@@ -8,7 +8,7 @@ import { log } from "./log.js";
 import { renderMessages, renderTodos } from "./render.js";
 import { loadConversations, renderConversationList, syncWxFollowSession } from "./session.js";
 import { loadTools } from "./tools.js";
-import { refreshAgentInfo, refreshServerProviders, updateModelDropdown } from "./model.js";
+import { refreshAgentInfo, refreshServerProviders, refreshLLMPoolProvider, updateModelDropdown } from "./model.js";
 import { resetPermissionState } from "./permission.js";
 import { reconcilePdfBatching } from "./pdf_batch.js";
 import { updateDecisionModeUI } from "./decision_mode.js";
@@ -179,6 +179,7 @@ export async function switchToWorkspace(wsId, wsPath) {
 
 
 async function refreshProvidersOnSwitch(wsId) {
+  var llmpoolChanged = await refreshLLMPoolProvider();
   try {
     S.providers = await invoke("list_cloud_providers");
   } catch (_) {
@@ -212,6 +213,7 @@ async function refreshProvidersOnSwitch(wsId) {
   S.serverProvidersLoaded = false;
   await refreshServerProviders();
   updateModelDropdown();
+  if (llmpoolChanged) await refreshAgentInfo();
 }
 
 

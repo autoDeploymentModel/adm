@@ -8,7 +8,7 @@ import { friendlyError } from "./agent/error.js";
 import { escapeHtml, parseContextSize, slugifyProviderKey, getRequestReasoningEffort, $input } from "./agent/utils.js";
 import { api, invoke } from "./agent/api.js";
 import { loadSettings, patchSettings, loadDesktopSettings, toAgentSettingsView } from "../settings.js";
-import { checkModelSwitch, modelCompactionLimit } from "./agent/model.js";
+import { checkModelSwitch, modelCompactionLimit, refreshLLMPoolProvider } from "./agent/model.js";
 
 
 
@@ -677,6 +677,10 @@ async function load() {
 
   var overlay = document.getElementById("cloud-model-overlay");
   if (overlay && overlay.classList.contains("show")) updateKeyHint();
+  if (seq === state.seq && hasLLMPoolProvider()) {
+    var changed = await refreshLLMPoolProvider();
+    if (changed && seq === state.seq) await refreshProviders();
+  }
 }
 
 async function refreshProviders() {
@@ -1563,6 +1567,11 @@ function bindEvents() {
   document.getElementById("cloud-confirm-ok").addEventListener("click", doConfirm);
 }
 
+function onCloudModelsFocus() {
+  if (document.visibilityState === "hidden") return;
+  load();
+}
+
 export default {
   template,
 
@@ -1573,6 +1582,7 @@ export default {
     root.innerHTML = template;
     state.editingKey = null;
     bindEvents();
+    window.addEventListener("focus", onCloudModelsFocus);
     load();
 
     if (params && params.add === "1") openAddDialog();
@@ -1580,6 +1590,7 @@ export default {
   unmount() {
     state.seq++;
     state.fetchSeq++;
+    window.removeEventListener("focus", onCloudModelsFocus);
     if (state.closeTimer !== null) { clearTimeout(state.closeTimer); state.closeTimer = null; }
     if (toastTimer !== null) { clearTimeout(toastTimer); toastTimer = null; }
     if (state.llmpoolFlowId && state.llmpoolPollTimer !== null) {

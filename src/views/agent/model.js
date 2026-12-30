@@ -156,6 +156,34 @@ export async function refreshAgentInfo() {
 
 
 
+export async function refreshLLMPoolProvider() {
+  try {
+    var res = await api("POST", "/v1/config/llmpool/refresh");
+    if (res && res.refresh_error) {
+      console.warn("[agent] 刷新 llmPool 模型信息失败:", res.refresh_error);
+      return false;
+    }
+    return !!(res && res.changed);
+  } catch (e) {
+    console.warn("[agent] 刷新 llmPool 模型信息失败:", e);
+    return false;
+  }
+}
+
+export async function refreshCloudProvidersStore() {
+  try {
+    var list = await invoke("list_cloud_providers");
+    if (Array.isArray(list)) S.providers = list;
+  } catch (_) {}
+}
+
+export async function refreshProvidersAfterLLMPoolChange() {
+  await refreshCloudProvidersStore();
+  await refreshServerProviders();
+  updateModelDropdown();
+  await refreshAgentInfo();
+}
+
 export async function refreshServerProviders() {
   if (!S.serverInfo || !S.serverInfo.workspace_id) return false;
   var url = "/v1/workspaces/" + S.serverInfo.workspace_id + "/providers";

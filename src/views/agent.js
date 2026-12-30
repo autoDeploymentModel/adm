@@ -15,7 +15,7 @@ import { syncWorkingIndicator, onAreaScroll, scrollChatToBottom, beginSelectGuar
 import { sendMessage, cancelCurrentRun, sendMessageWithFiles } from "./agent/send.js";
 import { setupSSEListener, cancelScheduledLoadTools, cancelRunCompleteFallback, cancelDiscardFallback } from "./agent/sse.js";
 import { loadTools, activateToolsTab } from "./agent/tools.js";
-import { switchModel, refreshServerProviders, resolveAgentModel, updateModelDropdown, updateModelBtn, refreshAgentInfo, setAddCloudModelHandler } from "./agent/model.js";
+import { switchModel, refreshServerProviders, resolveAgentModel, updateModelDropdown, updateModelBtn, refreshAgentInfo, refreshLLMPoolProvider, refreshProvidersAfterLLMPoolChange, setAddCloudModelHandler } from "./agent/model.js";
 import { enableAutoCompact, updateWorkspaceSelector, toggleWorkDirDropdown, closeWorkDirDropdown, validateWorkDirs } from "./agent/workspace.js";
 import { showSettings, hideSettings, updateSettingsUI, renderVisionModelSelect } from "./agent/settings_dialog.js";
 import { addPendingFiles, parseUriListPaths, addPastedPaths, looksLikeFilePath } from "./agent/attach.js";
@@ -214,6 +214,14 @@ async function _doInit(seq) {
   updateDecisionModeUI();
   updateReasoningUI();
   if (seq !== S.initSeq) return;
+
+  refreshLLMPoolProvider().then(function(changed) {
+    if (!changed || seq !== S.initSeq) return;
+    return refreshProvidersAfterLLMPoolChange().then(function() {
+      if (seq !== S.initSeq) return;
+      renderVisionModelSelect();
+    });
+  });
 
 
   initSkillSelector().catch(function(e) { console.warn("[agent] initSkillSelector 失败:", e); });
@@ -423,6 +431,18 @@ async function handleConfigRestored(ev) {
   }
 }
 
+
+function refreshLLMPoolOnFocus() {
+  if (!S.serverInfo || !S.serverInfo.workspace_id) return;
+  var seq = S.initSeq;
+  refreshLLMPoolProvider().then(function(changed) {
+    if (!changed || seq !== S.initSeq) return;
+    return refreshProvidersAfterLLMPoolChange().then(function() {
+      if (seq !== S.initSeq) return;
+      renderVisionModelSelect();
+    });
+  });
+}
 
 function bindEvents() {
 
@@ -636,9 +656,16 @@ function bindEvents() {
     e.stopPropagation();
     updateModelDropdown();
 
-    refreshServerProviders().then(function() {
-      updateModelDropdown();
-      renderVisionModelSelect();
+    refreshLLMPoolProvider().then(function(changed) {
+      if (changed) {
+        return refreshProvidersAfterLLMPoolChange().then(function() {
+          renderVisionModelSelect();
+        });
+      }
+      return refreshServerProviders().then(function() {
+        updateModelDropdown();
+        renderVisionModelSelect();
+      });
     });
 
     var skillDd = document.getElementById("agent-skill-dropdown");
@@ -660,6 +687,10 @@ function bindEvents() {
   document.addEventListener("click", closeToolbarDropdowns);
   S.unlisteners.push(function() {
     document.removeEventListener("click", closeToolbarDropdowns);
+  });
+  window.addEventListener("focus", refreshLLMPoolOnFocus);
+  S.unlisteners.push(function() {
+    window.removeEventListener("focus", refreshLLMPoolOnFocus);
   });
 
   bindDecisionModeEvents();
