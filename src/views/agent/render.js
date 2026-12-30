@@ -515,6 +515,12 @@ function syncRoundModel() {
   var changed = [];
   for (var i = 0; i < minLen; i++) {
     if (msgs[i] !== roundModel.refs[i]) {
+      var prev = roundModel.refs[i];
+      var next = msgs[i];
+      if (prev && prev.role === "user" && (!next || next.role !== "user" || next.id !== prev.id)) {
+        rebuildRoundModel(msgs);
+        return { full: true, dirty: null, struct: true };
+      }
       changed.push(i);
       if (changed.length > 64) {
         rebuildRoundModel(msgs);
