@@ -512,6 +512,7 @@ export const template = `
     flex-direction: column;
     gap: 12px;
     user-select: text;
+    overflow-anchor: none;
   }
   .msg-area::-webkit-scrollbar { width: 8px; }
   .msg-area::-webkit-scrollbar-track { background: var(--c-bg-deep); }
@@ -535,6 +536,7 @@ export const template = `
     gap: 8px;
     margin-right: 28px;
     flex-shrink: 0;
+    overflow-anchor: none;
   }
   .msg-round:not(.msg-round-collapsed) { min-height: 200px; }
   .msg-round::-webkit-scrollbar { width: 8px; }
@@ -611,9 +613,16 @@ export const template = `
     flex-direction: column;
     gap: 16px;
     min-height: 0;
+    overflow-anchor: none;
   }
   .msg-round-collapsed { min-height: 0; }
   .msg-round-collapsed .msg-round-body { display: none; }
+
+  .msg-round-placeholder {
+    flex-shrink: 0;
+    margin-right: 28px;
+    pointer-events: none;
+  }
 
 
   .scroll-bottom-btn {

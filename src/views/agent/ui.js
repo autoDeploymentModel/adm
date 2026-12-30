@@ -329,6 +329,27 @@ export function updateContextUsage() {
 
 
 
+var statMsgCache = typeof WeakMap === "function" ? new WeakMap() : null;
+function msgStatOf(m) {
+  var cached = statMsgCache ? statMsgCache.get(m) : null;
+  if (cached) return cached;
+  var toolCalls = 0;
+  var created = Number(m.created_at) || 0;
+  var finishTs = created;
+  for (var j = 0; j < m.parts.length; j++) {
+    var p = m.parts[j];
+    if (!p) continue;
+    if (p.type === "tool_call") toolCalls++;
+    else if (p.type === "finish" && p.data) {
+      var t = Number(p.data.time) || 0;
+      if (t > finishTs) finishTs = t;
+    }
+  }
+  var st = { toolCalls: toolCalls, created: created, finishTs: finishTs, assistant: m.role === "assistant", user: m.role === "user" };
+  if (statMsgCache) statMsgCache.set(m, st);
+  return st;
+}
+
 export function updateSessionStats() {
   var toolEl = document.getElementById("agent-status-toolcalls");
   var roundEl = document.getElementById("agent-status-rounds");
@@ -344,26 +365,17 @@ export function updateSessionStats() {
   for (var i = 0; i < msgs.length; i++) {
     var m = msgs[i];
     if (!m || !Array.isArray(m.parts)) continue;
-    if (m.role === "assistant") rounds++;
-    var created = Number(m.created_at) || 0;
-    var finishTs = created;
-    for (var j = 0; j < m.parts.length; j++) {
-      var p = m.parts[j];
-      if (!p) continue;
-      if (p.type === "tool_call") toolCalls++;
-      else if (p.type === "finish" && p.data) {
-        var t = Number(p.data.time) || 0;
-        if (t > finishTs) finishTs = t;
-      }
-    }
-    if (created <= 0) continue;
-    if (m.role === "user") {
+    var st = msgStatOf(m);
+    if (st.assistant) rounds++;
+    toolCalls += st.toolCalls;
+    if (st.created <= 0) continue;
+    if (st.user) {
       if (inRound && roundEnd > roundStart) activeSeconds += roundEnd - roundStart;
       inRound = true;
-      roundStart = created;
-      roundEnd = created;
-    } else if (inRound && finishTs > roundEnd) {
-      roundEnd = finishTs;
+      roundStart = st.created;
+      roundEnd = st.created;
+    } else if (inRound && st.finishTs > roundEnd) {
+      roundEnd = st.finishTs;
     }
   }
   if (inRound && roundEnd > roundStart) activeSeconds += roundEnd - roundStart;

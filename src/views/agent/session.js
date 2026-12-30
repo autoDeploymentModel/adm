@@ -6,7 +6,7 @@ import { api } from "./api.js";
 import { escapeHtml, formatTime } from "./utils.js";
 import { showError, showConfirm, showInfo, reportError, exitManualScrollMode, clearErrorNotices, updateContextUsage, updateStatusBar, updateSendButton, clearSendSafetyTimer } from "./ui.js";
 import { getErrorMessage } from "./error.js";
-import { renderMessages, renderTodos, roundOutlineEntries } from "./render.js";
+import { renderMessages, renderTodos, roundOutlineEntries, revealRound } from "./render.js";
 import { resetPermissionState } from "./permission.js";
 import { log } from "./log.js";
 import { updateDecisionModeUI, clearDecisionMode, clearDecisionModes } from "./decision_mode.js";
@@ -389,6 +389,14 @@ async function doClearAllConversations(wsId) {
 
 
 var outlineRenderScheduled = false;
+var outlineState = { msgsArray: null, convId: null, entries: [] };
+var outlineHeights = new Map();
+var outlineMounted = new Map();
+var outlineActiveKey = "";
+var outlineScrollRaf = 0;
+var OUTLINE_ROW_H = 56;
+var OUTLINE_OVERSCAN = 320;
+
 export function scheduleMessageOutline() {
   if (outlineRenderScheduled) return;
   outlineRenderScheduled = true;
@@ -404,6 +412,28 @@ export function scheduleMessageOutline() {
 }
 
 
+function getOutlineEntries() {
+  var convId = S.currentConvId || "";
+  if (outlineState.convId !== convId) {
+    outlineState.convId = convId;
+    outlineState.msgsArray = null;
+    outlineState.entries = [];
+    outlineHeights.clear();
+    outlineActiveKey = "";
+  }
+  if (outlineState.msgsArray === S.messages) return outlineState.entries;
+  outlineState.msgsArray = S.messages;
+  outlineState.entries = roundOutlineEntries(S.messages);
+  return outlineState.entries;
+}
+
+
+function outlineItemHeight(key) {
+  var h = outlineHeights.get(key);
+  return h > 0 ? h : OUTLINE_ROW_H;
+}
+
+
 function ensureOutlineDelegation(container) {
   var cref =  (container);
   if (cref._admOutlineDelegated) return;
@@ -415,6 +445,17 @@ function ensureOutlineDelegation(container) {
     setOutlinePanelOpen(false);
     scrollToRound(item.getAttribute("data-round-key") || "", item);
   });
+  container.addEventListener("scroll", function() {
+    if (outlineScrollRaf) return;
+    outlineScrollRaf = requestAnimationFrame(function() {
+      outlineScrollRaf = 0;
+      try {
+        renderMessageOutline();
+      } catch (e) {
+        reportError(e, { prefix: _t("大纲渲染失败: ") });
+      }
+    });
+  }, { passive: true });
 }
 
 export function renderMessageOutline() {
@@ -422,18 +463,15 @@ export function renderMessageOutline() {
   if (!container) return;
   ensureOutlineDelegation(container);
 
-
-  var visible = roundOutlineEntries(S.messages);
-
+  var visible = getOutlineEntries();
 
   var countEl = document.getElementById("agent-outline-count");
   if (countEl && countEl.textContent !== String(visible.length)) countEl.textContent = String(visible.length);
   updateOutlineFabBadge(visible.length);
 
-  var cref =  (container);
   if (visible.length === 0) {
-    container.querySelectorAll(".outline-item").forEach(function(el) { el.remove(); });
-    cref._admNodes = {};
+    outlineMounted.forEach(function(node) { if (node.parentNode) node.remove(); });
+    outlineMounted.clear();
     if (!container.querySelector(".agent-outline-empty")) {
       container.innerHTML =
         '<div class="agent-outline-empty">' +
@@ -447,32 +485,87 @@ export function renderMessageOutline() {
   var emptyEl = container.querySelector(".agent-outline-empty");
   if (emptyEl) emptyEl.remove();
 
-  var nodes = cref._admNodes || (cref._admNodes = {});
-  var used = {};
+  var viewH = container.clientHeight;
+  if (viewH <= 0) return;
 
-  var nextRef = null;
-  for (var j = visible.length - 1; j >= 0; j--) {
+  var scrollTop = container.scrollTop;
+  var total = 0;
+  for (var t = 0; t < visible.length; t++) total += outlineItemHeight(visible[t].key);
+  if (scrollTop > total) scrollTop = total;
+  var topLimit = scrollTop - OUTLINE_OVERSCAN;
+  var bottomLimit = scrollTop + viewH + OUTLINE_OVERSCAN;
+  var first = -1;
+  var last = -1;
+  var y = 0;
+  var aboveBefore = 0;
+  for (var i = 0; i < visible.length; i++) {
+    var h = outlineItemHeight(visible[i].key);
+    if (first < 0 && y + h >= topLimit) { first = i; aboveBefore = y; }
+    if (y <= bottomLimit) last = i;
+    y += h;
+    if (y > bottomLimit && first >= 0) break;
+  }
+  if (first < 0) first = visible.length - 1;
+  if (last < first) last = first;
+
+  var willKeys = {};
+  for (var w = first; w <= last; w++) willKeys[visible[w].key] = true;
+  outlineMounted.forEach(function(node, key) {
+    if (willKeys[key]) return;
+    if (node.parentNode) node.remove();
+    outlineMounted.delete(key);
+  });
+
+  var topSpacer = container.querySelector(":scope > .outline-spacer-top");
+  if (!topSpacer) {
+    topSpacer = document.createElement("div");
+    topSpacer.className = "outline-spacer-top";
+    container.insertBefore(topSpacer, container.firstChild);
+  }
+  var bottomSpacer = container.querySelector(":scope > .outline-spacer-bottom");
+  if (!bottomSpacer) {
+    bottomSpacer = document.createElement("div");
+    bottomSpacer.className = "outline-spacer-bottom";
+    container.appendChild(bottomSpacer);
+  }
+
+  var pos = 1;
+  var mountedNodes = [];
+  for (var j = first; j <= last; j++) {
     var it = visible[j];
-    var node = nodes[it.key];
+    var node = outlineMounted.get(it.key);
     if (!node) {
       node = buildOutlineItem(it, j);
-      nodes[it.key] = node;
+      outlineMounted.set(it.key, node);
     } else {
       updateOutlineItem(node, it, j);
     }
-    used[it.key] = true;
-
-    if (node.parentNode !== container || node.nextSibling !== nextRef) container.insertBefore(node, nextRef);
-    nextRef = node;
+    node.classList.toggle("active", it.key === outlineActiveKey);
+    var expected = container.children[pos];
+    if (expected !== node) container.insertBefore(node, expected || null);
+    pos++;
+    mountedNodes.push({ node: node, key: it.key });
   }
+  if (container.lastElementChild !== bottomSpacer) container.appendChild(bottomSpacer);
 
-  Object.keys(nodes).forEach(function(k) {
-    if (!used[k]) {
-      var stale = nodes[k];
-      if (stale && stale.parentNode) stale.remove();
-      delete nodes[k];
+  var heightsChanged = false;
+  for (var m = 0; m < mountedNodes.length; m++) {
+    var nh = mountedNodes[m].node.offsetHeight;
+    if (nh > 0 && outlineHeights.get(mountedNodes[m].key) !== nh) {
+      outlineHeights.set(mountedNodes[m].key, nh);
+      heightsChanged = true;
     }
-  });
+  }
+  var above = 0;
+  for (var a = 0; a < first; a++) above += outlineItemHeight(visible[a].key);
+  var below = 0;
+  for (var b = last + 1; b < visible.length; b++) below += outlineItemHeight(visible[b].key);
+  if (topSpacer._admH !== above) { topSpacer.style.height = above + "px"; topSpacer._admH = above; }
+  if (bottomSpacer._admH !== below) { bottomSpacer.style.height = below + "px"; bottomSpacer._admH = below; }
+  if (heightsChanged) {
+    var delta = above - aboveBefore;
+    if (delta) container.scrollTop = scrollTop + delta;
+  }
 }
 
 
@@ -528,19 +621,13 @@ function updateOutlineItem(node, item, idx) {
 function scrollToRound(roundKey, sourceItem) {
   var area = document.getElementById("agent-msg-area");
   if (!area) return;
-  var target = area.querySelector('.msg-round[data-roundkey="' + cssEscape(roundKey) + '"]');
+  outlineActiveKey = roundKey;
+  S.manualScrollMode = true;
+  var target = revealRound(roundKey);
   if (!target) {
     showError(_t("未找到对应轮次（可能已被删除）"));
     return;
   }
-  target.classList.remove("msg-round-collapsed");
-   (target)._admRoundOpen = true;
-
-
-  S.manualScrollMode = true;
-  renderMessages();
-  target = area.querySelector('.msg-round[data-roundkey="' + cssEscape(roundKey) + '"]') || target;
-
   target.scrollTop = 0;
 
 
@@ -579,14 +666,6 @@ function scrollToRound(roundKey, sourceItem) {
 }
 
 
-function cssEscape(s) {
-  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
-    try { return CSS.escape(String(s)); } catch (_) {}
-  }
-  return String(s).replace(/[^a-zA-Z0-9_\-]/g, function(c) { return "\\" + c; });
-}
-
-
 
 
 function updateOutlineFabBadge(total) {
@@ -609,6 +688,11 @@ export function setOutlinePanelOpen(open) {
   if (open) {
     panel.classList.add("show");
     fab.classList.add("active");
+    try {
+      renderMessageOutline();
+    } catch (e) {
+      reportError(e, { prefix: _t("大纲渲染失败: ") });
+    }
   } else {
     panel.classList.remove("show");
     fab.classList.remove("active");

@@ -105,10 +105,18 @@ class Store {
 
     ws.syncDerived();
 
-    S.conversations = _frozen(ws.conversations);
+    if (ws._frozenConversationsSource !== ws.conversations || !ws._frozenConversations) {
+      ws._frozenConversationsSource = ws.conversations;
+      ws._frozenConversations = Object.freeze(ws.conversations || []);
+    }
+    S.conversations = ws._frozenConversations;
     S.currentConvId = ws.currentConvId;
     S.currentConv = ws.currentConv ? _frozenObj(ws.currentConv) : null;
-    S.messages = _frozen(ws.messages);
+    if (ws._frozenMessagesSource !== ws.messages || !ws._frozenMessages) {
+      ws._frozenMessagesSource = ws.messages;
+      ws._frozenMessages = Object.freeze(ws.messages || []);
+    }
+    S.messages = ws._frozenMessages;
     S.convsComplete = ws.convsComplete;
     S.isSending = ws.isSending;
 
@@ -142,15 +150,15 @@ class Store {
     if (!ws) return;
     if (patch.currentConvId !== undefined) ws.currentConvId = patch.currentConvId;
     if (patch.currentConv !== undefined) ws.currentConv = patch.currentConv;
-    if (patch.conversations !== undefined) ws.conversations = patch.conversations;
-    if (patch.messages !== undefined) ws.messages = patch.messages;
+    if (patch.conversations !== undefined) ws.conversations = (patch.conversations || []).slice();
+    if (patch.messages !== undefined) ws.messages = (patch.messages || []).slice();
     if (wsId === this.activeWsId) this.bindToS();
   }
 
   setConversations(wsId, list) {
     var ws = this.workspaces.get(wsId);
     if (!ws) return;
-    ws.conversations = list;
+    ws.conversations = (list || []).slice();
     if (wsId === this.activeWsId) this.bindToS();
   }
 
@@ -158,7 +166,7 @@ class Store {
   setConversationsPage(wsId, list, complete) {
     var ws = this.workspaces.get(wsId);
     if (!ws) return;
-    ws.conversations = list;
+    ws.conversations = (list || []).slice();
     ws.convsComplete = !!complete;
     if (wsId === this.activeWsId) this.bindToS();
   }
@@ -198,7 +206,7 @@ class Store {
   setMessages(wsId, arr) {
     var ws = this.workspaces.get(wsId);
     if (!ws) return;
-    ws.messages = arr;
+    ws.messages = (arr || []).slice();
     if (wsId === this.activeWsId) this.bindToS();
   }
 
@@ -242,17 +250,21 @@ class Store {
   upsertCreatedMessage(wsId, msgData) {
     var ws = this.workspaces.get(wsId);
     if (!ws) return;
+    var arr = ws.messages;
     if (msgData && msgData.role === "user") {
       var serverText = (msgData.content || getTextFromParts(msgData.parts)) || "";
       var stripped = stripSystemInfoText(serverText);
-      var tempIdx = ws.messages.findIndex(function(m) { return m._temp && m.role === "user" && m.content === stripped; });
+      var tempIdx = arr.findIndex(function(m) { return m._temp && m.role === "user" && m.content === stripped; });
       if (tempIdx >= 0) {
-        ws.messages.splice(tempIdx, 1);
+        arr = arr.slice();
+        arr.splice(tempIdx, 1);
       }
     }
-    if (!ws.messages.some(function(m) { return m.id === msgData.id; })) {
-      ws.messages.push(msgData);
+    if (!arr.some(function(m) { return m.id === msgData.id; })) {
+      if (arr === ws.messages) arr = arr.slice();
+      arr.push(msgData);
     }
+    ws.messages = arr;
     if (wsId === this.activeWsId) this.bindToS();
   }
 
@@ -260,7 +272,7 @@ class Store {
     var ws = this.workspaces.get(wsId);
     if (!ws) return;
     if (!ws.messages.some(function(m) { return m.id === msg.id; })) {
-      ws.messages.push(msg);
+      ws.messages = ws.messages.concat([msg]);
 
       if (wsId === this.activeWsId) this.bindToS();
     }
@@ -270,8 +282,10 @@ class Store {
     var ws = this.workspaces.get(wsId);
     if (!ws) return;
     var idx = ws.messages.findIndex(function(m) { return m.id === msg.id; });
-    if (idx >= 0) ws.messages[idx] = msg;
-    else ws.messages.push(msg);
+    var arr = ws.messages.slice();
+    if (idx >= 0) arr[idx] = msg;
+    else arr.push(msg);
+    ws.messages = arr;
 
     if (wsId === this.activeWsId) this.bindToS();
   }

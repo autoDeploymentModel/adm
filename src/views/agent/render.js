@@ -410,6 +410,741 @@ function msgStructSig(msg, role, callResultMap) {
     : "");
 }
 
+var MSG_GAP = 16;
+var ROUND_GAP = 12;
+var ROUND_AREA_PAD_TOP = 12;
+var EST_MSG_HEIGHT = 72;
+var ROUND_OVERSCAN_MIN = 600;
+var collapsedRoundDefaultH = 42;
+var roundModel = { convId: null, msgsArray: null, refs: [], rounds: [], indexByKey: {} };
+var roundStateOpen = new Map();
+var roundHeights = new Map();
+var roundScrollTops = new Map();
+var roundPlaceholders = new Map();
+var mountedRounds = new Map();
+var pinnedRounds = new Map();
+var msgHeights = new Map();
+var detailsStateByMsg = new Map();
+var roundResizeObserver = null;
+var lastDecisionMode = "";
+var areaScrollSyncRaf = 0;
+var roundScrollSyncRaf = 0;
+var pendingRoundScrollEls = [];
+var scrollSyncSuppressUntil = 0;
+
+function roundItems(round) {
+  if (!round) return [];
+  if (Array.isArray(round.items)) return round.items;
+  var msgs = S.messages || [];
+  var start = round.start || 0;
+  var end = round.end == null ? msgs.length : round.end;
+  return msgs.slice(start, end);
+}
+
+function msgKeyOf(items, idx) {
+  var m = items[idx] || {};
+  return String(m.id || ("idx" + idx));
+}
+
+function detailsStateValue(msgKey, partKey) {
+  if (!msgKey) return undefined;
+  var st = detailsStateByMsg.get(String(msgKey));
+  return st ? st[partKey] : undefined;
+}
+
+function setDetailsState(msgKey, partKey, open) {
+  if (!msgKey) return;
+  var k = String(msgKey);
+  var st = detailsStateByMsg.get(k);
+  if (!st) { st = {}; detailsStateByMsg.set(k, st); }
+  st[partKey] = !!open;
+}
+
+function rebuildRoundModel(msgs) {
+  roundModel.convId = S.currentConvId || "";
+  roundModel.msgsArray = msgs;
+  roundModel.refs = msgs.slice();
+  var rounds = [];
+  var indexByKey = {};
+  var current = null;
+  for (var i = 0; i < msgs.length; i++) {
+    var m = msgs[i];
+    if (m && m.role === "user") {
+      var uid = m.id != null ? String(m.id) : ("u" + i);
+      current = { roundKey: "r:" + uid, firstUserMsg: m, start: i, end: i + 1 };
+      rounds.push(current);
+      indexByKey[current.roundKey] = current;
+    } else {
+      if (!current) {
+        current = { roundKey: "r:preamble", firstUserMsg: null, start: i, end: i };
+        rounds.push(current);
+        indexByKey[current.roundKey] = current;
+      }
+      current.end = i + 1;
+    }
+  }
+  roundModel.rounds = rounds;
+  roundModel.indexByKey = indexByKey;
+}
+
+function findRoundForIndex(idx) {
+  var rounds = roundModel.rounds;
+  var lo = 0;
+  var hi = rounds.length - 1;
+  while (lo <= hi) {
+    var mid = (lo + hi) >> 1;
+    var r = rounds[mid];
+    if (idx < r.start) hi = mid - 1;
+    else if (idx >= r.end) lo = mid + 1;
+    else return r;
+  }
+  return null;
+}
+
+function syncRoundModel() {
+  var msgs = S.messages || [];
+  var convId = S.currentConvId || "";
+  if (roundModel.convId !== convId || !roundModel.msgsArray || msgs.length < roundModel.refs.length) {
+    rebuildRoundModel(msgs);
+    return { full: true, dirty: null, struct: true };
+  }
+  if (msgs === roundModel.msgsArray) return { full: false, dirty: null, struct: false };
+  var oldLen = roundModel.refs.length;
+  var newLen = msgs.length;
+  var minLen = Math.min(oldLen, newLen);
+  var changed = [];
+  for (var i = 0; i < minLen; i++) {
+    if (msgs[i] !== roundModel.refs[i]) {
+      changed.push(i);
+      if (changed.length > 64) {
+        rebuildRoundModel(msgs);
+        return { full: true, dirty: null, struct: true };
+      }
+    }
+  }
+  var dirty = new Set();
+  for (var c = 0; c < changed.length; c++) {
+    var r = findRoundForIndex(changed[c]);
+    if (!r) {
+      rebuildRoundModel(msgs);
+      return { full: true, dirty: null, struct: true };
+    }
+    dirty.add(r.roundKey);
+  }
+  var struct = false;
+  var rounds = roundModel.rounds;
+  for (var a = oldLen; a < newLen; a++) {
+    var m = msgs[a];
+    var cur = rounds.length ? rounds[rounds.length - 1] : null;
+    if (m && m.role === "user") {
+      var uid = m.id != null ? String(m.id) : ("u" + a);
+      cur = { roundKey: "r:" + uid, firstUserMsg: m, start: a, end: a + 1 };
+      rounds.push(cur);
+      roundModel.indexByKey[cur.roundKey] = cur;
+      struct = true;
+    } else {
+      if (!cur) {
+        cur = { roundKey: "r:preamble", firstUserMsg: null, start: a, end: a };
+        rounds.push(cur);
+        roundModel.indexByKey[cur.roundKey] = cur;
+        struct = true;
+      }
+      cur.end = a + 1;
+    }
+    dirty.add(cur.roundKey);
+  }
+  roundModel.refs = msgs.slice();
+  roundModel.msgsArray = msgs;
+  return { full: false, dirty: dirty, struct: struct };
+}
+
+function isRoundOpenNow(roundKey) {
+  if (roundStateOpen.has(roundKey)) return roundStateOpen.get(roundKey);
+  return roundKey === lastOpenRoundKey;
+}
+
+function refreshLastOpenRound() {
+  var rounds = roundModel.rounds;
+  if (!rounds.length) return;
+  var running = (S.activeRun && S.activeRun.sessionId === S.currentConvId) ||
+    (S.queuedRun && S.queuedRun.sessionId === S.currentConvId);
+  if (running) lastOpenRoundKey = rounds[rounds.length - 1].roundKey;
+}
+
+function defaultOpenRoundHeight() {
+  var area = document.getElementById("agent-msg-area");
+  var viewH = (area && area.clientHeight) || 600;
+  return Math.round(Math.min(viewH, 640));
+}
+
+function roundDisplayHeight(round) {
+  var h = roundHeights.get(round.roundKey);
+  if (h > 0) return h;
+  return isRoundOpenNow(round.roundKey) ? defaultOpenRoundHeight() : collapsedRoundDefaultH;
+}
+
+function msgHeightCached(roundKey, msgKey) {
+  var h = msgHeights.get(roundKey + "|" + msgKey);
+  return h === undefined ? EST_MSG_HEIGHT : h;
+}
+
+function msgSlot(h) {
+  return h > 0 ? h + MSG_GAP : 0;
+}
+
+function isMessageHidden(msg, callResultMap, decisionCardKey, key) {
+  if (!msg) return true;
+  var role = msg.role || "assistant";
+  var decisionHide = !!decisionCardKey && role !== "user";
+  if (decisionHide) {
+    if (decisionCardKey !== key) return true;
+    if (msg._streaming && msg.content) return !parseDecisionResult(msg.content);
+    if (!Array.isArray(msg.parts) || msg.parts.length === 0) return !msg.content || !parseDecisionResult(msg.content);
+    if (lastDecisionResultPartIdx(msg.parts) >= 0) return false;
+    var cardHiddenCallIds = unavailableToolCallIds(msg.parts);
+    for (var d = 0; d < msg.parts.length; d++) {
+      var dp = msg.parts[d];
+      if (!isPartRenderable(dp, role, cardHiddenCallIds)) continue;
+      if (DECISION_HIDDEN_PART_TYPES.indexOf(dp.type) >= 0) continue;
+      return false;
+    }
+    return true;
+  }
+  if (msg._streaming && msg.content) return false;
+  if (!Array.isArray(msg.parts) || msg.parts.length === 0) return !msg.content;
+  var hiddenCallIds = unavailableToolCallIds(msg.parts);
+  var map = callResultMap || {};
+  for (var i = 0; i < msg.parts.length; i++) {
+    var p = msg.parts[i];
+    if (!isPartRenderable(p, role, hiddenCallIds)) continue;
+    if (p.type === "tool_result" && p.data && map[String(p.data.tool_call_id)] !== undefined) continue;
+    return false;
+  }
+  return true;
+}
+
+function computeBodyWindow(hs, n, st, viewH, overscan, toBottom) {
+  var lo = 0;
+  var hi = n;
+  if (toBottom) {
+    var acc = 0;
+    var limit = viewH + overscan;
+    lo = n;
+    for (var i = n - 1; i >= 0; i--) {
+      lo = i;
+      acc += msgSlot(hs[i]);
+      if (acc >= limit) break;
+    }
+  } else {
+    var topPx = st - overscan;
+    var bottomPx = st + viewH + overscan;
+    var y = 0;
+    lo = -1;
+    hi = 0;
+    for (var j = 0; j < n; j++) {
+      var h = hs[j];
+      if (lo < 0 && y + h >= topPx) lo = j;
+      if (y <= bottomPx) hi = j + 1;
+      y += msgSlot(h);
+      if (y > bottomPx && lo >= 0) break;
+    }
+    if (lo < 0) lo = n - 1;
+    if (hi < lo + 1) hi = lo + 1;
+    if (hi > n) hi = n;
+  }
+  return { lo: lo, hi: hi };
+}
+
+function ensureRoundResizeObserver() {
+  if (roundResizeObserver || typeof ResizeObserver !== "function") return roundResizeObserver;
+  roundResizeObserver = new ResizeObserver(function(entries) {
+    for (var i = 0; i < entries.length; i++) {
+      var el = entries[i].target;
+      if (!el || !el.getAttribute) continue;
+      var key = el.getAttribute("data-roundkey");
+      if (!key || mountedRounds.get(key) !== el) continue;
+      var h = el.offsetHeight;
+      if (h > 0) roundHeights.set(key, h);
+    }
+  });
+  return roundResizeObserver;
+}
+
+function releaseImages(root) {
+  if (!root || !root.querySelectorAll) return;
+  var imgs = root.querySelectorAll("img");
+  for (var i = 0; i < imgs.length; i++) {
+    try { imgs[i].removeAttribute("src"); } catch (_) {}
+  }
+}
+
+function clearRoundBodyDom(body) {
+  if (!body) return;
+  releaseImages(body);
+  while (body.firstChild) body.removeChild(body.firstChild);
+  body.style.paddingTop = "";
+  body.style.paddingBottom = "";
+}
+
+function ensureRoundPlaceholder(key) {
+  var ph = roundPlaceholders.get(key);
+  if (!ph) {
+    ph = document.createElement("div");
+    ph.className = "msg-round-placeholder";
+    ph.setAttribute("data-roundkey", key);
+    roundPlaceholders.set(key, ph);
+  }
+  return ph;
+}
+
+function unmountRoundElement(key) {
+  var el = mountedRounds.get(key);
+  if (!el) return;
+  mountedRounds.delete(key);
+  var h = el.offsetHeight;
+  if (h > 0) roundHeights.set(key, h);
+  roundScrollTops.set(key, el.scrollTop);
+  var ph = ensureRoundPlaceholder(key);
+  var phh = (h > 0 ? h : collapsedRoundDefaultH) + "px";
+  if (ph._admHeight !== phh) { ph.style.height = phh; ph._admHeight = phh; }
+  if (el.parentNode) el.parentNode.insertBefore(ph, el);
+  if (roundResizeObserver) {
+    try { roundResizeObserver.unobserve(el); } catch (_) {}
+  }
+  el.remove();
+  clearRoundBodyDom(getRoundBody(el));
+  el._admBodyReady = false;
+}
+
+function cleanupStaleRoundDom(area) {
+  var children = Array.prototype.slice.call(area.children);
+  var removed = false;
+  for (var i = 0; i < children.length; i++) {
+    var c = children[i];
+    if (c.id === "agent-working-indicator") continue;
+    if (c.classList && (c.classList.contains("warn") || c.classList.contains("info") ||
+        (c.classList.contains("error") && !c.hasAttribute("data-adm-local-error")))) continue;
+    if (!c.classList) { c.remove(); removed = true; continue; }
+    var isRound = c.classList.contains("msg-round");
+    var isPh = c.classList.contains("msg-round-placeholder");
+    if (!isRound && !isPh) { c.remove(); removed = true; continue; }
+    var rk = c.getAttribute("data-roundkey");
+    var known = rk && roundModel.indexByKey[rk];
+    if (!known) {
+      if (isRound) {
+        mountedRounds.delete(rk);
+        if (roundResizeObserver) {
+          try { roundResizeObserver.unobserve(c); } catch (_) {}
+        }
+      }
+      roundPlaceholders.delete(rk);
+      roundHeights.delete(rk);
+      roundStateOpen.delete(rk);
+      roundScrollTops.delete(rk);
+      c.remove();
+      removed = true;
+      continue;
+    }
+    if (isRound && mountedRounds.get(rk) !== c) { c.remove(); removed = true; continue; }
+    if (isPh && roundPlaceholders.get(rk) !== c) { c.remove(); removed = true; continue; }
+  }
+  return removed;
+}
+
+function resetConversationView(area) {
+  if (roundResizeObserver) {
+    mountedRounds.forEach(function(el) { try { roundResizeObserver.unobserve(el); } catch (_) {} });
+  }
+  mountedRounds.clear();
+  roundPlaceholders.clear();
+  roundHeights.clear();
+  roundScrollTops.clear();
+  roundStateOpen.clear();
+  pinnedRounds.clear();
+  msgHeights.clear();
+  detailsStateByMsg.clear();
+  roundTitleCache.clear();
+  lastOpenRoundKey = "";
+  lastDecisionMode = getActiveDecisionMode();
+  roundModel.convId = null;
+  roundModel.msgsArray = null;
+  roundModel.refs = [];
+  roundModel.rounds = [];
+  roundModel.indexByKey = {};
+  if (area) {
+    Array.prototype.slice.call(area.children).forEach(function(c) {
+      if (!c.classList) return;
+      if (c.classList.contains("msg-round") || c.classList.contains("msg-round-placeholder")) c.remove();
+    });
+  }
+}
+
+function computeRoundRange(area, toBottom) {
+  var rounds = roundModel.rounds;
+  var n = rounds.length;
+  if (n === 0) return { first: 0, last: -1, anchorIndex: -1, anchorAbove: 0 };
+  var viewH = area.clientHeight || 600;
+  var scrollTop = area.scrollTop;
+  var overscan = Math.max(viewH, ROUND_OVERSCAN_MIN);
+  var first = n;
+  var last = -1;
+  var anchorIndex = -1;
+  var anchorAbove = 0;
+  if (toBottom) {
+    var acc = 0;
+    var limit = viewH + overscan;
+    for (var i = n - 1; i >= 0; i--) {
+      first = i;
+      last = n - 1;
+      acc += roundDisplayHeight(rounds[i]) + ROUND_GAP;
+      if (acc >= limit) break;
+    }
+    return { first: first, last: last, anchorIndex: -1, anchorAbove: 0 };
+  }
+  var top = scrollTop - overscan;
+  var bottom = scrollTop + viewH + overscan;
+  var y = ROUND_AREA_PAD_TOP;
+  for (var j = 0; j < n; j++) {
+    var h = roundDisplayHeight(rounds[j]);
+    if (anchorIndex < 0 && y + h > scrollTop) { anchorIndex = j; anchorAbove = y; }
+    if (y + h >= top && y <= bottom) {
+      if (j < first) first = j;
+      if (j > last) last = j;
+    }
+    y += h + ROUND_GAP;
+    if (y > bottom && last >= 0) break;
+  }
+  if (last < 0) { first = n - 1; last = n - 1; }
+  if (anchorIndex < 0) { anchorIndex = n - 1; anchorAbove = y - roundDisplayHeight(rounds[n - 1]) - ROUND_GAP; }
+  return { first: first, last: last, anchorIndex: anchorIndex, anchorAbove: anchorAbove };
+}
+
+function updateViewport(area, opts) {
+  opts = opts || {};
+  var toBottom = !!opts.toBottom;
+  var forceBodies = !!opts.forceBodies;
+  var dirty = opts.dirty || null;
+  var rounds = roundModel.rounds;
+  var n = rounds.length;
+  var now = Date.now();
+  pinnedRounds.forEach(function(exp, key) { if (exp <= now) pinnedRounds.delete(key); });
+  if (n === 0) return { delta: 0 };
+  ensureRoundResizeObserver();
+
+  var range = computeRoundRange(area, toBottom);
+  var wanted = new Set();
+  for (var w = range.first; w <= range.last; w++) {
+    if (rounds[w]) wanted.add(rounds[w].roundKey);
+  }
+  pinnedRounds.forEach(function(_, key) { if (roundModel.indexByKey[key]) wanted.add(key); });
+
+  var toUnmount = [];
+  mountedRounds.forEach(function(el, key) { if (!wanted.has(key)) toUnmount.push(key); });
+  for (var u = 0; u < toUnmount.length; u++) unmountRoundElement(toUnmount[u]);
+
+  var removedStale = cleanupStaleRoundDom(area);
+
+  var newly = new Set();
+  wanted.forEach(function(key) {
+    if (mountedRounds.has(key)) return;
+    var round = roundModel.indexByKey[key];
+    if (!round) return;
+    var el = buildRoundNode(round);
+    mountedRounds.set(key, el);
+    if (roundResizeObserver) roundResizeObserver.observe(el);
+    newly.add(key);
+  });
+
+  roundPlaceholders.forEach(function(ph, key) {
+    if (mountedRounds.has(key) && ph.parentNode) ph.remove();
+  });
+
+  if (opts.struct || newly.size > 0 || toUnmount.length > 0 || removedStale) {
+    for (var r = 0; r < n; r++) {
+      var rk = rounds[r].roundKey;
+      var node = mountedRounds.get(rk);
+      if (!node) {
+        node = roundPlaceholders.get(rk);
+        if (!node) {
+          node = document.createElement("div");
+          node.className = "msg-round-placeholder";
+          node.setAttribute("data-roundkey", rk);
+          roundPlaceholders.set(rk, node);
+        }
+        var phh = roundDisplayHeight(rounds[r]) + "px";
+        if (node._admHeight !== phh) { node.style.height = phh; node._admHeight = phh; }
+      }
+      var expected = area.children[r];
+      if (expected !== node) area.insertBefore(node, expected || null);
+    }
+  }
+
+  var lastRound = rounds[n - 1];
+  mountedRounds.forEach(function(mel, key3) {
+    var rd = roundModel.indexByKey[key3];
+    if (!rd) return;
+    var isNew = newly.has(key3);
+    var isDirty = !!(dirty && dirty.has(key3));
+    if (opts.light && !isNew && !isDirty) return;
+    var open = applyRoundState(mel, rd, rd === lastRound);
+    if (!open) {
+      if (mel._admBodyReady) {
+        roundScrollTops.set(key3, mel.scrollTop);
+        clearRoundBodyDom(getRoundBody(mel));
+        mel._admBodyReady = false;
+        mel._admBodyToBottom = false;
+      }
+      return;
+    }
+    if (toBottom) {
+      if (isNew || !mel._admBodyReady || isDirty || forceBodies || !mel._admBodyToBottom) {
+        renderRoundBody(mel, rd, { toBottom: true });
+        mel._admBodyReady = true;
+        mel._admBodyToBottom = true;
+      }
+    } else if (isNew || !mel._admBodyReady || isDirty) {
+      if (isNew || !mel._admBodyReady) renderRoundBody(mel, rd, { toBottom: false, scrollTopOverride: roundScrollTops.get(key3) || 0 });
+      else renderRoundBody(mel, rd, { toBottom: false });
+      mel._admBodyReady = true;
+      mel._admBodyToBottom = false;
+    }
+  });
+
+  var heightDirty = false;
+  mountedRounds.forEach(function(mel2, key4) {
+    if (opts.light && !newly.has(key4)) return;
+    var h2 = mel2.offsetHeight;
+    if (h2 > 0) {
+      if (roundHeights.get(key4) !== h2) {
+        roundHeights.set(key4, h2);
+        heightDirty = true;
+      }
+      if (newly.has(key4) && mel2.classList.contains("msg-round-collapsed") && collapsedRoundDefaultH !== h2) {
+        collapsedRoundDefaultH = h2;
+        heightDirty = true;
+      }
+    }
+  });
+  if (heightDirty) refreshPlaceholderHeights();
+
+  if (!toBottom && range.anchorIndex >= 0) {
+    var aboveAfter = ROUND_AREA_PAD_TOP;
+    for (var a = 0; a < range.anchorIndex; a++) aboveAfter += roundDisplayHeight(rounds[a]) + ROUND_GAP;
+    return { delta: aboveAfter - range.anchorAbove };
+  }
+  return { delta: 0 };
+}
+
+function refreshPlaceholderHeights() {
+  var rounds = roundModel.rounds;
+  for (var i = 0; i < rounds.length; i++) {
+    var rd = rounds[i];
+    if (mountedRounds.has(rd.roundKey)) continue;
+    var ph = roundPlaceholders.get(rd.roundKey);
+    if (!ph) continue;
+    var phh = roundDisplayHeight(rd) + "px";
+    if (ph._admHeight !== phh) {
+      ph.style.height = phh;
+      ph._admHeight = phh;
+    }
+  }
+}
+
+function roundDecisionOpts(round) {
+  var decisionRequest = roundHasDecisionRequest(round);
+  var decisionCardKey = null;
+  if (decisionRequest) {
+    var lastCardKey = roundLastDecisionResultKey(round);
+    var rounds = roundModel.rounds;
+    var isLast = rounds.length > 0 && round === rounds[rounds.length - 1];
+    var roundRunning = isLast && !!S.activeRun && S.activeRun.sessionId === S.currentConvId;
+    decisionCardKey = lastCardKey || (roundRunning ? DECISION_PENDING_KEY : null);
+  }
+  return { allowDecision: decisionRequest, decisionCardKey: decisionCardKey };
+}
+
+function findBodyAnchor(hs, n, st) {
+  var y = 0;
+  for (var i = 0; i < n; i++) {
+    var slot = msgSlot(hs[i]);
+    if (slot <= 0) continue;
+    if (y + slot > st) return { idx: i, off: st - y };
+    y += slot;
+  }
+  for (var k = n - 1; k >= 0; k--) {
+    if (msgSlot(hs[k]) > 0) return { idx: k, off: 0 };
+  }
+  return { idx: 0, off: 0 };
+}
+
+function renderRoundBody(el, round, opts) {
+  opts = opts || {};
+  var body = getRoundBody(el);
+  var items = roundItems(round);
+  var n = items.length;
+  if (n === 0) {
+    clearRoundBodyDom(body);
+    return;
+  }
+  var areaEl = document.getElementById("agent-msg-area");
+  var viewH = (areaEl && areaEl.clientHeight) || 600;
+  var overscan = Math.max(400, Math.round(viewH * 0.8));
+  var dec = roundDecisionOpts(round);
+  var callResultMap = buildCallResultMap(items);
+  var hs = new Array(n);
+  for (var i = 0; i < n; i++) {
+    var key0 = msgKeyOf(items, i);
+    if (isMessageHidden(items[i], callResultMap, dec.decisionCardKey, key0)) {
+      msgHeights.set(round.roundKey + "|" + key0, 0);
+      hs[i] = 0;
+    } else {
+      hs[i] = msgHeightCached(round.roundKey, key0);
+    }
+  }
+  var toBottom = !!opts.toBottom;
+  var st = toBottom ? 0 : (opts.scrollTopOverride != null ? opts.scrollTopOverride : el.scrollTop);
+  var anchor = toBottom ? null : findBodyAnchor(hs, n, st);
+  var lo = 0;
+  var hi = n;
+  for (var pass = 0; pass < 4; pass++) {
+    var win = computeBodyWindow(hs, n, st, viewH, overscan, toBottom);
+    lo = win.lo;
+    hi = win.hi;
+    var mounted = alignMessagesInContainer(body, items, dec.allowDecision, dec.decisionCardKey, lo, hi);
+    var seen = {};
+    var changed = false;
+    for (var m = 0; m < mounted.length; m++) {
+      var mel = mounted[m].el;
+      var hh = mel.offsetHeight;
+      seen[mounted[m].key] = true;
+      if (hh > 0) {
+        var mk = round.roundKey + "|" + mounted[m].key;
+        if (msgHeights.get(mk) !== hh) {
+          msgHeights.set(mk, hh);
+          hs[mounted[m].idx] = hh;
+          changed = true;
+        }
+      }
+    }
+    for (var z = lo; z < hi; z++) {
+      var zk = msgKeyOf(items, z);
+      if (seen[zk]) continue;
+      if (hs[z] !== 0) {
+        msgHeights.set(round.roundKey + "|" + zk, 0);
+        hs[z] = 0;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  var above = 0;
+  for (var a = 0; a < lo; a++) above += msgSlot(hs[a]);
+  var below = 0;
+  for (var c = hi; c < n; c++) below += msgSlot(hs[c]);
+  body.style.paddingTop = above + "px";
+  body.style.paddingBottom = below + "px";
+  if (!toBottom) {
+    var targetSt = above;
+    if (anchor && anchor.idx >= lo) {
+      for (var q = lo; q < anchor.idx; q++) targetSt += msgSlot(hs[q]);
+      targetSt += anchor.off;
+    }
+    var maxSt = Math.max(0, el.scrollHeight - el.clientHeight);
+    if (targetSt > maxSt) targetSt = maxSt;
+    if (targetSt < 0) targetSt = 0;
+    if (Math.abs(el.scrollTop - targetSt) > 0.5) {
+      scrollSyncSuppressUntil = Date.now() + 150;
+      S.programmaticScroll = true;
+      S.lastProgrammaticScroll = Date.now();
+      el.scrollTop = targetSt;
+      S.programmaticScroll = false;
+    }
+  }
+}
+
+function scheduleAreaWindowSync(area) {
+  if (areaScrollSyncRaf) return;
+  areaScrollSyncRaf = requestAnimationFrame(function() {
+    areaScrollSyncRaf = 0;
+    if (selectGuardActive) return;
+    if (!area || !S.messages || S.messages.length === 0) return;
+    if (roundModel.convId !== (S.currentConvId || "")) return;
+    if (S.messages !== roundModel.msgsArray) { renderMessages(); return; }
+    if (!S.manualScrollMode && isFullyAtBottom(area)) return;
+    var anchor = area.scrollTop;
+    var res = updateViewport(area, { toBottom: false, dirty: null, light: true });
+    if (!S.manualScrollMode) {
+      if (isFullyAtBottom(area)) scrollToBottomNow(area);
+      return;
+    }
+    if (res && res.delta) {
+      scrollSyncSuppressUntil = Date.now() + 150;
+      S.programmaticScroll = true;
+      S.lastProgrammaticScroll = Date.now();
+      area.scrollTop = anchor + res.delta;
+      S.programmaticScroll = false;
+    }
+  });
+}
+
+function scheduleRoundWindowSync(el) {
+  if (!el || pendingRoundScrollEls.indexOf(el) >= 0) return;
+  pendingRoundScrollEls.push(el);
+  if (roundScrollSyncRaf) return;
+  roundScrollSyncRaf = requestAnimationFrame(function() {
+    roundScrollSyncRaf = 0;
+    var list = pendingRoundScrollEls;
+    pendingRoundScrollEls = [];
+    if (selectGuardActive) return;
+    for (var i = 0; i < list.length; i++) {
+      var rEl = list[i];
+      if (!rEl.isConnected) continue;
+      var rk = rEl.getAttribute("data-roundkey");
+      if (!rk) continue;
+      var round = roundModel.indexByKey[rk];
+      if (!round || mountedRounds.get(rk) !== rEl) continue;
+      if (rEl.classList.contains("msg-round-collapsed")) continue;
+      if (!rEl._admBodyReady) continue;
+      if (!S.manualScrollMode && !S.programmaticScroll) {
+        if (rEl.scrollHeight - rEl.scrollTop - rEl.clientHeight <= 4) continue;
+        renderRoundBody(rEl, round, { toBottom: true });
+        rEl._admBodyReady = true;
+        rEl._admBodyToBottom = true;
+        var areaEl = document.getElementById("agent-msg-area");
+        if (areaEl) scrollToBottomNow(areaEl);
+        continue;
+      }
+      renderRoundBody(rEl, round, { toBottom: false });
+    }
+  });
+}
+
+function scrollToBottomNow(area) {
+  if (!area) return null;
+  if (selectGuardActive) return null;
+  S.programmaticScroll = true;
+  S.lastProgrammaticScroll = Date.now();
+  area.scrollTop = area.scrollHeight;
+  var openEls = [];
+  mountedRounds.forEach(function(el) {
+    if (!el.classList.contains("msg-round-collapsed")) openEls.push(el);
+  });
+  for (var i = 0; i < openEls.length; i++) openEls[i].scrollTop = openEls[i].scrollHeight;
+  S.programmaticScroll = false;
+  updateScrollBottomBtn(openEls);
+  return openEls;
+}
+
+export function revealRound(roundKey) {
+  if (!roundKey) return null;
+  if (!S.messages || S.messages.length === 0) return null;
+  roundStateOpen.set(roundKey, true);
+  roundScrollTops.set(roundKey, 0);
+  pinnedRounds.set(roundKey, Date.now() + 2500);
+  renderMessages();
+  return mountedRounds.get(roundKey) || null;
+}
+
 export function renderMessages() {
   const area = document.getElementById("agent-msg-area");
   if (!area) return;
@@ -418,9 +1153,14 @@ export function renderMessages() {
   var perfT0 = performance.now();
   var prevScrollTop = area.scrollTop;
 
+  var convChanged = lastOpenRoundConv !== S.currentConvId;
+  if (convChanged) {
+    lastOpenRoundConv = S.currentConvId;
+    resetConversationView(area);
+  }
+
   if (S.messages.length === 0) {
-
-
+    resetConversationView(area);
 
     if (!area.querySelector(".empty-state")) {
       area.innerHTML = '<div class="empty-state"><span class="empty-state-icon">' + icon("bot", 48) + '</span><span class="empty-state-text">' + _t("开始一个新的对话") + '</span></div>';
@@ -437,86 +1177,42 @@ export function renderMessages() {
   }
   if (area.querySelector(".empty-state")) area.innerHTML = "";
 
+  var syncRes = syncRoundModel();
+  refreshLastOpenRound();
 
-
-  if (lastOpenRoundConv !== S.currentConvId) {
-    lastOpenRoundConv = S.currentConvId;
-    lastOpenRoundKey = "";
-    roundTitleCache.clear();
+  var dirty = new Set();
+  if (syncRes.full) {
+    mountedRounds.forEach(function(_, key) { dirty.add(key); });
+  } else if (syncRes.dirty) {
+    syncRes.dirty.forEach(function(k) { dirty.add(k); });
   }
-
-
-
-  var rounds = groupMessagesByRound(S.messages);
-
-
-  var existingRounds = {};
-  Array.prototype.slice.call(area.children).forEach(function(c) {
-    if (c.id === "agent-working-indicator") return;
-
-
-    if (c.classList && (c.classList.contains("warn") || c.classList.contains("info") ||
-        (c.classList.contains("error") && !c.hasAttribute("data-adm-local-error")))) return;
-    if (c.classList && c.classList.contains("msg-round")) {
-      var rk = c.getAttribute("data-roundkey");
-      if (rk) existingRounds[rk] = c;
-      else c.remove();
-      return;
-    }
-
-    c.remove();
-  });
-
-
-  var pos = 0;
-  rounds.forEach(function(round, roundIdx) {
-    var el = existingRounds[round.roundKey];
-    if (el) delete existingRounds[round.roundKey];
-    if (!el) el = buildRoundNode(round);
-    applyRoundState(el, round, roundIdx === rounds.length - 1);
-
-
-    if (!el.classList.contains("msg-round-collapsed")) {
-      var decisionRequest = roundHasDecisionRequest(round);
-
-
-
-      var decisionCardKey = null;
-      if (decisionRequest) {
-        var lastCardKey = roundLastDecisionResultKey(round);
-        var roundRunning = roundIdx === rounds.length - 1 && !!S.activeRun && S.activeRun.sessionId === S.currentConvId;
-        decisionCardKey = lastCardKey || (roundRunning ? DECISION_PENDING_KEY : null);
-      }
-      alignMessagesInContainer(getRoundBody(el), round.items, decisionRequest, decisionCardKey);
-    }
-    var expected = area.children[pos];
-    if (expected !== el) area.insertBefore(el, expected || null);
-    pos++;
-  });
-
-
-  Object.keys(existingRounds).forEach(function(k) {
-    existingRounds[k].remove();
-  });
-
-
+  var decisionMode = getActiveDecisionMode();
+  if (lastDecisionMode !== decisionMode) {
+    lastDecisionMode = decisionMode;
+    mountedRounds.forEach(function(_, key) { dirty.add(key); });
+  }
 
   syncWorkingIndicator(area);
 
-
-
   if (S.manualScrollMode) {
-    S.programmaticScroll = true;
-    S.lastProgrammaticScroll = Date.now();
-    area.scrollTop = prevScrollTop;
-    S.programmaticScroll = false;
-
+    var res = updateViewport(area, { toBottom: false, dirty: dirty, struct: !!syncRes.struct });
+    var targetTop = prevScrollTop + (res.delta || 0);
+    if (Math.abs(area.scrollTop - targetTop) > 0.5) {
+      scrollSyncSuppressUntil = Date.now() + 150;
+      S.programmaticScroll = true;
+      S.lastProgrammaticScroll = Date.now();
+      area.scrollTop = targetTop;
+      S.programmaticScroll = false;
+    }
     updateScrollBottomBtn();
   } else {
-    scrollChatToBottom(area);
+    updateViewport(area, { toBottom: true, dirty: dirty, struct: !!syncRes.struct });
+    scrollToBottomNow(area);
   }
 
-  scheduleMessageOutline();
+  if (convChanged || syncRes.full || syncRes.struct || (syncRes.dirty && syncRes.dirty.size > 0)) {
+    scheduleMessageOutline();
+  }
 
   document.dispatchEvent(new CustomEvent("agent-messages-changed"));
 
@@ -547,14 +1243,19 @@ function logRenderPerf(t0, msgCount) {
 
 
 export function onAreaScroll(scroller) {
-  var area =  (scroller.closest(".msg-area") || scroller);
-  if (S.programmaticScroll) { updateScrollBottomBtn(); return; }
-  if (Date.now() - S.lastProgrammaticScroll < 100 && isFullyAtBottom(area)) {
-    updateScrollBottomBtn(); return;
+  var area = (scroller.closest(".msg-area") || scroller);
+  var isRound = scroller !== area && scroller.classList && scroller.classList.contains("msg-round");
+  var quiet = Date.now() < scrollSyncSuppressUntil || S.programmaticScroll ||
+    (Date.now() - S.lastProgrammaticScroll < 100 && isFullyAtBottom(area));
+  if (quiet) {
+    updateScrollBottomBtn();
+  } else {
+    if (isFullyAtBottom(area)) S.manualScrollMode = false;
+    else S.manualScrollMode = true;
+    updateScrollBottomBtn();
   }
-  if (isFullyAtBottom(area)) S.manualScrollMode = false;
-  else S.manualScrollMode = true;
-  updateScrollBottomBtn();
+  if (isRound) scheduleRoundWindowSync(scroller);
+  else scheduleAreaWindowSync(area);
 }
 
 
@@ -562,18 +1263,15 @@ export function onAreaScroll(scroller) {
 
 export function scrollChatToBottom(area) {
   if (!area) return null;
-
   if (selectGuardActive) return null;
-  S.programmaticScroll = true;
-  S.lastProgrammaticScroll = Date.now();
-  area.scrollTop = area.scrollHeight;
-
-
-  var rounds = area.querySelectorAll(".msg-round:not(.msg-round-collapsed)");
-  for (var i = 0; i < rounds.length; i++) rounds[i].scrollTop = rounds[i].scrollHeight;
-  S.programmaticScroll = false;
-  updateScrollBottomBtn(rounds);
-  return rounds;
+  if (S.messages && S.messages.length > 0 && roundModel.rounds.length > 0 && roundModel.convId === (S.currentConvId || "")) {
+    if (S.messages !== roundModel.msgsArray) {
+      renderMessages();
+      return null;
+    }
+    updateViewport(area, { toBottom: true, dirty: null, forceBodies: true });
+  }
+  return scrollToBottomNow(area);
 }
 
 
@@ -691,6 +1389,18 @@ function groupMessagesByRound(messages) {
 
 
 
+function collapseRoundElement(el) {
+  var key = el.getAttribute("data-roundkey") || "";
+  if (!key) return;
+  roundScrollTops.set(key, el.scrollTop);
+  clearRoundBodyDom(getRoundBody(el));
+  el._admBodyReady = false;
+  el._admBodyToBottom = false;
+  el.classList.add("msg-round-collapsed");
+  var h = el.offsetHeight;
+  if (h > 0) roundHeights.set(key, h);
+}
+
 function buildRoundNode(round) {
   var div = document.createElement("div");
   div.className = "msg-round";
@@ -727,17 +1437,14 @@ function buildRoundNode(round) {
   var body = document.createElement("div");
   body.className = "msg-round-body";
   header.addEventListener("click", function() {
-
-
-    var willOpen = div.classList.contains("msg-round-collapsed");
-    var ref =  (div);
-    ref._admRoundOpen = willOpen;
-    div.classList.toggle("msg-round-collapsed", !willOpen);
-
-
+    var key = div.getAttribute("data-roundkey") || "";
+    var willOpen = !isRoundOpenNow(key);
+    roundStateOpen.set(key, willOpen);
     if (willOpen) {
       S.manualScrollMode = true;
       renderMessages();
+    } else {
+      collapseRoundElement(div);
     }
   });
 
@@ -747,8 +1454,9 @@ function buildRoundNode(round) {
     if (t !== div && t !== body) return;
     if (div.classList.contains("msg-round-collapsed")) return;
     e.preventDefault();
-     (div)._admRoundOpen = false;
-    div.classList.add("msg-round-collapsed");
+    var key = div.getAttribute("data-roundkey") || "";
+    roundStateOpen.set(key, false);
+    collapseRoundElement(div);
   });
 
 
@@ -838,7 +1546,8 @@ export function roundOutlineEntries(messages) {
 }
 
 function roundHasDecisionRequest(round) {
-  var items = round.items || (round.firstUserMsg ? [round.firstUserMsg] : []);
+  var items = roundItems(round);
+  if (!items.length && round && round.firstUserMsg) items = [round.firstUserMsg];
   for (var i = 0; i < items.length; i++) {
     var m = items[i];
     if (!m) continue;
@@ -888,7 +1597,8 @@ function lastDecisionResultPartIdx(parts) {
 
 
 function roundLastDecisionResultKey(round) {
-  var items = round.items || (round.firstUserMsg ? [round.firstUserMsg] : []);
+  var items = roundItems(round);
+  if (!items.length && round && round.firstUserMsg) items = [round.firstUserMsg];
   var found = null;
   for (var i = 0; i < items.length; i++) {
     if (messageHasDecisionResult(items[i])) found = String(items[i].id || ("idx" + i));
@@ -914,12 +1624,7 @@ var lastOpenRoundConv = "";
 
 
 function applyRoundState(el, round, isLastRound) {
-  var active = isLastRound &&
-    ((S.activeRun && S.activeRun.sessionId === S.currentConvId) ||
-     (S.queuedRun && S.queuedRun.sessionId === S.currentConvId));
-  if (active) lastOpenRoundKey = round.roundKey;
-  var ref =  (el);
-  var open = (ref._admRoundOpen !== undefined) ? ref._admRoundOpen : (round.roundKey === lastOpenRoundKey);
+  var open = isRoundOpenNow(round.roundKey);
   el.classList.toggle("msg-round-collapsed", !open);
   var header = el.querySelector(":scope > .msg-round-header");
   var titleEl = header ? header.querySelector(".msg-round-title") : null;
@@ -927,35 +1632,85 @@ function applyRoundState(el, round, isLastRound) {
     var t = roundTitleText(round);
     if (titleEl.textContent !== t) titleEl.textContent = t;
   }
-
-
   syncRoundUndoState(el);
+  return open;
 }
 
 
 
 
-function alignMessagesInContainer(container, items, allowDecision, decisionCardKey) {
+function fillToolInput(inputEl, raw) {
+  try { inputEl.textContent = _t("输入: ") + JSON.stringify(JSON.parse(raw || "{}"), null, 2); }
+  catch (_) { inputEl.textContent = _t("输入: ") + raw; }
+}
 
+function ensureToolCallBody(details) {
+  var st = details._admTool;
+  if (!st || st.built) return;
+  st.built = true;
+  var inputEl = document.createElement("div");
+  inputEl.className = "msg-tool-input";
+  inputEl.style.cssText = "padding:8px;font-family:monospace;font-size:11px;color:var(--c-text-2);white-space:pre-wrap;background:var(--c-bg-deep);border-radius:4px;margin-top:4px;";
+  fillToolInput(inputEl, st.inputRaw);
+  details.appendChild(inputEl);
+  st.inputEl = inputEl;
+  st.inputShown = st.inputRaw;
+  if (st.result) {
+    var sec = buildToolResultSection(st.result);
+    details.appendChild(sec);
+    st.resultEl = sec;
+  }
+}
 
+function restoreDetailsState(fresh, oldEl) {
+  var msgKey = fresh.getAttribute("data-msgid");
+  var oldOpen = null;
+  if (oldEl) {
+    oldOpen = {};
+    oldEl.querySelectorAll("details[data-key]").forEach(function(d) {
+      if (d.open) oldOpen[d.getAttribute("data-key")] = true;
+    });
+  }
+  fresh.querySelectorAll("details[data-key]").forEach(function(d) {
+    var pk = d.getAttribute("data-key");
+    var us = detailsStateValue(msgKey, pk);
+    if (us !== undefined) d.open = !!us;
+    else if (oldOpen && oldOpen[pk]) d.open = true;
+    if (d.open) {
+      if (d.classList.contains("msg-reasoning")) ensureReasoningBody(d);
+      else if (d.classList.contains("msg-tool-call")) ensureToolCallBody(d);
+    }
+  });
+}
+
+function alignMessagesInContainer(container, items, allowDecision, decisionCardKey, lo, hi) {
   var callResultMap = buildCallResultMap(items);
   var keySet = {};
-  items.forEach(function(m, i) { keySet[String(m.id || ("idx" + i))] = true; });
+  var start = lo == null ? 0 : lo;
+  var end = hi == null ? items.length : hi;
+  for (var ki = start; ki < end; ki++) {
+    var km = items[ki];
+    if (!km) continue;
+    keySet[String(km.id || ("idx" + ki))] = true;
+  }
 
   var existing = {};
+  var stale = [];
   Array.prototype.slice.call(container.children).forEach(function(c) {
-
-
     if (c.id === "agent-working-indicator") return;
     if (c.classList && (c.classList.contains("warn") || c.classList.contains("info") ||
         (c.classList.contains("error") && !c.hasAttribute("data-adm-local-error")))) return;
     var mid = c.getAttribute ? c.getAttribute("data-msgid") : null;
     if (mid && keySet[mid] && !existing[mid]) existing[mid] = c;
-    else c.remove();
+    else stale.push(c);
   });
+  for (var si = 0; si < stale.length; si++) stale[si].remove();
 
+  var mounted = [];
   var pos = 0;
-  items.forEach(function(msg, msgIdx) {
+  for (var msgIdx = start; msgIdx < end; msgIdx++) {
+    var msg = items[msgIdx];
+    if (!msg) continue;
     var key = String(msg.id || ("idx" + msgIdx));
     var el = existing[key];
     if (el) delete existing[key];
@@ -966,8 +1721,6 @@ function alignMessagesInContainer(container, items, allowDecision, decisionCardK
 
       } else if (el && tryAppendMessageParts(el, msg, callResultMap, allowDecision, decisionCardKey) &&
                  updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKey)) {
-
-
         el._admSig = sig;
         el._admDecisionKey = decisionState;
       } else if (el && updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKey)) {
@@ -975,68 +1728,57 @@ function alignMessagesInContainer(container, items, allowDecision, decisionCardK
         el._admDecisionKey = decisionState;
       } else {
         var fresh = buildMessageNode(msg, key, callResultMap, allowDecision, decisionCardKey);
-        if (!fresh) { if (el) el.remove(); return; }
-         (fresh)._admSig = sig;
-         (fresh)._admDecisionKey = decisionState;
-        if (el) {
-
-
-          var openKeys = {};
-          el.querySelectorAll("details[data-key][open]").forEach(function(d) {
-            if (!d.classList.contains("msg-reasoning")) {
-              openKeys[d.getAttribute("data-key")] = true;
-            }
-          });
-
-           (fresh)._admDetailsState =  (el)._admDetailsState;
-          if ( (el)._admDetailsState) {
-            fresh.querySelectorAll("details.msg-reasoning[data-key]").forEach(function(d) {
-              var us =  (el)._admDetailsState[d.getAttribute("data-key")];
-              if (us !== undefined) {
-                 (d).open = us;
-
-                if (us) ensureReasoningBody(d);
-              }
-            });
-          }
-          fresh.querySelectorAll("details[data-key]").forEach(function(d) { if (openKeys[d.getAttribute("data-key")])  (d).open = true; });
-          el.replaceWith(fresh);
-        }
+        if (!fresh) { if (el) el.remove(); continue; }
+        fresh._admSig = sig;
+        fresh._admDecisionKey = decisionState;
+        restoreDetailsState(fresh, el);
+        if (el) el.replaceWith(fresh);
         el = fresh;
       }
-      var refEl = (el);
-      refEl._admMsgRef = msg;
+      el._admMsgRef = msg;
     }
     var expected = container.children[pos];
     if (expected !== el) container.insertBefore(el, expected || null);
     pos++;
-  });
-
-
-
+    mounted.push({ el: el, idx: msgIdx, key: key });
+  }
 
   container.querySelectorAll("details.msg-tool-call[data-call-id]").forEach(function(det) {
     var rp = callResultMap[det.getAttribute("data-call-id")] || null;
     if (det._admResultRef === rp) return;
     det._admResultRef = rp;
-    var sec = det.querySelector(":scope > .msg-tool-result-content");
     var summary = det.firstElementChild;
-    if (rp && rp.data) {
-      var rTxt = rp.data.content || rp.data.data || "";
-      if (!sec) det.appendChild(buildToolResultSection(rp.data));
-      else if (sec.textContent !== rTxt) sec.textContent = rTxt;
-      if (summary) {
-        var failed = !!rp.data.is_error;
-        var retryable = failed && toolRetryHint(rp.data);
+    var st = det._admTool;
+    var rpData = rp && rp.data ? rp.data : null;
+    if (st) {
+      st.result = rpData;
+      if (st.built) {
+        if (rpData) {
+          var rTxt = rpData.content || rpData.data || "";
+          if (!st.resultEl) {
+            st.resultEl = buildToolResultSection(rpData);
+            det.appendChild(st.resultEl);
+          } else if (st.resultEl.textContent !== rTxt) {
+            st.resultEl.textContent = rTxt;
+          }
+        } else if (st.resultEl) {
+          st.resultEl.remove();
+          st.resultEl = null;
+        }
+      }
+    }
+    if (summary) {
+      if (rpData) {
+        var failed = !!rpData.is_error;
+        var retryable = failed && toolRetryHint(rpData);
         summary.innerHTML = iconSummary("wrench", (det.getAttribute("data-tool-name") || "tool") + toolStatusSuffix(true, failed, retryable));
         if (failed) summary.style.color = toolStatusColor(retryable);
+      } else if (summary.style.color === "rgb(255, 107, 107)" || summary.style.color === "rgb(240, 160, 32)") {
+        summary.style.color = "";
       }
-    } else {
-      if (sec) sec.remove();
-
-      if (summary && (summary.style.color === "rgb(255, 107, 107)" || summary.style.color === "rgb(240, 160, 32)")) summary.style.color = "";
     }
   });
+  return mounted;
 }
 
 
@@ -1258,7 +2000,7 @@ function updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKe
         think.thinking = thinkingNow;
         updateReasoningSummary(pe);
         var rKey = el.getAttribute("data-msgid") + ":" + i;
-        var rState = el._admDetailsState ? el._admDetailsState[rKey] : undefined;
+        var rState = detailsStateValue(el.getAttribute("data-msgid"), rKey);
         if (liveReasoningEnabled()) {
           if (!think.built) ensureReasoningBody(pe);
           if (rState === undefined) pe.open = thinkingNow;
@@ -1298,28 +2040,29 @@ function updateMessageNode(el, msg, callResultMap, allowDecision, decisionCardKe
           }
           if (failed) ts.style.color = toolStatusColor(retryable);
         }
-
-        var ti = pe.querySelector(":scope > .msg-tool-input");
-        if (ti) {
-          var tiRef = (ti);
-          var rawInput = d.input || "";
-          if (tiRef._admInputRaw !== rawInput) {
-            tiRef._admInputRaw = rawInput;
-            try { ti.textContent = _t("输入: ") + JSON.stringify(JSON.parse(rawInput || "{}"), null, 2); }
-            catch (_) { ti.textContent = _t("输入: ") + rawInput; }
+        var toolSt = peRef._admTool;
+        if (toolSt) {
+          toolSt.inputRaw = d.input || "";
+          var rpData = rp && rp.data ? rp.data : null;
+          toolSt.result = rpData;
+          if (toolSt.built) {
+            if (toolSt.inputEl && toolSt.inputShown !== toolSt.inputRaw) {
+              fillToolInput(toolSt.inputEl, toolSt.inputRaw);
+              toolSt.inputShown = toolSt.inputRaw;
+            }
+            if (rpData) {
+              var rTxt = rpData.content || rpData.data || "";
+              if (!toolSt.resultEl) {
+                toolSt.resultEl = buildToolResultSection(rpData);
+                pe.appendChild(toolSt.resultEl);
+              } else if (toolSt.resultEl.textContent !== rTxt) {
+                toolSt.resultEl.textContent = rTxt;
+              }
+            } else if (toolSt.resultEl) {
+              toolSt.resultEl.remove();
+              toolSt.resultEl = null;
+            }
           }
-        }
-
-        var sec = pe.querySelector(":scope > .msg-tool-result-content");
-        if (rp && rp.data) {
-          var rTxt = rp.data.content || rp.data.data || "";
-          if (!sec) {
-            pe.appendChild(buildToolResultSection(rp.data));
-          } else if (sec.textContent !== rTxt) {
-            sec.textContent = rTxt;
-          }
-        } else if (sec) {
-          sec.remove();
         }
         break;
       case "tool_result":
@@ -1480,7 +2223,7 @@ function buildPartElement(part, partIdx, role, msgKey, msgEl, thinkingOpen, resu
       details.setAttribute("data-key", partKey);
 
 
-      var userState = msgEl && msgEl._admDetailsState ? msgEl._admDetailsState[partKey] : undefined;
+      var userState = msgKey ? detailsStateValue(msgKey, partKey) : undefined;
       var liveReasoning = liveReasoningEnabled();
       details.open = (userState !== undefined) ? userState : (liveReasoning && !!thinkingOpen);
       var detailsRef =  (details);
@@ -1496,15 +2239,12 @@ function buildPartElement(part, partIdx, role, msgKey, msgEl, thinkingOpen, resu
       detailsRef._admSummary.className = "msg-reasoning-summary";
       details.appendChild(detailsRef._admSummary);
       updateReasoningSummary(details);
-      (function(d, key, mEl) {
+      (function(d, key, mk) {
         d.addEventListener("toggle", function() {
-          if (mEl) {
-            if (!mEl._admDetailsState) mEl._admDetailsState = {};
-            mEl._admDetailsState[key] = d.open;
-          }
+          if (mk) setDetailsState(mk, key, d.open);
           if (d.open) ensureReasoningBody(d);
         });
-      })(details, partKey, msgEl);
+      })(details, partKey, msgKey);
 
       if (liveReasoning || details.open) ensureReasoningBody(details);
       return details;
@@ -1524,19 +2264,24 @@ function buildPartElement(part, partIdx, role, msgKey, msgEl, thinkingOpen, resu
 
       if (failed) toolSummary.style.color = toolStatusColor(retryable);
       toolDetails.appendChild(toolSummary);
-      var toolInput = document.createElement("div");
-      toolInput.className = "msg-tool-input";
-      toolInput.style.cssText = "padding:8px;font-family:monospace;font-size:11px;color:var(--c-text-2);white-space:pre-wrap;background:var(--c-bg-deep);border-radius:4px;margin-top:4px;";
-      try {
-        toolInput.textContent = _t("输入: ") + JSON.stringify(JSON.parse(partData.input || "{}"), null, 2);
-      } catch (_) {
-        toolInput.textContent = _t("输入: ") + (partData.input || "");
-      }
-      toolDetails.appendChild(toolInput);
-
-      if (resultPart && resultPart.data) {
-        toolDetails.appendChild(buildToolResultSection(resultPart.data));
-      }
+      var toolState = {
+        built: false,
+        inputRaw: partData.input || "",
+        inputShown: null,
+        inputEl: null,
+        result: resultPart && resultPart.data ? resultPart.data : null,
+        resultEl: null
+      };
+      toolDetails._admTool = toolState;
+      var toolUserState = msgKey ? detailsStateValue(msgKey, partKey) : undefined;
+      if (toolUserState !== undefined) toolDetails.open = !!toolUserState;
+      (function(d, key, mk) {
+        d.addEventListener("toggle", function() {
+          if (mk) setDetailsState(mk, key, d.open);
+          if (d.open) ensureToolCallBody(d);
+        });
+      })(toolDetails, partKey, msgKey);
+      if (toolDetails.open) ensureToolCallBody(toolDetails);
       return toolDetails;
 
     case "tool_result":
@@ -1595,6 +2340,8 @@ function buildPartElement(part, partIdx, role, msgKey, msgEl, thinkingOpen, resu
 
     case "image_url":
       var img = document.createElement("img");
+      img.loading = "lazy";
+      img.decoding = "async";
       img.src = partData.url || "";
       img.style.cssText = "max-width:300px;border-radius:8px;margin-top:4px;";
       return img;
