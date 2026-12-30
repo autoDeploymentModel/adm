@@ -1004,6 +1004,99 @@ async fn server_has_settings_api(client: &agent_http::AgentHttpClient) -> bool {
     )
 }
 
+fn parse_agent_version_text(text: &str) -> String {
+    let text = text.trim();
+    const MARKER: &str = "admAgent version ";
+    if let Some(idx) = text.find(MARKER) {
+        let v = text[idx + MARKER.len()..].trim();
+        if !v.is_empty() {
+            return v.to_string();
+        }
+    }
+    if text.starts_with('v') && text.contains('.') {
+        return text.to_string();
+    }
+    String::new()
+}
+
+async fn agent_binary_version(app: &tauri::AppHandle) -> String {
+    let state = app.state::<AppState>();
+    if let Some(v) = state
+        .agent_binary_version
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        return v;
+    }
+    let Ok(binary) = adm_agent_path(app) else {
+        return String::new();
+    };
+    let mut cmd = tokio::process::Command::new(binary);
+    cmd.arg("-v");
+    #[cfg(target_os = "windows")]
+    {
+        #[allow(unused_imports)]
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let Ok(out) = cmd.output().await else {
+        return String::new();
+    };
+    if !out.status.success() {
+        return String::new();
+    }
+    let v = parse_agent_version_text(&String::from_utf8_lossy(&out.stdout));
+    if v.is_empty() {
+        return String::new();
+    }
+    *state
+        .agent_binary_version
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(v.clone());
+    v
+}
+
+async fn server_version(client: &agent_http::AgentHttpClient) -> Option<String> {
+    let (status, bytes) = tokio::time::timeout(
+        Duration::from_secs(2),
+        agent_http::send(client, "GET", "/v1/version", None),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if !(200..300).contains(&status) {
+        return None;
+    }
+    let value = serde_json::from_slice::<serde_json::Value>(&bytes).ok()?;
+    let version = value
+        .get("version")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if version.is_empty() {
+        None
+    } else {
+        Some(version)
+    }
+}
+
+async fn server_stale_version(
+    app: &tauri::AppHandle,
+    client: &agent_http::AgentHttpClient,
+) -> Option<(String, String)> {
+    let bundled = agent_binary_version(app).await;
+    if bundled.is_empty() {
+        return None;
+    }
+    let running = server_version(client).await?;
+    if running == bundled {
+        return None;
+    }
+    Some((running, bundled))
+}
+
 async fn shutdown_old_server_if_idle(client: &agent_http::AgentHttpClient) -> Option<u16> {
     match tokio::time::timeout(
         Duration::from_secs(2),
@@ -1029,7 +1122,13 @@ pub(crate) async fn ensure_agent_server_process_locked(
     ensure_config_valid_for_start(app).await;
 
     if let Some(client) = agent_server_client_if_running(app).await {
-        if server_has_settings_api(&client).await {
+        let compatible = server_has_settings_api(&client).await;
+        let stale_version = if compatible {
+            server_stale_version(app, &client).await
+        } else {
+            None
+        };
+        if compatible && stale_version.is_none() {
             sync_local_model_capabilities_if_running(app, &client).await;
             if let Some(identity) = server_health_identity(&client).await {
                 if let Some(boot) = remember_server_boot(&state, &identity) {
@@ -1053,6 +1152,25 @@ pub(crate) async fn ensure_agent_server_process_locked(
             }
             return Ok(client);
         }
+
+        let stale_attrs = match &stale_version {
+            Some((server_version, binary_version)) => serde_json::json!({
+                "reason": "version_mismatch",
+                "server_version": server_version,
+                "binary_version": binary_version
+            }),
+            None => serde_json::json!({"reason": "settings_api_missing"}),
+        };
+        crate::common::logging::emit(
+            crate::common::logging::Level::Warn,
+            "desktop.server",
+            "desktop.server.stale",
+            "Stale admAgent server version detected",
+            stale_attrs,
+            serde_json::Value::Null,
+            "desktop",
+        )
+        .ok();
 
         if shutdown_old_server_if_idle(&client).await == Some(200) {
             for _ in 0..20 {
@@ -3003,6 +3121,27 @@ pub async fn clipboard_write_text(text: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || clipboard_write_text_blocking(text))
         .await
         .map_err(|e| format!("写入剪贴板失败: {}", e))?
+}
+
+#[cfg(test)]
+mod agent_stale_version_tests {
+    use super::parse_agent_version_text;
+
+    #[test]
+    fn parses_fang_version_output() {
+        assert_eq!(parse_agent_version_text("admAgent version 0.5.8-e5d28b\n"), "0.5.8-e5d28b");
+    }
+
+    #[test]
+    fn parses_v_prefixed_version() {
+        assert_eq!(parse_agent_version_text(" v1.2.3 "), "v1.2.3");
+    }
+
+    #[test]
+    fn empty_on_unrecognized_output() {
+        assert_eq!(parse_agent_version_text(""), "");
+        assert_eq!(parse_agent_version_text("unexpected"), "");
+    }
 }
 
 #[cfg(test)]

@@ -65,3 +65,39 @@ func TestLeaveSharedServer(t *testing.T) {
 		t.Fatal("transport error must not be treated as other clients still attached")
 	}
 }
+
+func TestParseAgentVersion(t *testing.T) {
+	cases := map[string]string{
+		"admAgent version 0.5.8-e5d28b\n": "0.5.8-e5d28b",
+		"  admAgent version 0.5.8  ":      "0.5.8",
+		"v1.2.3\n":                        "v1.2.3",
+		"":                                "",
+		"unknown output":                  "",
+	}
+	for input, want := range cases {
+		if got := parseAgentVersion(input); got != want {
+			t.Fatalf("parseAgentVersion(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestParseServerVersion(t *testing.T) {
+	if got := parseServerVersion([]byte(`{"version":"0.5.8-e5d28b","commit":"e5d28b"}`)); got != "0.5.8-e5d28b" {
+		t.Fatalf("unexpected version: %q", got)
+	}
+	if got := parseServerVersion([]byte("not json")); got != "" {
+		t.Fatalf("invalid json must yield empty version, got %q", got)
+	}
+}
+
+func TestServerVersionMismatch(t *testing.T) {
+	if serverVersionMismatch("0.5.8-e5d28b", "0.5.8-e5d28b") {
+		t.Fatal("matching versions must not be stale")
+	}
+	if !serverVersionMismatch("0.5.7-abc123", "0.5.8-e5d28b") {
+		t.Fatal("different versions must be stale")
+	}
+	if serverVersionMismatch("", "0.5.8-e5d28b") || serverVersionMismatch("0.5.8-e5d28b", "") {
+		t.Fatal("unknown version must not be treated as stale")
+	}
+}

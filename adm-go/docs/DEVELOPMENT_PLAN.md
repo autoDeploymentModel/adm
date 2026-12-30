@@ -579,7 +579,7 @@ adm-go/
 
 1. 单飞锁 `agent_start_lock`；
 2. 首次执行 `admAgent config migrate-legacy`（`ADMAGENT_GLOBAL_DATA` 指向配置目录），再做 `config check --json`，需要则 `config restore`；
-3. 若默认传输已有健康 server：直接复用，不 spawn；
+3. 若默认传输已有健康 server：`GET /v1/settings` 非 404 且 `GET /v1/version` 的 `version` 与自带 sidecar 版本（`admAgent -v`，按二进制路径+mtime 缓存）一致才直接复用，不 spawn；缺失 settings API 或版本不一致写 warn `desktop.server.stale`（`reason=settings_api_missing|version_mismatch`，版本不一致附 `server_version/binary_version`），先 `POST /v1/control {"command":"shutdown_if_idle"}`，2 秒内退出则 spawn 自带 sidecar，仍存活（有活跃工作区）报「检测到旧版 admAgent 服务正在运行且仍有活跃工作区，请退出旧版 Agent 服务后重启桌面端」；版本比较用于避免升级桌面后复用的旧常驻 server 缺新端点（如 `POST /v1/config/llmpool/authorize` 返回 404）；
 4. 否则 spawn：`admAgent server`（不传 `--cwd`、不建默认 workspace；`ensure_agent_server` 持有租约），注入：
    - `ADM_DESKTOP_LOG=<桌面日志路径>`；
    - 非 Windows：`ADMAGENT_GLOBAL_DATA=<~/.config/admAgent>`；

@@ -62,6 +62,10 @@ type Manager struct {
 	importDone    atomic.Bool
 	leaseClientID string
 	leaseStop     chan struct{}
+	versionMu     sync.Mutex
+	versionPath   string
+	versionMod    int64
+	versionValue  string
 }
 
 const (
@@ -110,18 +114,86 @@ func (m *Manager) Version() (*string, error) {
 	if err != nil {
 		return nil, err
 	}
-	text := strings.TrimSpace(string(out))
+	if v := parseAgentVersion(string(out)); v != "" {
+		return &v, nil
+	}
+	return nil, nil
+}
+
+func parseAgentVersion(text string) string {
+	text = strings.TrimSpace(text)
 	marker := "admAgent version "
 	if idx := strings.Index(text, marker); idx >= 0 {
-		v := strings.TrimSpace(text[idx+len(marker):])
-		if v != "" {
-			return &v, nil
+		if v := strings.TrimSpace(text[idx+len(marker):]); v != "" {
+			return v
 		}
 	}
 	if strings.HasPrefix(text, "v") && strings.Contains(text, ".") {
-		return &text, nil
+		return text
 	}
-	return nil, nil
+	return ""
+}
+
+func (m *Manager) bundledAgentVersion() string {
+	path, err := config.AgentBinaryPath()
+	if err != nil {
+		return ""
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	mod := st.ModTime().UnixNano()
+	m.versionMu.Lock()
+	defer m.versionMu.Unlock()
+	if m.versionPath == path && m.versionMod == mod && m.versionValue != "" {
+		return m.versionValue
+	}
+	cmd := exec.Command(path, "-v")
+	platform.ConfigureHidden(cmd)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	v := parseAgentVersion(string(out))
+	if v != "" {
+		m.versionPath = path
+		m.versionMod = mod
+		m.versionValue = v
+	}
+	return v
+}
+
+func parseServerVersion(raw []byte) string {
+	var vi struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(raw, &vi) != nil {
+		return ""
+	}
+	return strings.TrimSpace(vi.Version)
+}
+
+func serverVersionMismatch(serverVersion, bundledVersion string) bool {
+	serverVersion = strings.TrimSpace(serverVersion)
+	bundledVersion = strings.TrimSpace(bundledVersion)
+	return serverVersion != "" && bundledVersion != "" && serverVersion != bundledVersion
+}
+
+func (m *Manager) serverStaleVersion() string {
+	bundled := m.bundledAgentVersion()
+	if bundled == "" {
+		return ""
+	}
+	status, raw, err := m.request(http.MethodGet, "/v1/version", nil, 2*time.Second)
+	if err != nil || status != http.StatusOK {
+		return ""
+	}
+	serverVersion := parseServerVersion(raw)
+	if serverVersionMismatch(serverVersion, bundled) {
+		return serverVersion
+	}
+	return ""
 }
 
 func (m *Manager) ActiveWorkspace() string {
@@ -315,8 +387,21 @@ func (m *Manager) ensureServerLocked() error {
 	m.ensureConfigValid()
 
 	if m.health() {
+		var staleVersion string
 		if m.hasSettingsAPI() {
-			return nil
+			staleVersion = m.serverStaleVersion()
+			if staleVersion == "" {
+				return nil
+			}
+			logging.Warnf("desktop.server", "desktop.server.stale", "Stale admAgent server version detected", map[string]any{
+				"reason":         "version_mismatch",
+				"server_version": staleVersion,
+				"binary_version": m.bundledAgentVersion(),
+			})
+		} else {
+			logging.Warnf("desktop.server", "desktop.server.stale", "Stale admAgent server version detected", map[string]any{
+				"reason": "settings_api_missing",
+			})
 		}
 
 		status, _, err := m.request(http.MethodPost, "/v1/control", map[string]any{"command": "shutdown_if_idle"}, 2*time.Second)
