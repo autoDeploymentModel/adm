@@ -605,7 +605,7 @@ adm-go/
 
 **SSE 转发**
 
-- `GET /v1/workspaces/{id}/events?client_id=...`，不能设总超时；
+- `GET /v1/workspaces/{id}/events?client_id=...&delta=1`（2027-01-01 起带 `delta=1` 消费 `message_delta`，前端镜像同步支持 `applyMessageDelta` 与缺失兜底刷新），不能设总超时；
 - 按 `\n\n` 切分事件，解析 `event:` / `data:`；
 - 子 Agent 事件只记关键节点（`run_complete` / `agent_event`），不转发；
 - `run_complete.payload.payload.text` 超过 20 万字符截断并追加提示；

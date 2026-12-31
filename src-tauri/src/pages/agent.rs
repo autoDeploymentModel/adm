@@ -1653,7 +1653,7 @@ async fn forward_sse_events(
     stop: Arc<AtomicBool>,
 ) -> Result<(), AppError> {
     let path = format!(
-        "/v1/workspaces/{}/events?client_id={}",
+        "/v1/workspaces/{}/events?client_id={}&delta=1",
         workspace_id, client_id
     );
     let conn = crate::common::logging::new_id("c");

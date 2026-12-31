@@ -678,7 +678,7 @@ async function load() {
   var overlay = document.getElementById("cloud-model-overlay");
   if (overlay && overlay.classList.contains("show")) updateKeyHint();
   if (seq === state.seq && hasLLMPoolProvider()) {
-    var changed = await refreshLLMPoolProvider();
+    var changed = await refreshLLMPoolProvider({ force: true });
     if (changed && seq === state.seq) await refreshProviders();
   }
 }

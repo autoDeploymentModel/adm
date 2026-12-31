@@ -535,6 +535,57 @@ class Store {
   }
 
 
+  applyMessageDelta(wsId, delta) {
+    var ws = this.workspaces.get(wsId);
+    if (!ws || !delta || !delta.id) return { status: "ignored", session_id: delta && delta.session_id };
+    if (!ws.currentConvId || (delta.session_id && ws.currentConvId !== delta.session_id)) {
+      return { status: "ignored", session_id: delta.session_id };
+    }
+    var idx = ws.messages.findIndex(function(m) { return m.id === delta.id; });
+    if (idx < 0) return { status: "missing", session_id: delta.session_id };
+    var source = ws.messages[idx];
+    var parts = Array.isArray(source.parts) ? source.parts.slice() : [];
+    var ops = Array.isArray(delta.ops) ? delta.ops : [];
+    for (var i = 0; i < ops.length; i++) {
+      var op = ops[i];
+      if (!op || typeof op.op !== "string" || typeof op.index !== "number" || op.index < 0) {
+        return { status: "missing", session_id: delta.session_id };
+      }
+      if (op.op === "append") {
+        var part = parts[op.index];
+        var field = op.field === "thinking" ? "thinking" : op.field === "text" ? "text" : "";
+        var expectedType = field === "thinking" ? "reasoning" : "text";
+        if (!field || !part || !part.data || part.type !== expectedType) {
+          return { status: "missing", session_id: delta.session_id };
+        }
+        var nextPart = Object.assign({}, part, { data: Object.assign({}, part.data) });
+        nextPart.data[field] = String(nextPart.data[field] || "") + String(op.value || "");
+        parts[op.index] = nextPart;
+      } else if (op.op === "add_part") {
+        if (op.index !== parts.length || !op.part || typeof op.part !== "object" || !op.part.type) {
+          return { status: "missing", session_id: delta.session_id };
+        }
+        parts.push(op.part);
+      } else if (op.op === "replace_part") {
+        if (!parts[op.index] || !op.part || typeof op.part !== "object" || !op.part.type) {
+          return { status: "missing", session_id: delta.session_id };
+        }
+        parts[op.index] = op.part;
+      } else {
+        return { status: "missing", session_id: delta.session_id };
+      }
+    }
+    var next = Object.assign({}, source, {
+      parts: parts,
+      updated_at: delta.updated_at || source.updated_at,
+    });
+    var arr = ws.messages.slice();
+    arr[idx] = next;
+    ws.messages = arr;
+    if (wsId === this.activeWsId) this.bindToS();
+    return { status: "applied", message: next, session_id: delta.session_id || "" };
+  }
+
   handleSSEEvent(wsId, eventPayload) {
     var rawData = eventPayload.data || eventPayload;
     var eventType = rawData.type || eventPayload.type || "";
@@ -559,6 +610,8 @@ class Store {
       else if (innerType === "updated") this.updateMessage(wsId, actualData);
       else if (innerType === "deleted") this.deleteMessage(wsId, (actualData && actualData.id) || "");
       break;
+      case "message_delta":
+        return this.applyMessageDelta(wsId, actualData);
       case "session":
         this.handleSessionEvent(wsId, innerType, actualData);
         break;

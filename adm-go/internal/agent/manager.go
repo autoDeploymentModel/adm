@@ -902,7 +902,7 @@ func (m *Manager) startSSE(workspaceID, clientID string) {
 const sharedServerDeathThreshold = 3
 
 func (m *Manager) forwardSSE(ctx context.Context, workspaceID, clientID string) {
-	path := fmt.Sprintf("/v1/workspaces/%s/events?client_id=%s", workspaceID, clientID)
+	path := fmt.Sprintf("/v1/workspaces/%s/events?client_id=%s&delta=1", workspaceID, clientID)
 	sharedUnreachable := 0
 	attempt := 0
 	for {

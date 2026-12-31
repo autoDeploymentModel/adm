@@ -98,7 +98,8 @@ GUI 客户端通过 `GET /v1/workspaces/{id}/events` 订阅 Server-Sent Events�
 - 响应头：`Content-Type: text/event-stream`、`Cache-Control: no-cache`、`Connection: keep-alive`
 - 每个事件格式：`data: {"JSON"}\n\n`
 - **写超时**：每条事件的写/`Flush` 都设 30s deadline（`sseWriteTimeout`）。写失败或 `Flush` 失败即结束该流并摘除挂载客户端，不会无限阻塞在 `Fprintf` 上。客户端崩死、休眠、socket 缓冲打满这些情况靠这条兜底，之前没有 deadline 时 handler 会永久挂住，`DetachClient` 永不执行，工作区留下一个幽灵挂载客户端。
-- **message 事件过滤与节流**：客户端通过 `POST /v1/workspaces/{id}/current-session` 设置当前会话后，服务端只向该 SSE 流推送该会话的 `message` 事件（其余丢弃，跳过数记入服务端 `sse.stream.detach` 的 `filtered`）；未设置当前会话时不过滤（兼容旧客户端）。`message` 事件是整条消息快照，流式更新按 120ms 防抖合并后发送，终态/结构变化（消息完成、工具调用开始/结束、推理结束）立即发送。切换会话请先完成 `current-session` 请求再拉取消息。
+- **message 事件过滤与节流**：客户端通过 `POST /v1/workspaces/{id}/current-session` 设置当前会话后，服务端只向该 SSE 流推送该会话的 `message` / `message_delta` 事件（其余丢弃，跳过数记入服务端 `sse.stream.detach` 的 `filtered`）；未设置当前会话时不过滤（兼容旧客户端）。`message` 事件是整条消息快照，流式更新按 120ms 防抖合并后发送，终态/结构变化（消息完成、工具调用开始/结束、推理结束）立即发送。切换会话请先完成 `current-session` 请求再拉取消息。
+- **增量消息事件（`?delta=1`，2027-01-01）**：SSE 请求带 `delta=1` 或 `delta=true` 时启用增量编码（桌面端 Rust / ADM-Go 默认携带；不带的旧客户端/TUI 仍收全量 `message`）。服务端为每个连接维护按消息 ID 索引的基线（上限 256 条，超出整体清空后按全量重建）：`created` / `deleted` 始终发全量 `message`；`updated` 只有在已存在基线、消息元数据（id/session_id/role/model/provider/created_at）不变、parts 数量不减少，且变化可表达为 `append`（text / thinking 严格前缀增长）、`add_part`（尾部追加）或 `replace_part`（其它单个 part 变化）时才发 `message_delta`，且仅当增量 JSON 小于全量快照时采用；其余情况回退全量 `message` 并刷新基线。信封：外层 `{"type":"message_delta","payload":{"type":"updated","payload":{"id","session_id","updated_at","ops":[{"op":"append|add_part|replace_part","index":N,"field":"text|thinking","value":"...","part":{...}}]}}}`。`sse.stream.attach/detach` 记录 `mode`（delta/full）与 `delta_events` / `full_events`。前端 `store.applyMessageDelta` 按 op 应用到本地消息；本地缺失消息或 op 无法应用时 120ms 防抖触发一次 `GET /messages` 兜底刷新。
 
 ### 事件信封结构
 
@@ -119,7 +120,8 @@ GUI 客户端通过 `GET /v1/workspaces/{id}/events` 订阅 Server-Sent Events�
 | `mcp_event` | `MCPEvent` | MCP 客户端状态变更 |
 | `permission_request` | `PermissionRequest` | 权限请求（固定 YOLO 下不再产生；仅旧服务端兼容） |
 | `permission_notification` | `PermissionNotification` | 权限处理结果通知 |
-| `message` | `Message` | 消息创建/更新/删除 |
+| `message` | `Message` | 消息创建/更新/删除（全量快照） |
+| `message_delta` | `MessageDelta` | 消息增量更新（仅 `?delta=1` 连接；`ops` 为 `append`/`add_part`/`replace_part`） |
 | `session` | `Session` | 会话创建/更新/删除 |
 | `file` | `File` | 历史文件变更 |
 | `agent_event` | `AgentEvent` | Agent 事件（错误/响应/摘要） |
@@ -693,7 +695,7 @@ GET /v1/workspaces/{id}/events?client_id={client_id}
 
 **响应** `200 OK`：`text/event-stream`
 
-详见 [SSE 事件流](#sse-事件流) 章节。
+可选查询参数 `delta=1`（或 `true`）启用 `message_delta` 增量消息编码，详见 [SSE 事件流](#sse-事件流) 章节。
 
 ---
 
@@ -1395,7 +1397,7 @@ PATCH 写配置并重载工作区配置快照；`enabled` 实际变化时会调�
 POST /v1/config/llmpool/refresh
 ```
 
-仅接受本机（loopback）请求，无请求体。读取 `providers.llmpool` 的 `base_url` / `api_key` 请求 llmPool `/v1/models`（3s 超时），按返回刷新已有模型元数据（`ctx_size` / `provider_max_output_tokens` / `supports_images`）并追加新模型（已有但这次未返回的模型保留，空列表不改配置）；有变化时写回 `admAgent.json` 的 `providers.llmpool.models`、重载工作区配置并刷新已初始化 coordinator 的活模型（`UpdateModels`）。未授权 llmPool 时幂等返回 `changed:false`；llmPool 不可达或令牌失效返回 `200`、`changed:false` 且不改配置（`refresh_error` 带错误文案，10s 失败冷却内直接复用上次错误）；自动刷新属 best-effort，不用 5xx 避免桌面日志噪声。桌面端在云端模型页挂载/窗口聚焦、Agent 页启动/窗口聚焦/打开模型下拉、切换工作目录时调用。
+可选查询参数 `force=1`（或 `true`）跳过缓存强制执行远端拉取。仅接受本机（loopback）请求，无请求体。读取 `providers.llmpool` 的 `base_url` / `api_key` 请求 llmPool `/v1/models`（3s 超时），按返回刷新已有模型元数据（`ctx_size` / `provider_max_output_tokens` / `supports_images`）并追加新模型（已有但这次未返回的模型保留，空列表不改配置）；有变化时写回 `admAgent.json` 的 `providers.llmpool.models`、重载工作区配置并刷新已初始化 coordinator 的活模型（`UpdateModels`）。未授权 llmPool 时幂等返回 `changed:false`；llmPool 不可达或令牌失效返回 `200`、`changed:false` 且不改配置（`refresh_error` 带错误文案）。**缓存语义（2027-01-01）**：非 `force` 调用在最近一次成功后 60s 内直接返回 `changed:false`、不访问远端（`llmpoolRefreshSuccessTTL`）；失败后 10s 内直接复用上次错误；凭据（`base_url` / `api_key`）变化会立即清空成功/失败缓存；`force=1` 同时绕过成功缓存与失败冷却。自动刷新属 best-effort，不用 5xx 避免桌面日志噪声。桌面端 `refreshLLMPoolProvider` 有 60s 客户端节流与 in-flight 去重：Agent 页启动/窗口聚焦/打开模型下拉、切换工作目录等自动路径非 `force`，云端模型页挂载（及其他需要立即同步的显式入口）传 `{force:true}`。
 
 **响应** `200 OK`（`configMutationResult`）：
 
@@ -2243,7 +2245,7 @@ enum Scope {
 - `DELETE /v1/clients/{client_id}` — 路径参数
 - `DELETE /v1/workspaces/{id}?client_id=...` — 查询参数
 - `POST /v1/workspaces/{id}/current-session?client_id=...` — 查询参数
-- `GET /v1/workspaces/{id}/events?client_id=...` — 查询参数
+- `GET /v1/workspaces/{id}/events?client_id=...` — 查询参数（可选 `&delta=1` 启用增量消息）
 
 如果 `client_id` 缺失或不是有效的 UUID，服务器返回 `400 Bad Request`。
 

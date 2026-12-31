@@ -156,18 +156,31 @@ export async function refreshAgentInfo() {
 
 
 
-export async function refreshLLMPoolProvider() {
-  try {
-    var res = await api("POST", "/v1/config/llmpool/refresh");
-    if (res && res.refresh_error) {
-      console.warn("[agent] 刷新 llmPool 模型信息失败:", res.refresh_error);
+var LLMPOOL_REFRESH_THROTTLE_MS = 60000;
+var llmpoolRefreshLastAt = 0;
+var llmpoolRefreshInFlight = null;
+
+export async function refreshLLMPoolProvider(opts) {
+  var force = !!(opts && opts.force);
+  if (!force && llmpoolRefreshInFlight) return llmpoolRefreshInFlight;
+  if (!force && llmpoolRefreshLastAt && Date.now() - llmpoolRefreshLastAt < LLMPOOL_REFRESH_THROTTLE_MS) return false;
+  var url = "/v1/config/llmpool/refresh" + (force ? "?force=1" : "");
+  var request = (async function() {
+    try {
+      var res = await api("POST", url);
+      llmpoolRefreshLastAt = Date.now();
+      if (res && res.refresh_error) {
+        console.warn("[agent] 刷新 llmPool 模型信息失败:", res.refresh_error);
+        return false;
+      }
+      return !!(res && res.changed);
+    } catch (e) {
+      console.warn("[agent] 刷新 llmPool 模型信息失败:", e);
       return false;
     }
-    return !!(res && res.changed);
-  } catch (e) {
-    console.warn("[agent] 刷新 llmPool 模型信息失败:", e);
-    return false;
-  }
+  })();
+  llmpoolRefreshInFlight = request;
+  try { return await request; } finally { if (llmpoolRefreshInFlight === request) llmpoolRefreshInFlight = null; }
 }
 
 export async function refreshCloudProvidersStore() {

@@ -245,7 +245,7 @@ function onSSEEventReceived(event) {
     skipLog = Date.now() - lastLspEventLogTs < 5000;
     if (!skipLog) lastLspEventLogTs = Date.now();
   }
-  var logSseEvent = evType0 && evType0 !== "message" && evType0 !== "agent_event" && evType0 !== "file";
+  var logSseEvent = evType0 && evType0 !== "message" && evType0 !== "message_delta" && evType0 !== "agent_event" && evType0 !== "file";
   if (!skipLog && logSseEvent) {
     log.debug("ui.sse", "ui.sse.event", "SSE event received", { type: evType0, bytes: JSON.stringify(rawData0).length }, eventTrace);
   }
@@ -824,8 +824,60 @@ function onUnknownSSEEvent(ev) {
 }
 
 
+var deltaRefreshTimer = null;
+
+function scheduleDeltaRefresh() {
+  if (deltaRefreshTimer) return;
+  deltaRefreshTimer = setTimeout(function() {
+    deltaRefreshTimer = null;
+    refreshMessages();
+  }, 120);
+}
+
+function onMessageDeltaSSEEvent(ev, ctx) {
+  var delta = ev.actualData || {};
+  var res = (ctx && ctx.storeRes) || { status: "ignored" };
+  if (res.status === "missing") {
+    if (delta.session_id && delta.session_id === S.currentConvId) scheduleDeltaRefresh();
+    return;
+  }
+  if (res.status !== "applied") {
+    if (!S.currentConvId && delta.session_id) {
+      selectConversation(delta.session_id);
+      scheduleDeltaRefresh();
+    }
+    return;
+  }
+  var msgData = res.message || delta;
+  if (S.isSending && S.activeRun && (!msgData.session_id || msgData.session_id === S.activeRun.sessionId)) {
+    startSendSafetyTimer();
+  }
+  if (S.queuedRun && msgData.session_id && msgData.session_id === S.queuedRun.sessionId) {
+    store.promoteQueuedRun(S.queuedRun.workspaceId, S.queuedRun.sessionId);
+    renderConversationList();
+  }
+  if (!S.currentConvId && msgData.session_id) {
+    selectConversation(msgData.session_id);
+    return;
+  }
+  if (msgData.session_id && msgData.session_id !== S.currentConvId) {
+    var mismatchKey = msgData.session_id + " vs " + S.currentConvId;
+    if (tickMismatchDrop(mismatchKey)) {
+      log.debug("ui.sse", "ui.sse.mismatch_drop", "Message delta dropped for non-current session", {
+        source_session: msgData.session_id,
+        current_session: S.currentConvId,
+        dropped: mismatchDropCounts[mismatchKey] || 1,
+      }, sseTrace(S.activeWsId, msgData.session_id, ""));
+    }
+    return;
+  }
+  collectRunStats(msgData);
+  scheduleRenderMessages();
+}
+
 var sseEventHandlers = new Map([
   ["message", onMessageSSEEvent],
+  ["message_delta", onMessageDeltaSSEEvent],
   ["session", onSessionSSEEvent],
   ["run_complete", onRunCompleteSSEEvent],
   ["permission_request", onPermissionRequestSSEEvent],
