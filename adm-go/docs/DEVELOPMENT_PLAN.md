@@ -861,7 +861,7 @@ adm-go/
   - `libgtk-3-0 | libgtk-3-0t64` 或 GTK4 包
   - `libayatana-appindicator3-1`（托盘）
   - `libvulkan1` 建议 Recommends（llama.cpp GPU）
-- CI：已并入 `adm` 仓库根 `.github/workflows/build.yml` 的 `build-adm-go` 矩阵任务（Windows / macOS arm64 / Linux），不再单独 checkout 上游 `adm` 前端（`ADM_GO_UPSTREAM_SRC` 指向同仓库 `src/`），只 checkout `adm-binaries` 私有仓库；与 ADM 共用 `create-release` 创建的 draft Release（tag 按 ADM `src-tauri/tauri.conf.json`），矩阵只上传 `adm-go-{version}-{platform}-{arch}` 资产，`publish-release` 等 ADM 与 ADM-Go 全部成功后 PATCH 发布；任一平台失败保持 draft；Linux 的 `libgtk-4-dev` / `libwebkitgtk-6.0-dev` 必须在 `go install wails3` 之前装好（wails3 CLI 也 import `internal/operatingsystem`，cgo 走 `pkg-config gtk4 webkitgtk-6.0`），并把 `PKG_CONFIG_PATH` 写入 `$GITHUB_ENV` 供后续 Go 编译步骤继承；
+- CI：已并入 `adm` 仓库根 `.github/workflows/build.yml` 的 `build-adm-go` 矩阵任务（Windows / macOS arm64 / Linux），不再单独 checkout 上游 `adm` 前端（`ADM_GO_UPSTREAM_SRC` 指向同仓库 `src/`），只 checkout `adm-binaries` 私有仓库；macOS arm64 在 `macos-15-intel`（x64）宿主上通过 `wails3 task build ARCH=arm64` / `darwin:package:dmg ARCH=arm64` 交叉编译（`GOARCH` 由 `build/darwin/Taskfile.yml` 的 `ARCH` 模板传入，Go 自动给 clang 与链接器加 `-arch arm64`，仍为 cgo 后端；避开 GitHub 托管 arm64 runner 缺货），打包后用 `lipo -archs` 校验 `.app/Contents/MacOS/` 的 `ADM-Go` 与 `admAgent` 均为 arm64；与 ADM 共用 `create-release` 创建的 draft Release（tag 按 ADM `src-tauri/tauri.conf.json`），矩阵只上传 `adm-go-{version}-{platform}-{arch}` 资产，`publish-release` 等 ADM 与 ADM-Go 全部成功后 PATCH 发布；任一平台失败保持 draft；Linux 的 `libgtk-4-dev` / `libwebkitgtk-6.0-dev` 必须在 `go install wails3` 之前装好（wails3 CLI 也 import `internal/operatingsystem`，cgo 走 `pkg-config gtk4 webkitgtk-6.0`），并把 `PKG_CONFIG_PATH` 写入 `$GITHUB_ENV` 供后续 Go 编译步骤继承；
 - 发布前手动跑 `admAgent/scripts/eval.*`（agent 行为回归，不接入构建链路）。
 
 ### 7.5 版本与更新通道

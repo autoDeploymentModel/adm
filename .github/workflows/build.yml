@@ -314,7 +314,10 @@ jobs:
           - os: windows-latest
             platform: windows
             arch: amd64
-          - os: macos-15
+          # 与 build 任务同理避开 macos-15(arm64) 宿主的 runner 缺货：
+          # 在 Intel (x64) 宿主上用 GOARCH=arm64 交叉编译（clang 由 Go 自动传 -arch arm64，
+          # 同一套 Xcode SDK），产物仍是 cgo 后端；打包后用 lipo 校验架构兜底。
+          - os: macos-15-intel
             platform: darwin
             arch: arm64
           - os: ubuntu-24.04
@@ -410,8 +413,37 @@ jobs:
         if: matrix.platform == 'darwin'
         shell: bash
         run: |
-          wails3 task build
-          wails3 task darwin:package:dmg
+          wails3 task build ARCH=arm64
+          wails3 task darwin:package:dmg ARCH=arm64
+
+      # 交叉编译（Intel 宿主 -> arm64）若 ARCH 未透传会静默产出 x86_64，
+      # 发布前必须确认 .app 内主程序与内置 admAgent 都是 arm64。
+      - name: 校验 ADM-Go macOS 产物架构
+        if: matrix.platform == 'darwin'
+        shell: bash
+        run: |
+          APP="bin/ADM-Go.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::未找到 $APP"
+            ls -la bin || true
+            exit 1
+          fi
+          BAD=0
+          for name in ADM-Go admAgent; do
+            bin="$APP/Contents/MacOS/$name"
+            if [ ! -f "$bin" ]; then
+              echo "::error::缺少 $APP/Contents/MacOS/$name"
+              BAD=1
+              continue
+            fi
+            ARCHS=$(lipo -archs "$bin")
+            echo "$name: $ARCHS"
+            case " $ARCHS " in
+              *" arm64 "*) ;;
+              *) echo "::error::$name 不是 arm64（$ARCHS）"; BAD=1 ;;
+            esac
+          done
+          [ "$BAD" -eq 0 ]
 
       - name: Build Linux packages
         if: matrix.platform == 'linux'
