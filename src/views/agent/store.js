@@ -667,6 +667,20 @@ class Store {
     _rebuildRoundMessages(ws);
   }
 
+  _lazyRoundForMessage(ws, msgData) {
+    var rounds = ws.rounds || [];
+    if (!rounds.length) return null;
+    var ts = Number(msgData && msgData.created_at) || 0;
+    if (!ts) return rounds[rounds.length - 1];
+    var chosen = null;
+    for (var i = 0; i < rounds.length; i++) {
+      var mc = Number(rounds[i].created_at) || 0;
+      if (mc > 0 && mc <= ts) chosen = rounds[i];
+      else if (mc > ts) break;
+    }
+    return chosen || rounds[0];
+  }
+
   _lazyAppendNonUser(ws, msgData) {
     var lastMeta = ws.rounds.length ? ws.rounds[ws.rounds.length - 1] : null;
     if (!lastMeta) {
@@ -677,6 +691,8 @@ class Store {
       _rebuildRoundMessages(ws);
       return true;
     }
+    var targetMeta = this._lazyRoundForMessage(ws, msgData);
+    if (!targetMeta || targetMeta.key !== lastMeta.key) return false;
     var st = ws.roundData.get(lastMeta.key);
     if (!st || !st.loaded) return false;
     var items = (st.items || []).slice();

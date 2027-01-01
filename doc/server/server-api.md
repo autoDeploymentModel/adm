@@ -879,7 +879,7 @@ GET /v1/workspaces/{id}/sessions/{sid}/rounds
 | `rounds` | SessionRound[] | 按时间升序的轮次数组（含无 user 消息的前导轮 `key=r:preamble`） |
 | `message_count` / `assistant_count` / `tool_calls` / `active_seconds` | int/int/int/int64 | 会话级统计（已加载/未加载轮都可直接展示） |
 | `updated_at` | int64 | 会话内消息最大更新时间 |
-| `context_tokens` | int64 | 上下文 token：优先会话已记录的 `context_tokens`（`context_estimated=false`）；为 0 且有消息时服务端按消息估算（`context_estimated=true`） |
+| `context_tokens` | int64 | 上下文 token：优先会话已记录的 `context_tokens`（`context_estimated=false`）；为 0 且有消息时服务端按消息估算（`context_estimated=true`）。估算在 DB 模式下只按 `summary_message_id` 之后的消息流式读取并轻量解析，不构造完整消息列表；同一会话按 `message_count + updated_at + summary_message_id` 在服务端缓存估算结果，消息变化后重新计算 |
 | `context_estimated` | bool | `context_tokens` 是否为估算值 |
 
 `SessionRound` 字段：

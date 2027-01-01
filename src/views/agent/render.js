@@ -782,6 +782,7 @@ function resetConversationView(area) {
   roundModel.refs = [];
   roundModel.rounds = [];
   roundModel.indexByKey = {};
+  pendingEarlierAnchor = null;
   if (area) {
     Array.prototype.slice.call(area.children).forEach(function(c) {
       if (!c.classList) return;
@@ -1082,11 +1083,14 @@ function loadEarlierForRound(roundKey, roundEl) {
     if (r.bottom > elRect.top + 1) { anchorEl = nodes[i]; break; }
   }
   if (!anchorEl && nodes.length > 0) anchorEl = nodes[0];
+  var anchorInfo = null;
   if (anchorEl) {
-    pendingEarlierAnchor = {
+    var bodyRect = body.getBoundingClientRect();
+    anchorInfo = {
       roundKey: roundKey,
       msgId: anchorEl.getAttribute("data-msgid"),
-      offset: anchorEl.getBoundingClientRect().top - elRect.top,
+      scrollTop: roundEl.scrollTop,
+      bodyOffset: anchorEl.getBoundingClientRect().top - bodyRect.top,
     };
   }
   S.manualScrollMode = true;
@@ -1095,9 +1099,9 @@ function loadEarlierForRound(roundKey, roundEl) {
     btn.textContent = _t("加载中...");
   }
   loadEarlierRound(roundKey).then(function(ok) {
-    if (!ok && pendingEarlierAnchor && pendingEarlierAnchor.roundKey === roundKey) pendingEarlierAnchor = null;
     if (!S.serverInfo || S.serverInfo.workspace_id !== wsId) return;
     if (store.getRoundConvId(wsId) !== S.currentConvId) return;
+    if (ok && anchorInfo && isRoundOpenNow(roundKey)) pendingEarlierAnchor = anchorInfo;
     renderMessages();
   });
 }
@@ -1149,13 +1153,14 @@ function renderRoundBody(el, round, opts) {
   var items = roundItems(round);
   var lazyHere = isRoundLazyContext();
   var wsId = S.serverInfo && S.serverInfo.workspace_id;
-  var roundState = lazyHere ? store.getRoundState(wsId, round.roundKey) : null;
+  var roundMeta = lazyHere ? store.getRoundMeta(wsId, round.roundKey) : null;
+  var roundState = roundMeta ? store.getRoundState(wsId, round.roundKey) : null;
   var lazyStub = false;
   for (var li = 0; li < items.length; li++) {
     if (items[li] && items[li]._lazyRound) { lazyStub = true; break; }
   }
   syncRoundLoadEarlierButton(el, round, lazyHere && roundState && roundState.loaded ? roundState : null);
-  if (lazyHere && ((!roundState || !roundState.loaded) || lazyStub)) {
+  if (lazyHere && roundMeta && ((!roundState || !roundState.loaded) || lazyStub)) {
     renderLazyRoundState(el, round, roundState, items);
     return;
   }
@@ -1191,7 +1196,12 @@ function renderRoundBody(el, round, opts) {
   if (anchorIdx >= 0) {
     var aboveAnchor = 0;
     for (var ha = 0; ha < anchorIdx; ha++) aboveAnchor += msgSlot(hs[ha]);
-    st = aboveAnchor + Math.max(0, anchorReq.offset || 0);
+    if (anchorReq.bodyOffset != null) {
+      st = (Number(anchorReq.scrollTop) || 0) + (aboveAnchor - Number(anchorReq.bodyOffset));
+      if (st < 0) st = 0;
+    } else {
+      st = aboveAnchor;
+    }
   }
   var anchor = toBottom ? null : findBodyAnchor(hs, n, st);
   var lo = 0;
