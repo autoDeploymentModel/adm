@@ -607,6 +607,55 @@ export const template = `
   .msg-round-undo-blocked,
   .msg-round-header:hover .msg-round-undo-blocked { opacity: 0.35; cursor: not-allowed; }
 
+  .msg-round-load-earlier {
+    flex-shrink: 0;
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid var(--c-border);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--c-text-3);
+    font-size: 11px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .msg-round-load-earlier:hover:not(:disabled) { color: var(--c-text); border-color: var(--c-text-3); }
+  .msg-round-load-earlier:disabled { opacity: 0.5; cursor: default; }
+  .msg-round-collapsed .msg-round-load-earlier { display: none; }
+
+  .msg-round-lazy-state {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+    color: var(--c-text-3);
+    font-size: 12px;
+  }
+  .msg-round-lazy-error { color: #ff6b6b; }
+  .msg-round-lazy-hint { color: var(--c-text-3); }
+  .msg-round-lazy-btn {
+    height: 24px;
+    padding: 0 10px;
+    border: 1px solid var(--c-border);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--c-text-2);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .msg-round-lazy-btn:hover { color: var(--c-text); border-color: var(--c-text-3); }
+  .msg-round-lazy-spinner {
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--c-border);
+    border-top-color: var(--c-text-3);
+    border-radius: 50%;
+    animation: msg-round-lazy-spin 0.8s linear infinite;
+    flex-shrink: 0;
+  }
+  @keyframes msg-round-lazy-spin { to { transform: rotate(360deg); } }
+
   .msg-round-body {
     direction: ltr;
     display: flex;

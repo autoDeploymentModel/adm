@@ -6,6 +6,7 @@ import { renderMarkdown, formatTime, splitSystemInfo, isFullyAtBottom, escapeHtm
 import { updateScrollBottomBtn, reportError, updateSessionStats } from "./ui.js";
 import { scheduleMessageOutline } from "./session.js";
 import { undoToRound, syncRoundUndoState } from "./undo.js";
+import { ensureRoundLoaded, loadEarlierRound } from "./rounds.js";
 import { log } from "./log.js";
 import { appendDecisionCard, appendDecisionResult, buildDecisionRawBlock, decisionFromPart, decisionReplayFromText, getActiveDecisionMode, hasDecisionSyntax, parseDecisionResult, stripDecisionControlText, stripDecisionRequestText } from "./decision_mode.js";
 
@@ -529,6 +530,10 @@ function syncRoundModel() {
     }
   }
   var dirty = new Set();
+  if (newLen > oldLen && changed.length > 0) {
+    rebuildRoundModel(msgs);
+    return { full: true, dirty: null, struct: true };
+  }
   for (var c = 0; c < changed.length; c++) {
     var r = findRoundForIndex(changed[c]);
     if (!r) {
@@ -983,14 +988,188 @@ function findBodyAnchor(hs, n, st) {
   return { idx: 0, off: 0 };
 }
 
+var pendingEarlierAnchor = null;
+
+function isRoundLazyContext() {
+  var wsId = S.serverInfo && S.serverInfo.workspace_id;
+  return !!(wsId && store.isRoundMode(wsId) && store.getRoundConvId(wsId) === S.currentConvId);
+}
+
+function isRoundUnloaded(roundKey) {
+  var wsId = S.serverInfo && S.serverInfo.workspace_id;
+  if (!wsId || !store.isRoundMode(wsId) || store.getRoundConvId(wsId) !== S.currentConvId) return false;
+  if (!store.getRoundMeta(wsId, roundKey)) return false;
+  return !store.isRoundLoaded(wsId, roundKey);
+}
+
+function triggerRoundLoad(roundKey) {
+  var wsId = S.serverInfo && S.serverInfo.workspace_id;
+  if (!wsId || !roundKey) return;
+  var st = store.getRoundState(wsId, roundKey);
+  if (st && st.loading) return;
+  ensureRoundLoaded(roundKey).then(function() {
+    if (!S.serverInfo || S.serverInfo.workspace_id !== wsId) return;
+    if (store.getRoundConvId(wsId) !== S.currentConvId) return;
+    renderMessages();
+  });
+}
+
+function renderLazyRoundState(el, round, state, items) {
+  var body = getRoundBody(el);
+  clearRoundBodyDom(body);
+  var box = document.createElement("div");
+  box.className = "msg-round-lazy-state";
+  if (state && state.loading) {
+    var spinner = document.createElement("span");
+    spinner.className = "msg-round-lazy-spinner";
+    box.appendChild(spinner);
+    var loadingText = document.createElement("span");
+    loadingText.textContent = _t("正在加载消息…");
+    box.appendChild(loadingText);
+  } else if (state && state.error) {
+    var err = document.createElement("span");
+    err.className = "msg-round-lazy-error";
+    err.textContent = _t("加载失败：") + state.error;
+    box.appendChild(err);
+    var retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "msg-round-lazy-btn";
+    retry.textContent = _t("重试");
+    retry.addEventListener("click", function(e) {
+      e.stopPropagation();
+      triggerRoundLoad(round.roundKey);
+      renderMessages();
+    });
+    box.appendChild(retry);
+  } else {
+    var hint = document.createElement("span");
+    hint.className = "msg-round-lazy-hint";
+    hint.textContent = _t("该轮消息尚未加载");
+    box.appendChild(hint);
+    var loadBtn = document.createElement("button");
+    loadBtn.type = "button";
+    loadBtn.className = "msg-round-lazy-btn";
+    loadBtn.textContent = _t("加载消息");
+    loadBtn.addEventListener("click", function(e) {
+      e.stopPropagation();
+      triggerRoundLoad(round.roundKey);
+      renderMessages();
+    });
+    box.appendChild(loadBtn);
+  }
+  body.appendChild(box);
+  if (Array.isArray(items)) {
+    for (var i = 0; i < items.length; i++) {
+      var m = items[i];
+      if (!m || m._lazyRound) continue;
+      var extra = buildMessageNode(m, msgKeyOf(items, i), {}, false, null);
+      if (extra) body.appendChild(extra);
+    }
+  }
+}
+
+function loadEarlierForRound(roundKey, roundEl) {
+  var wsId = S.serverInfo && S.serverInfo.workspace_id;
+  if (!wsId || !roundEl) return;
+  var btn = roundEl.querySelector(":scope > .msg-round-header .msg-round-load-earlier");
+  if (btn && btn.disabled) return;
+  var body = getRoundBody(roundEl);
+  var elRect = roundEl.getBoundingClientRect();
+  var anchorEl = null;
+  var nodes = body.querySelectorAll(".msg[data-msgid]");
+  for (var i = 0; i < nodes.length; i++) {
+    var r = nodes[i].getBoundingClientRect();
+    if (r.bottom > elRect.top + 1) { anchorEl = nodes[i]; break; }
+  }
+  if (!anchorEl && nodes.length > 0) anchorEl = nodes[0];
+  if (anchorEl) {
+    pendingEarlierAnchor = {
+      roundKey: roundKey,
+      msgId: anchorEl.getAttribute("data-msgid"),
+      offset: anchorEl.getBoundingClientRect().top - elRect.top,
+    };
+  }
+  S.manualScrollMode = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = _t("加载中...");
+  }
+  loadEarlierRound(roundKey).then(function(ok) {
+    if (!ok && pendingEarlierAnchor && pendingEarlierAnchor.roundKey === roundKey) pendingEarlierAnchor = null;
+    if (!S.serverInfo || S.serverInfo.workspace_id !== wsId) return;
+    if (store.getRoundConvId(wsId) !== S.currentConvId) return;
+    renderMessages();
+  });
+}
+
+function syncRoundLoadEarlierButton(el, round, state) {
+  var header = el.querySelector(":scope > .msg-round-header");
+  if (!header) return;
+  var existing = header.querySelector(".msg-round-load-earlier");
+  var need = !!(state && state.loaded && state.hasMore);
+  if (!need) {
+    if (existing) existing.remove();
+    return;
+  }
+  var btn = existing;
+  if (!btn) {
+    btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "msg-round-load-earlier";
+    btn.addEventListener("click", function(e) {
+      e.stopPropagation();
+      loadEarlierForRound(round.roundKey, el);
+    });
+    var undoBtn = header.querySelector(".msg-round-undo");
+    header.insertBefore(btn, undoBtn || null);
+  }
+  btn.disabled = !!state.loadingMore;
+  btn.textContent = state.loadingMore ? _t("加载中...") : (state.moreError ? _t("加载失败，重试") : _t("加载更早消息"));
+  btn.title = state.moreError ? state.moreError : "";
+}
+
+function autoEnsureRunningRound() {
+  var wsId = S.serverInfo && S.serverInfo.workspace_id;
+  if (!wsId || !store.isRoundMode(wsId) || store.getRoundConvId(wsId) !== S.currentConvId) return;
+  var activeForConv = !!(S.activeRun && S.activeRun.sessionId === S.currentConvId) ||
+    !!(S.queuedRun && S.queuedRun.sessionId === S.currentConvId);
+  if (!activeForConv) return;
+  var rounds = roundModel.rounds;
+  if (!rounds.length) return;
+  var lastKey = rounds[rounds.length - 1].roundKey;
+  if (!store.getRoundMeta(wsId, lastKey)) return;
+  var st = store.getRoundState(wsId, lastKey);
+  if (st && (st.loaded || st.loading || st.error)) return;
+  triggerRoundLoad(lastKey);
+}
+
 function renderRoundBody(el, round, opts) {
   opts = opts || {};
   var body = getRoundBody(el);
   var items = roundItems(round);
+  var lazyHere = isRoundLazyContext();
+  var wsId = S.serverInfo && S.serverInfo.workspace_id;
+  var roundState = lazyHere ? store.getRoundState(wsId, round.roundKey) : null;
+  var lazyStub = false;
+  for (var li = 0; li < items.length; li++) {
+    if (items[li] && items[li]._lazyRound) { lazyStub = true; break; }
+  }
+  syncRoundLoadEarlierButton(el, round, lazyHere && roundState && roundState.loaded ? roundState : null);
+  if (lazyHere && ((!roundState || !roundState.loaded) || lazyStub)) {
+    renderLazyRoundState(el, round, roundState, items);
+    return;
+  }
   var n = items.length;
   if (n === 0) {
     clearRoundBodyDom(body);
     return;
+  }
+  var anchorReq = (!opts.toBottom && pendingEarlierAnchor && pendingEarlierAnchor.roundKey === round.roundKey) ? pendingEarlierAnchor : null;
+  var anchorIdx = -1;
+  if (anchorReq) {
+    for (var ai = 0; ai < n; ai++) {
+      if (items[ai] && String(items[ai].id) === String(anchorReq.msgId)) { anchorIdx = ai; break; }
+    }
   }
   var areaEl = document.getElementById("agent-msg-area");
   var viewH = (areaEl && areaEl.clientHeight) || 600;
@@ -1009,6 +1188,11 @@ function renderRoundBody(el, round, opts) {
   }
   var toBottom = !!opts.toBottom;
   var st = toBottom ? 0 : (opts.scrollTopOverride != null ? opts.scrollTopOverride : el.scrollTop);
+  if (anchorIdx >= 0) {
+    var aboveAnchor = 0;
+    for (var ha = 0; ha < anchorIdx; ha++) aboveAnchor += msgSlot(hs[ha]);
+    st = aboveAnchor + Math.max(0, anchorReq.offset || 0);
+  }
   var anchor = toBottom ? null : findBodyAnchor(hs, n, st);
   var lo = 0;
   var hi = n;
@@ -1066,6 +1250,7 @@ function renderRoundBody(el, round, opts) {
       S.programmaticScroll = false;
     }
   }
+  if (anchorReq) pendingEarlierAnchor = null;
 }
 
 function scheduleAreaWindowSync(area) {
@@ -1147,6 +1332,7 @@ export function revealRound(roundKey) {
   roundStateOpen.set(roundKey, true);
   roundScrollTops.set(roundKey, 0);
   pinnedRounds.set(roundKey, Date.now() + 2500);
+  if (isRoundUnloaded(roundKey)) triggerRoundLoad(roundKey);
   renderMessages();
   return mountedRounds.get(roundKey) || null;
 }
@@ -1185,6 +1371,7 @@ export function renderMessages() {
 
   var syncRes = syncRoundModel();
   refreshLastOpenRound();
+  autoEnsureRunningRound();
 
   var dirty = new Set();
   if (syncRes.full) {
@@ -1448,6 +1635,7 @@ function buildRoundNode(round) {
     roundStateOpen.set(key, willOpen);
     if (willOpen) {
       S.manualScrollMode = true;
+      if (isRoundUnloaded(key)) triggerRoundLoad(key);
       renderMessages();
     } else {
       collapseRoundElement(div);

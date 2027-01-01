@@ -12,7 +12,7 @@
 
 
 import { t as _t } from "../../i18n.js";
-import { S, invoke } from "./store.js";
+import { S, invoke, store } from "./store.js";
 import { api } from "./api.js";
 import { log } from "./log.js";
 import { showConfirm, showInfo, showWarning, reportError } from "./ui.js";
@@ -70,18 +70,9 @@ export function syncAllRoundUndoStates() {
 
 
 function turnsFrom(anchorId) {
-  var msgs = Array.isArray(S.messages) ? S.messages : [];
-  var start = -1;
-  for (var i = 0; i < msgs.length; i++) {
-    var m = msgs[i];
-    if (m && m.role === "user" && String(m.id) === String(anchorId)) { start = i; break; }
-  }
-  if (start < 0) return 0;
-  var count = 0;
-  for (var j = start; j < msgs.length; j++) {
-    if (msgs[j] && msgs[j].role === "user") count++;
-  }
-  return count;
+  var wsId = S.serverInfo && S.serverInfo.workspace_id;
+  if (!wsId) return 0;
+  return store.turnsFrom(wsId, anchorId);
 }
 
 function undoUrl(convId) {

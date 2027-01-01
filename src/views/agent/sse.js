@@ -7,6 +7,7 @@ import { MIN_CONTEXT_WINDOW } from "./utils.js";
 import { updateSendButton, updateStatusBar, startSendSafetyTimer, clearSendSafetyTimer, showError, showWarning, showInfo, showNotice, reportError, updateContextUsage, showTodosIncompleteNotice, clearTodosIncompleteNotice } from "./ui.js";
 import { renderMessages, renderTodos, scheduleRenderMessages } from "./render.js";
 import { loadConversations, refreshMessages, refreshConversationMeta, renderConversationList, selectConversation, syncWxFollowSession } from "./session.js";
+import { ensureRoundLoaded } from "./rounds.js";
 import { handlePermissionRequest, resetPermissionState } from "./permission.js";
 import { loadTools } from "./tools.js";
 import { onLspStateEvent } from "./lsp_fix.js";
@@ -105,7 +106,7 @@ function verifyDecisionRun(sessionId, mode) {
   if (!S.currentConvId) return;
   if (!mode || mode === "text") return;
   var sameSession = sessionId === S.currentConvId;
-  refreshMessages().then(function() {
+  refreshMessages({ ensureLast: true }).then(function() {
     if (sameSession && S.currentConvId === sessionId && !hasCompletedDecisionResult(S.messages)) {
       showWarning(_t("模型未返回有效的 Choice / Bool / Score 决策结果，请重试或切换普通对话"));
     }
@@ -129,7 +130,7 @@ function refreshMessagesOnGap(sessionId, actualData, prevRunStats) {
   var reason = runCompleteGapReason(sessionId, actualData, prevRunStats);
   if (!reason) return;
   log.debug("ui.sse", "ui.sse.gap_refresh", "Refreshing messages after SSE gap", { reason: reason }, sseTrace(S.activeWsId, sessionId, actualData && actualData.run_id));
-  refreshMessages();
+  refreshMessages({ ensureLast: true });
 }
 
 
@@ -187,9 +188,9 @@ function scheduleRunCompleteFallbackCheck(wsId, sessionId, runId) {
     refreshConversationMeta(sessionId);
     if (S.currentConvId === sessionId) {
       if (fallbackDecisionMode && fallbackDecisionMode !== "text") verifyDecisionRun(sessionId, fallbackDecisionMode);
-      else refreshMessages();
+      else refreshMessages({ ensureLast: true });
     } else {
-      refreshMessages();
+      refreshMessages({ ensureLast: true });
     }
     refreshAgentInfo();
   }, RUN_COMPLETE_FALLBACK_DELAY_MS);
@@ -387,7 +388,9 @@ function reconnectSSE() {
       await loadConversations();
 
       if (S.currentConvId) {
-        await refreshMessages();
+        var reconnectRunning = !!(S.activeRun && S.activeRun.sessionId === S.currentConvId) ||
+          !!(S.queuedRun && S.queuedRun.sessionId === S.currentConvId);
+        await refreshMessages({ ensureLast: reconnectRunning });
 
         var reconnectedConv = await api("GET", "/v1/workspaces/" + S.serverInfo.workspace_id + "/sessions/" + S.currentConvId);
         store.setCurrentConv(store.activeWsId, reconnectedConv);
@@ -617,7 +620,7 @@ function onRunCompleteSSEEvent(ev, ctx) {
     var completedDecisionSession = sid || (completedStats && completedStats.sessionId) || "";
     var completedDecisionMode = completedStats && completedStats.sessionId === completedDecisionSession ? completedStats.decisionMode : null;
     if (action.kind !== "ok") {
-      refreshMessages();
+      refreshMessages({ ensureLast: true });
     } else if (completedDecisionMode && completedDecisionMode !== "text") {
       verifyDecisionRun(completedDecisionSession, completedDecisionMode);
     } else {
@@ -838,7 +841,21 @@ function onMessageDeltaSSEEvent(ev, ctx) {
   var delta = ev.actualData || {};
   var res = (ctx && ctx.storeRes) || { status: "ignored" };
   if (res.status === "missing") {
-    if (delta.session_id && delta.session_id === S.currentConvId) scheduleDeltaRefresh();
+    if (delta.session_id && delta.session_id === S.currentConvId) {
+      var wsId = S.serverInfo && S.serverInfo.workspace_id;
+      if (wsId && store.isRoundMode(wsId) && store.getRoundConvId(wsId) === delta.session_id) {
+        var lastMeta = store.getLastRoundMeta(wsId);
+        if (lastMeta) {
+          var lastState = store.getRoundState(wsId, lastMeta.key);
+          if (!lastState || !lastState.loaded) {
+            ensureRoundLoaded(lastMeta.key).then(function() { scheduleRenderMessages(); });
+            scheduleRenderMessages();
+            return;
+          }
+        }
+      }
+      scheduleDeltaRefresh();
+    }
     return;
   }
   if (res.status !== "applied") {

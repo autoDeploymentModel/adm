@@ -113,10 +113,10 @@ export function updateCompactBtn() {
 
   var hasConv = !!S.currentConvId;
   var isBusy = !!(S.isSending && S.activeRun && S.activeRun.sessionId === S.currentConvId);
-  var hasContent = Array.isArray(S.messages) && S.messages.length > 0;
+  var hasContent = (S.messageCount || 0) > 0;
   var compactedCount = hasConv ? compactedCounts[S.currentConvId] : undefined;
   var hasNewSinceCompact = compactedCount === undefined
-    || (Array.isArray(S.messages) && S.messages.length > compactedCount);
+    || (S.messageCount || 0) > compactedCount;
   var enabled = hasConv && !isBusy && hasContent && hasNewSinceCompact;
   btn.disabled = !enabled;
   btn.classList.remove("compacting");
@@ -167,7 +167,7 @@ function triggerManualCompact() {
 
   var compactedCount = compactedCounts[S.currentConvId];
   if (compactedCount !== undefined
-    && (!Array.isArray(S.messages) || S.messages.length <= compactedCount)) {
+    && (S.messageCount || 0) <= compactedCount) {
     showInfo(_t("压缩后暂无新内容，产生新消息后可再次压缩"));
     return;
   }
@@ -247,13 +247,13 @@ function finishCompacting(sid, changed) {
 
 
 
-    compactedCounts[sid] = ((S.messages && S.messages.length) || 0) + 1;
+    compactedCounts[sid] = (S.messageCount || 0) + 1;
     refreshMessages().then(function() {
 
 
 
       if (S.currentConvId !== sid) return;
-      compactedCounts[sid] = (S.messages && S.messages.length) || 0;
+      compactedCounts[sid] = S.messageCount || 0;
       updateCompactBtn();
     }).catch(function() {
 

@@ -336,8 +336,9 @@ function msgStatOf(m) {
   var toolCalls = 0;
   var created = Number(m.created_at) || 0;
   var finishTs = created;
-  for (var j = 0; j < m.parts.length; j++) {
-    var p = m.parts[j];
+  var parts = Array.isArray(m.parts) ? m.parts : [];
+  for (var j = 0; j < parts.length; j++) {
+    var p = parts[j];
     if (!p) continue;
     if (p.type === "tool_call") toolCalls++;
     else if (p.type === "finish" && p.data) {
@@ -362,8 +363,37 @@ export function updateSessionStats() {
   var roundEnd = 0;
   var inRound = false;
   var msgs = S.messages || [];
+  var partialLoaded = false;
   for (var i = 0; i < msgs.length; i++) {
     var m = msgs[i];
+    if (m && m._lazyRound) {
+      partialLoaded = false;
+      if (inRound && roundEnd > roundStart) activeSeconds += roundEnd - roundStart;
+      inRound = false;
+      roundStart = 0;
+      roundEnd = 0;
+      var meta = m._roundMeta || {};
+      rounds += Number(meta.assistant_count) || 0;
+      toolCalls += Number(meta.tool_calls) || 0;
+      activeSeconds += Number(meta.active_seconds) || 0;
+      continue;
+    }
+    if (partialLoaded) {
+      if (m && m.role === "user") partialLoaded = false;
+      else continue;
+    }
+    if (m && m._roundAnchor) {
+      if (inRound && roundEnd > roundStart) activeSeconds += roundEnd - roundStart;
+      inRound = false;
+      roundStart = 0;
+      roundEnd = 0;
+      var anchorMeta = m._roundMeta || {};
+      rounds += Number(anchorMeta.assistant_count) || 0;
+      toolCalls += Number(anchorMeta.tool_calls) || 0;
+      activeSeconds += Number(anchorMeta.active_seconds) || 0;
+      partialLoaded = true;
+      continue;
+    }
     if (!m || !Array.isArray(m.parts)) continue;
     var st = msgStatOf(m);
     if (st.assistant) rounds++;

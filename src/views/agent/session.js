@@ -7,6 +7,7 @@ import { escapeHtml, formatTime } from "./utils.js";
 import { showError, showConfirm, showInfo, reportError, exitManualScrollMode, clearErrorNotices, updateContextUsage, updateStatusBar, updateSendButton, clearSendSafetyTimer } from "./ui.js";
 import { getErrorMessage } from "./error.js";
 import { renderMessages, renderTodos, roundOutlineEntries, revealRound } from "./render.js";
+import { loadRoundIndex, ensureRoundLoaded, reloadLoadedRounds } from "./rounds.js";
 import { resetPermissionState } from "./permission.js";
 import { log } from "./log.js";
 import { updateDecisionModeUI, clearDecisionMode, clearDecisionModes } from "./decision_mode.js";
@@ -821,15 +822,40 @@ export async function selectConversation(convId) {
 
 
 
-    var msgs = await api("GET", "/v1/workspaces/" + wsId + "/sessions/" + convId + "/messages");
+    var roundsData = null;
+    try {
+      roundsData = await loadRoundIndex(wsId, convId);
+    } catch (roundsErr) {
+      if (!roundsErr || !roundsErr.unsupportedRounds) throw roundsErr;
+      roundsData = null;
+    }
     if (S.currentConvId !== convId || !S.serverInfo || S.serverInfo.workspace_id !== wsId) return;
-    if (!Array.isArray(msgs)) msgs = msgs.messages || [];
-    store.setMessagesKeepPending(wsId, msgs, convId);
+
+    if (roundsData) {
+      store.setRoundIndex(wsId, convId, roundsData, {});
+      var runningForConv = (S.activeRun && S.activeRun.sessionId === convId) ||
+        (S.queuedRun && S.queuedRun.sessionId === convId);
+      var rawRounds = Array.isArray(roundsData.rounds) ? roundsData.rounds : [];
+      if (runningForConv && rawRounds.length > 0) {
+        var lastRaw = rawRounds[rawRounds.length - 1];
+        var lastKey = (lastRaw && lastRaw.key) || (lastRaw && lastRaw.user_message_id ? "r:" + lastRaw.user_message_id : "r:preamble");
+        renderMessages();
+        await ensureRoundLoaded(lastKey, { wsId: wsId, convId: convId });
+        if (S.currentConvId !== convId || !S.serverInfo || S.serverInfo.workspace_id !== wsId) return;
+      }
+    } else {
+      var msgs = await api("GET", "/v1/workspaces/" + wsId + "/sessions/" + convId + "/messages");
+      if (S.currentConvId !== convId || !S.serverInfo || S.serverInfo.workspace_id !== wsId) return;
+      if (!Array.isArray(msgs)) msgs = msgs.messages || [];
+      store.setMessagesKeepPending(wsId, msgs, convId);
+    }
     renderMessages();
 
 
     if (S.currentConv.context_tokens) {
       store.setContextUsage(S.serverInfo.workspace_id, S.currentConv.context_tokens, S.contextUsage.max, false);
+    } else if (roundsData && roundsData.context_tokens) {
+      store.setContextUsage(S.serverInfo.workspace_id, roundsData.context_tokens, S.contextUsage.max, !!roundsData.context_estimated);
     } else {
       store.setContextUsage(S.serverInfo.workspace_id, estimateContextTokens(S.messages), S.contextUsage.max, true);
     }
@@ -897,7 +923,7 @@ export async function newConversation() {
     }).catch(function() {});
     updateDecisionModeUI();
     syncWxFollowSession();
-    store.setMessages(S.serverInfo.workspace_id, []);
+    store.activateRoundMode(S.serverInfo.workspace_id, resp.id);
     store.setCurrentConv(S.serverInfo.workspace_id, resp);
     store.setContextUsage(S.serverInfo.workspace_id, 0, S.contextUsage.max, false);
     await loadConversations();
@@ -912,15 +938,31 @@ export async function newConversation() {
 
 
 
-export async function refreshMessages() {
+export async function refreshMessages(opts) {
+  opts = opts || {};
   if (!S.currentConvId || !S.serverInfo) return;
+  var wsId = S.serverInfo.workspace_id;
   var convId = S.currentConvId;
+  if (store.isRoundMode(wsId) && store.getRoundConvId(wsId) === convId) {
+    try {
+      var idx = await loadRoundIndex(wsId, convId);
+      if (S.currentConvId !== convId || !S.serverInfo || S.serverInfo.workspace_id !== wsId) return;
+      store.setRoundIndex(wsId, convId, idx, { preserveLoaded: true });
+      await reloadLoadedRounds(wsId, convId, { ensureLast: !!opts.ensureLast });
+      if (S.currentConvId !== convId || !S.serverInfo || S.serverInfo.workspace_id !== wsId) return;
+      renderMessages();
+      document.dispatchEvent(new CustomEvent("agent-messages-changed"));
+      return;
+    } catch (e) {
+      if (!e || !e.unsupportedRounds) return;
+    }
+  }
   try {
-    var msgs = await api("GET", "/v1/workspaces/" + S.serverInfo.workspace_id + "/sessions/" + convId + "/messages");
+    var msgs = await api("GET", "/v1/workspaces/" + wsId + "/sessions/" + convId + "/messages");
 
     if (S.currentConvId !== convId) return;
     if (!Array.isArray(msgs)) msgs = msgs.messages || [];
-    store.setMessagesKeepPending(S.serverInfo.workspace_id, msgs, convId);
+    store.setMessagesKeepPending(wsId, msgs, convId);
     renderMessages();
   } catch (_) {}
 }

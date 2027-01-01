@@ -99,7 +99,7 @@ GUI 客户端通过 `GET /v1/workspaces/{id}/events` 订阅 Server-Sent Events�
 - 每个事件格式：`data: {"JSON"}\n\n`
 - **写超时**：每条事件的写/`Flush` 都设 30s deadline（`sseWriteTimeout`）。写失败或 `Flush` 失败即结束该流并摘除挂载客户端，不会无限阻塞在 `Fprintf` 上。客户端崩死、休眠、socket 缓冲打满这些情况靠这条兜底，之前没有 deadline 时 handler 会永久挂住，`DetachClient` 永不执行，工作区留下一个幽灵挂载客户端。
 - **message 事件过滤与节流**：客户端通过 `POST /v1/workspaces/{id}/current-session` 设置当前会话后，服务端只向该 SSE 流推送该会话的 `message` / `message_delta` 事件（其余丢弃，跳过数记入服务端 `sse.stream.detach` 的 `filtered`）；未设置当前会话时不过滤（兼容旧客户端）。`message` 事件是整条消息快照，流式更新按 120ms 防抖合并后发送，终态/结构变化（消息完成、工具调用开始/结束、推理结束）立即发送。切换会话请先完成 `current-session` 请求再拉取消息。
-- **增量消息事件（`?delta=1`，2027-01-01）**：SSE 请求带 `delta=1` 或 `delta=true` 时启用增量编码（桌面端 Rust / ADM-Go 默认携带；不带的旧客户端/TUI 仍收全量 `message`）。服务端为每个连接维护按消息 ID 索引的基线（上限 256 条，超出整体清空后按全量重建）：`created` / `deleted` 始终发全量 `message`；`updated` 只有在已存在基线、消息元数据（id/session_id/role/model/provider/created_at）不变、parts 数量不减少，且变化可表达为 `append`（text / thinking 严格前缀增长）、`add_part`（尾部追加）或 `replace_part`（其它单个 part 变化）时才发 `message_delta`，且仅当增量 JSON 小于全量快照时采用；其余情况回退全量 `message` 并刷新基线。信封：外层 `{"type":"message_delta","payload":{"type":"updated","payload":{"id","session_id","updated_at","ops":[{"op":"append|add_part|replace_part","index":N,"field":"text|thinking","value":"...","part":{...}}]}}}`。`sse.stream.attach/detach` 记录 `mode`（delta/full）与 `delta_events` / `full_events`。前端 `store.applyMessageDelta` 按 op 应用到本地消息；本地缺失消息或 op 无法应用时 120ms 防抖触发一次 `GET /messages` 兜底刷新。
+- **增量消息事件（`?delta=1`，2027-01-01）**：SSE 请求带 `delta=1` 或 `delta=true` 时启用增量编码（桌面端 Rust / ADM-Go 默认携带；不带的旧客户端/TUI 仍收全量 `message`）。服务端为每个连接维护按消息 ID 索引的基线（上限 256 条，超出整体清空后按全量重建）：`created` / `deleted` 始终发全量 `message`；`updated` 只有在已存在基线、消息元数据（id/session_id/role/model/provider/created_at）不变、parts 数量不减少，且变化可表达为 `append`（text / thinking 严格前缀增长）、`add_part`（尾部追加）或 `replace_part`（其它单个 part 变化）时才发 `message_delta`，且仅当增量 JSON 小于全量快照时采用；其余情况回退全量 `message` 并刷新基线。信封：外层 `{"type":"message_delta","payload":{"type":"updated","payload":{"id","session_id","updated_at","ops":[{"op":"append|add_part|replace_part","index":N,"field":"text|thinking","value":"...","part":{...}}]}}}`。`sse.stream.attach/detach` 记录 `mode`（delta/full）与 `delta_events` / `full_events`。前端 `store.applyMessageDelta` 按 op 应用到本地消息；本地缺失消息或 op 无法应用时，懒加载模式下若末轮未加载先按轮加载末轮，其余 120ms 防抖触发一次 `GET /messages`（旧客户端）或轮次索引刷新（桌面端懒加载模式，见 3.7.1 / 3.7.2）兜底。
 
 ### 事件信封结构
 
@@ -860,6 +860,72 @@ GET /v1/workspaces/{id}/sessions/{sid}/messages
 **响应** `200 OK`：`Message[]`
 
 消息结构详见 [附录 A](#message-结构)。
+
+---
+
+### 3.7.1 获取会话轮次索引（轻量，2027-01-01）
+
+```
+GET /v1/workspaces/{id}/sessions/{sid}/rounds
+```
+
+只返回会话的**全部轮次标题与统计**，不返回消息正文，供桌面端首屏渲染轮次列表并按需懒加载正文。
+
+**响应** `200 OK`（`SessionRounds`）：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `session_id` | string | 会话 ID |
+| `rounds` | SessionRound[] | 按时间升序的轮次数组（含无 user 消息的前导轮 `key=r:preamble`） |
+| `message_count` / `assistant_count` / `tool_calls` / `active_seconds` | int/int/int/int64 | 会话级统计（已加载/未加载轮都可直接展示） |
+| `updated_at` | int64 | 会话内消息最大更新时间 |
+| `context_tokens` | int64 | 上下文 token：优先会话已记录的 `context_tokens`（`context_estimated=false`）；为 0 且有消息时服务端按消息估算（`context_estimated=true`） |
+| `context_estimated` | bool | `context_tokens` 是否为估算值 |
+
+`SessionRound` 字段：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `key` | string | 轮次键（`r:{user_message_id}`，前导轮 `r:preamble`），与 `messages` 渲染的 `data-roundkey` 对应 |
+| `round_id` | string | 轮次 ID（起始 user 消息 ID；前导轮 `preamble`），调用 3.7.2 时作为 `{rid}` |
+| `user_message_id` | string | 起始 user 消息 ID（前导轮省略） |
+| `title` | string | 轮标题：起始 user 消息文本去掉决策控制块与 `<system_info>`、压缩空白、截断 300 rune |
+| `created_at` / `updated_at` | int64 | 轮次创建/最后更新时间 |
+| `last_message_id` | string | 轮内最后一条消息 ID |
+| `message_count` / `assistant_count` / `tool_calls` / `active_seconds` | int / int / int / int64 | 轮内消息数、assistant 消息数（交互轮次）、工具调用 part 数、工作时长（秒，口径同统计页） |
+
+---
+
+### 3.7.2 按轮获取消息（懒加载/分页，2027-01-01）
+
+```
+GET /v1/workspaces/{id}/sessions/{sid}/rounds/{rid}/messages
+```
+
+**查询参数**（均可选）：
+
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| `before` | string | 消息 ID 游标：仅返回严格早于该消息（按 `created_at, rowid` 顺序）的最多一页，用于轮内向前翻页 |
+| `max_bytes` | int | 单页字节预算，缺省 2 MiB；服务端夹取到 [64 KiB, 32 MiB]；单页最多 500 条；单条消息即使超过预算也至少返回 1 条（不会空页死循环） |
+
+分页语义：
+
+- 返回该轮**最新**一页，消息升序；未传 `before` 从轮末取，传 `before` 从游标向前取；
+- 估算字节 = parts 原始字节 + ID/model/provider 长度 + 160，累计超过 `max_bytes` 或达到 500 条即停止，剩余未返回时 `has_more=true` 且 `next_before` = 本页最早消息 ID，下一页请求带 `?before={next_before}`；
+- `before` 游标不存在（如被撤销删除）时忽略游标按最新页处理，调用方按 id 去重；
+- `has_more=false` 时 `next_before` 省略。
+
+**响应** `200 OK`（`SessionRoundMessages`）：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `key` / `round_id` | string | 同轮次索引中的 `key` / `round_id` |
+| `messages` | Message[] | 本页消息，升序 |
+| `has_more` | bool | 是否还有更早消息 |
+| `next_before` | string | 下一页 `before` 游标（仅 `has_more=true`） |
+
+**错误**：轮次不存在或不属于该会话返回 `404`，错误文本为 `round not found`（桌面端据此区分旧 sidecar 不支持的 `404 page not found`，前者按真实错误展示）。
 
 ---
 
@@ -2327,6 +2393,8 @@ GUI 准备退出或升级：
 | 19 | DELETE | `/v1/workspaces/{id}/sessions/{sid}` | 删除会话 |
 | 20 | GET | `/v1/workspaces/{id}/sessions/{sid}/history` | 历史文件 |
 | 21 | GET | `/v1/workspaces/{id}/sessions/{sid}/messages` | 会话消息 |
+| 21a | GET | `/v1/workspaces/{id}/sessions/{sid}/rounds` | 轮次索引（轻量标题/统计） |
+| 21b | GET | `/v1/workspaces/{id}/sessions/{sid}/rounds/{rid}/messages` | 按轮消息分页（懒加载） |
 | 22 | GET | `/v1/workspaces/{id}/sessions/{sid}/messages/user` | 用户消息 |
 | 23 | GET | `/v1/workspaces/{id}/sessions/{sid}/filetracker/files` | 追踪文件 |
 | 24 | POST | `/v1/workspaces/{id}/filetracker/read` | 记录文件读取 |
